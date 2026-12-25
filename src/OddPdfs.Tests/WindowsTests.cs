@@ -114,6 +114,47 @@ public sealed class WindowsTests
     });
 
     /// <summary>What a screen reader says about each thing that the Tab key gets to.</summary>
+    /// <summary>Whoever clicks into the scroll bar gets on, and whoever takes its handle gets anywhere.</summary>
+    [Fact]
+    public void The_scroll_bar_can_be_taken_with_the_mouse() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(false, false);
+        var main = LookTests.OpenWindow(LookTests.Guide);
+        var reader = main.Current!.Reader;
+        WholeScrollBar.Register();
+        reader.Zoom = 100;
+        AppThread.Wait(200);
+        System.Windows.DependencyObject? Hit(double y, double fromEdge) => reader.InputHitTest(new System.Windows.Point(reader.ActualWidth - fromEdge, y)) as System.Windows.DependencyObject;
+        System.Windows.Controls.Primitives.ScrollBar bar;
+        {
+            var at = Hit(reader.ActualHeight / 2, 1);
+            while (at is not null and not System.Windows.Controls.Primitives.ScrollBar)
+                at = VisualTreeHelper.GetParent(at);
+            bar = Assert.IsType<System.Windows.Controls.Primitives.ScrollBar>(at);
+        }
+
+        // The very edge of the window, below the handle: a page further.
+        var edge = new System.Windows.Point(bar.ActualWidth - 1, bar.ActualHeight * 0.8);
+        Assert.True(WholeScrollBar.Take(bar, Hit(bar.ActualHeight * 0.8, 1), edge));
+        AppThread.Wait(100);
+        double after = bar.Value;
+        Assert.InRange(after, 100, bar.Maximum - 100);
+        // The handle, taken at the edge and moved to the end.
+        var handle = bar.Track.Thumb;
+        double middle = handle.TranslatePoint(new System.Windows.Point(0, handle.ActualHeight / 2), bar).Y;
+        Assert.True(WholeScrollBar.Take(bar, Hit(middle, 1), new System.Windows.Point(bar.ActualWidth - 1, middle)));
+        WholeScrollBar.Pull(bar, new System.Windows.Point(bar.ActualWidth - 1, middle + 60));
+        AppThread.Wait(100);
+        Assert.InRange(bar.Value, after + 100, bar.Maximum);
+        WholeScrollBar.Pull(bar, new System.Windows.Point(-40, bar.ActualHeight * 2));
+        AppThread.Wait(100);
+        Assert.Equal(bar.Maximum, bar.Value, 1d);
+        Assert.Equal(main.Current!.File.PageCount - 1, reader.CurrentPage);
+        // What is drawn does what it always did.
+        Assert.False(WholeScrollBar.Take(bar, handle, new System.Windows.Point(6, middle)));
+        LookTests.CloseWithoutSaving(main);
+    });
+
     [Fact]
     public void Everything_that_can_be_used_has_a_name() => AppThread.Run(() =>
     {

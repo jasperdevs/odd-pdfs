@@ -258,8 +258,7 @@ def scroll():
     press(CTRL, 0x24)
     time.sleep(0.5)
     long = film("scroll-pagedown", lambda: [press(0x22, wait=0.08) for _ in range(15)], 0.6)
-    right = box.BoundingRectangle.right
-    pull = film("scroll-bar", lambda: drag(right - 9, HEIGHT * 20 // 100, right - 9, HEIGHT * 80 // 100, 40), 1)
+    pull = film("scroll-bar", lambda: drag(WIDTH - 1, HEIGHT * 11 // 100, WIDTH - 1, HEIGHT * 80 // 100, 40), 1)
     end_ = film("jump-end", lambda: press(CTRL, 0x23), 0.8)
     times["paper"] = {name: max(blank(frames)[1:] or [0]) for name, frames in (("slow", slow), ("fast", fast), ("page down", long), ("bar", pull), ("end", end_))}
     end()
@@ -300,7 +299,7 @@ def windows():
         film("press-" + name.lower().replace(" ", "-") + ("-again" if "press-" + name.lower().replace(" ", "-") in times else ""), lambda: hit(name), 0.9)
         if name in ("Sign", "More"):
             press(ESC)
-    for way in (("More", "Make smaller..."), ("More", "Password..."), ("More", "Pages", "Split..."), ("More", "Pages", "Merge with other files..."), ("More", "Pages", "Several pages on a sheet..."),
+    for way in (("More", "Make smaller..."), ("More", "Password..."), ("More", "Pages", "Split..."), ("More", "Merge with other files..."), ("More", "Pages", "Several pages on a sheet..."),
                 ("More", "Export", "Save pages as pictures..."), ("More", "Export", "Word document..."), ("More", "Print..."), ("More", "About this file"), ("More", "Settings"),
                 ("Add", "Stamp..."), ("Add", "Page numbers..."), ("Add", "Header and footer..."), ("Add", "Watermark..."), ("Add", "Chapter...")):
         name = way[-1].strip(".").lower().replace(" ", "-")

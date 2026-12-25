@@ -109,6 +109,9 @@ public partial class App : Application
     /// <summary>Nothing on Windows. Linux and macOS start here what their windows need.</summary>
     static partial void PrepareSystem();
 
+    /// <summary>What all windows of this system need.</summary>
+    static partial void PrepareWindows();
+
     /// <summary>What the system hands over after the start, as a Mac does with files that are opened.</summary>
     static partial void WatchSystem(Action<string[]> opened);
 
@@ -132,6 +135,7 @@ public partial class App : Application
         WheelScrolling.Register();
         Theme.Refresh();
         ApplyFluentControlTheme();
+        PrepareWindows();
         Theme.Changed += ApplyFluentControlTheme;
 
         bool isNewHere = !settings.IsSetUp;

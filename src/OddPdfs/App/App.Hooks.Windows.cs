@@ -15,6 +15,8 @@ public partial class App
             Try(() => InTerminal.Set(false));
         });
 
+    static partial void PrepareWindows() => OddPdfs.UI.WholeScrollBar.Register();
+
     private static void Register()
     {
         OpenWith.Register();
