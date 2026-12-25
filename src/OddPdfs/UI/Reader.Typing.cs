@@ -31,13 +31,29 @@ internal sealed partial class Reader
     {
         /// <summary>How text of one's own will look.</summary>
         public Written? Look { get; set; }
+
+        /// <summary>What is in the file now.</summary>
+        public string Before { get; init; } = "";
     }
 
     /// <summary>How text of one's own looks.</summary>
     public sealed record Written(TextLook Look, double Size, string Color);
 
     private Typing? _typing;
-    private bool _isEnding;
+    private bool _isEnding, _hasTyped;
+
+    /// <summary>Whether something was typed that is not in the file yet. It gets there when the box is left, and before the file is saved.</summary>
+    public bool HasTyped => _typing is { } typing && (typing.Look is null ? typing.Box.Text != typing.Before : typing.Box.Text.TrimEnd() != typing.Before.TrimEnd());
+
+    public event Action? TypedChanged;
+
+    private void TellTyped()
+    {
+        if (_hasTyped == HasTyped)
+            return;
+        _hasTyped = !_hasTyped;
+        TypedChanged?.Invoke();
+    }
 
     private Rect PlaceOfTyping(Typing typing)
     {
@@ -65,6 +81,7 @@ internal sealed partial class Reader
     private void Open(Typing typing, string text, double size, Color color, string? family = null, bool isItalic = false, bool isBold = false)
     {
         EndTyping();
+        typing = typing with { Before = typing.Field?.Value ?? typing.Line?.Text ?? text, Look = typing.Look };
         // The box comes between the pointer and the page, which hears that the pointer is gone.
         var pointer = _pointer;
         var box = typing.Box;
@@ -86,7 +103,12 @@ internal sealed partial class Reader
         ShowWritten(typing);
         _panel.Children.Add(box);
         _panel.InvalidateMeasure();
-        box.TextChanged += (_, _) => _panel.InvalidateMeasure();
+        box.TextChanged += (_, _) =>
+        {
+            _panel.InvalidateMeasure();
+            TellTyped();
+        };
+        TellTyped();
         box.PreviewKeyDown += TypingKey;
         box.LostKeyboardFocus += (_, e) =>
         {
@@ -204,6 +226,16 @@ internal sealed partial class Reader
             return;
         }
 
+        if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control && !HasTyped && _file.Document.CanUndo)
+        {
+            // Nothing was typed here, so the last change of the file is meant, such as another size for this line.
+            e.Handled = true;
+            EndTyping(keep: false);
+            _surface.Focus();
+            _file.Undo();
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             // Text of one's own is never thrown away. Undo is there for that. What was there before stays as it was.
@@ -262,6 +294,7 @@ internal sealed partial class Reader
         finally
         {
             _isEnding = false;
+            TellTyped();
         }
     }
 

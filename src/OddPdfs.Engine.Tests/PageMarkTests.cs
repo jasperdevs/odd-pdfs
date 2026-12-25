@@ -291,6 +291,10 @@ public sealed class PageMarkShapeTests
                 Assert.Equal(40 + 8 * 0.556 * 12, document.GetTextLines(0)[0].Area.Right, 0.1);
                 using var saved = Samples.Open(document.Bytes());
                 Assert.Contains("abc dcab", saved.TextOf(0));
+                // Each letter is where the others of its line are, for marking it and for blacking it out.
+                var places = saved.View.GetText(0);
+                var (there, came) = (places.Areas[places.Text.IndexOf('a', StringComparison.Ordinal)], places.Areas[places.Text.IndexOf('d', StringComparison.Ordinal)]);
+                Assert.Equal((there.Top, there.Bottom, 0.556 * 12), (came.Top, came.Bottom, came.Width), (a, b) => Math.Abs(a.Item1 - b.Item1) + Math.Abs(a.Item2 - b.Item2) + Math.Abs(a.Item3 - b.Item3) < 0.8);
                 // Letters that came this way can be typed on, and are still in the same font.
                 Assert.False(TextLineTests.Change(saved, "abc dcab", "abc deed cab").UsesOtherFont);
                 Assert.False(TextLineTests.Change(saved, "abc deed cab", "abc deefd cab").UsesOtherFont);

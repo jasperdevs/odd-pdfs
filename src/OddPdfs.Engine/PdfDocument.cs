@@ -679,8 +679,10 @@ public sealed class PdfDocument : IDisposable
                     changed.AddRange(words.Append(new TextFlow.Changed(double.NaN, 0, line.Area.Union(made.Area).Grow(0.4 * line.Size + 1), made.Area, "")).Select(one => one with { Across = double.NaN, Text = "" }));
                 }
 
-                var lines = isParagraph ? TextFlow.ParagraphOf(TextLines.List(edit, pages[page], shape), now) : [now];
-                done = TextLines.Restyle(edit, pages[page], shape, lines, style, isParagraph ? null : range, canMove ? area => TextCheck.IsEmpty(view, page, area) : null, changed);
+                var there = TextLines.List(edit, pages[page], shape);
+                var lines = isParagraph ? TextFlow.ParagraphOf(there, now) : [now];
+                var flow = isParagraph || style.Right != 0 || style.Down != 0 ? null : TextFlow.FlowOf(there, there.FirstOrDefault(one => one.Inner == now.Inner && one.Baseline == now.Baseline && one.Start == now.Start) ?? now);
+                done = TextLines.Restyle(edit, pages[page], shape, lines, style, isParagraph ? null : range, canMove ? area => TextCheck.IsEmpty(view, page, area) : null, changed, flow);
                 done = done with { UsesOtherFont = done.UsesOtherFont || other, IsTooLong = done.IsTooLong || isTooLong };
             }, check: (before, after) =>
             {

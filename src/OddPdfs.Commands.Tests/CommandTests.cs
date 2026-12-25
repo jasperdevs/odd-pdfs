@@ -198,6 +198,11 @@ public sealed class CommandTests : IDisposable
         await _desk.Works("merge", _desk.Pages("a.pdf", "one"), _desk.Put("c.png", Drawing()), "-o", In("both.pdf"));
         var picture = (await _desk.Works("page-pictures", In("both.pdf"), "--json")).Json.Single();
         Assert.Equal((1, 2, 60, 30), (picture.GetProperty("number").GetInt32(), picture.GetProperty("page").GetInt32(), picture.GetProperty("width").GetInt32(), picture.GetProperty("height").GetInt32()));
+        await _desk.Works("save-pictures", In("both.pdf"), "-o", In("inside"));
+        Assert.Contains("no scanned page", (await _desk.Do(["straighten", In("both.pdf"), "-o", In("straight.pdf")])).Error);
+        var saved = Pictures.Read(File.ReadAllBytes(Assert.Single(Directory.GetFiles(In("inside")))))!;
+        Assert.Equal((60, 30), (saved.Width, saved.Height));
+        Assert.Equal(1, (await _desk.Do(["save-pictures", In("a.pdf"), "-o", In("nothing")])).Code);
         await _desk.Works("change-picture", In("both.pdf"), "1", "--at", "5,6", "--width", "20", "-o", In("moved.pdf"));
         var area = (await _desk.Works("page-pictures", In("moved.pdf"), "--json")).Json.Single().GetProperty("area");
         Assert.Equal((5, 6, 20, 10), (area.GetProperty("left").GetDouble(), area.GetProperty("top").GetDouble(), area.GetProperty("width").GetDouble(), area.GetProperty("height").GetDouble()));

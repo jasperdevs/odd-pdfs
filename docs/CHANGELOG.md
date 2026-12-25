@@ -1,5 +1,5 @@
 ### New
-- **Read.** Tabs, windows, search, thumbnails, links, and dark pages. Every file opens where you left it.
+- **Read.** Tabs, windows, search, thumbnails, links, and dark pages. Two pages side by side, with the cover alone like in a book. Every file opens where you left it, and is shown again when another program changes it.
 - **Show and listen.** Full screen for a talk, and a voice of your computer that reads aloud.
 - **Arrange pages.** Drag them where they belong. Turn, delete, crop, extract, split, and merge. Copy pages into another file, or drag them onto its tab.
 - **Change what is there.** Click a line of text and type. Words without room go on in the next line, and what is below makes room. Numbers in a table keep their place, and a row gets higher when its words need it. New words are in the font of the file, when your computer has it. Give a line, some words, or a whole paragraph another color, size, or font, or drag it elsewhere. Move, replace, or remove pictures. Find a word and replace it everywhere.
@@ -9,8 +9,8 @@
 - **Mark up.** Select text, and Copy, Highlight, and Change text are right beside it. Highlight, draw, write in three fonts, stamp, and leave notes that other PDF readers show too. Add links and chapters.
 - **Black out.** What is under the black is gone from the file, not just covered. A word is covered as a whole, also when you only drag over a part of it.
 - **Make smaller.** See the pages and the new size before you decide.
-- **Search in scans.** The text in scanned pages is read on your computer.
-- **Pictures.** Pictures become a PDF, and pages become pictures.
+- **Scans.** Their text is read on your computer, so you can search it. Crooked pages are straightened.
+- **Pictures.** Pictures become a PDF, and pages become pictures. Save the pictures in a PDF as they are, one or all of them.
 - **Word, text, and tables.** Save a PDF as a Word document, Markdown, plain text, or tables for a spreadsheet.
 - **Compare.** See two versions side by side, with a list of what changed.
 - **Password.** Lock a file, or take the password off when you know it.

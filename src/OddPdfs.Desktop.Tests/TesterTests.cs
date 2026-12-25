@@ -593,12 +593,32 @@ public sealed partial class UseTests
                 Save(window, "use-word-bold");
         }
 
-        Assert.Equal(((System.Windows.Media.SolidColorBrush)Box().Foreground).Color.A, 0);
+        // One word is much larger, and the mouse and the keys still go by what is seen.
+        view.Reader.StyleLine(new TextStyle { Size = 30 });
+        Assert.Equal(0, ((System.Windows.Media.SolidColorBrush)Box().Foreground).Color.A);
+        var open = view.File.Document.GetTextLines(1).First(line => line.Text.Contains("This guide", StringComparison.Ordinal));
+        Assert.Equal(14, open.UsualSize, 0.1);
+        var shape = view.File.Document.View.GetShape(1);
+        Point There(int from, int to) => open.Between(from, to, shape) is var there ? view.Reader.OnScreen(1, there.Middle.X, there.Middle.Y) : default;
+        var surface = (FrameworkElement)view.Reader.KeyTarget;
+        int is_ = open.Text.IndexOf(" is ", StringComparison.Ordinal) + 1;
+        Wait(700);
+        DragSlowly(surface, There(is_, is_), There(is_ + 1, is_ + 1), There(is_ + 2, is_ + 2));
+        Assert.Equal("is", Box().SelectedText);
+        Wait(700);
+        Click(surface, There(is_ + 2, is_ + 2));
+        Assert.Equal((is_ + 2, 0), (Box().CaretIndex, Box().SelectionLength));
+        Save(window, "use-word-large");
+        Press(window, PhysicalKey.End);
+        Type(window, " too");
+        Assert.EndsWith(" too", Box().Text);
+        Box().Text = open.Text;
+        Wait(50);
         Box().Text += " x";
         Wait(50);
         Assert.Equal(((System.Windows.Media.SolidColorBrush)Box().Foreground).Color.A, 255);
         Press(window, PhysicalKey.Escape);
-        for (int i = 0; i < 11 && view.File.Document.CanUndo; i++)
+        for (int i = 0; i < 12 && view.File.Document.CanUndo; i++)
             Press(window, PhysicalKey.Z, CommandKey);
         Assert.Equal(title.Text, Line("What is").Text);
         Assert.False(view.File.Document.CanUndo);
@@ -865,6 +885,257 @@ public sealed partial class UseTests
         double top = row.TranslatePoint(new System.Windows.Point(0, 0), list).Y;
         Assert.True(top >= 0 && top + row.ActualHeight <= list.ActualHeight + 1, $"{top} {list.ActualHeight}");
     }));
+
+    [Fact]
+    public void Save_and_undo_work_while_something_is_typed() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.Reader.Tool = Tool.Edit;
+        Until(() => view.Reader.KnowsLinesOf(1), "the lines");
+        TextLine Line() => view.File.Document.GetTextLines(1).First(line => line.Text.StartsWith("What is", StringComparison.Ordinal));
+        System.Windows.Controls.TextBox Box() => Inside<System.Windows.Controls.TextBox>(view.Reader).Single();
+        bool Can(string name) => Inside<ToolButton>(window).First(button => button.Name == name).IsEnabled;
+        void Open()
+        {
+            Wait(700);
+            var line = Line();
+            ClickPage(view, 1, line.Area.Middle.X, line.Area.Middle.Y);
+        }
+
+        Open();
+        Assert.False(Can("Save") || Can("Undo"));
+        Box().Text = "What is inside";
+        Wait(50);
+        Assert.True(Can("Save") && Can("Undo"));
+        Click(Button(window, "Save"));
+        Until(() => !view.File.Document.IsUnsaved && !view.IsBusy, "saving");
+        using (var saved = PdfDocument.Open(view.File.Document.Path!))
+            Assert.Contains(saved.GetTextLines(1), line => line.Text == "What is inside");
+        Assert.False(Can("Save"));
+
+        // What was typed and taken back again is no change.
+        Open();
+        Box().Text = "Something else";
+        Wait(50);
+        Assert.True(Can("Save"));
+        Press(window, PhysicalKey.Escape);
+        Assert.False(Can("Save"));
+
+        // In an open line where nothing was typed, the keys take back what was done to it before.
+        Open();
+        view.Reader.StyleLine(new TextStyle { Size = 40 });
+        Assert.Equal(40, Line().UsualSize, 0.1);
+        Press(window, PhysicalKey.Z, CommandKey);
+        Assert.Equal(26, Line().UsualSize, 0.1);
+        Press(window, PhysicalKey.Z, CommandKey);
+        Assert.Equal("What is in here", Line().Text);
+    }));
+
+    [Fact]
+    public void All_pages_begin_at_the_one_that_is_read() => Use(() => With(Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 200).Select(i => "Page " + i)])), (window, view) =>
+    {
+        Go(view, 120);
+        view.Organize(true);
+        Wait(100);
+        var grid = Inside<PageGrid>(window).Single(one => one.IsVisible && one.ActualWidth > 400);
+        Assert.InRange(120, grid.Shown.First, grid.Shown.Last);
+        Assert.Empty(grid.Selected);
+        Press(window, PhysicalKey.ArrowRight);
+        Assert.Equal([121], grid.Selected);
+        view.Organize(false);
+        Assert.Equal(120, view.Reader.CurrentPage);
+    }));
+
+    [Fact]
+    public void Pictures_are_replaced_and_saved_with_the_right_button() => Use(() => With(Copy(), (window, view) =>
+    {
+        string folder = Path.GetDirectoryName(view.File.Document.Path!)!, photo = Path.Combine(folder, "photo.jpg"), to = Path.Combine(folder, "Saved.jpg");
+        byte[] data = Samples.Photo(300, 150);
+        File.WriteAllBytes(photo, data);
+        System.Windows.Controls.MenuItem Entry(string name)
+        {
+            Wait(200);
+            Assert.True(view.PageMenu!.IsOpen);
+            return view.PageMenu.Items.OfType<System.Windows.Controls.MenuItem>().First(item => item.Header as string == name);
+        }
+
+        void Choose(System.Windows.Controls.MenuItem item)
+        {
+            view.PageMenu!.IsOpen = false;
+            item.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+        }
+
+
+        // One that somebody put on the page.
+        var shape = view.File.Document.View.GetShape(1);
+        view.File.Edit("Add", (edit, pages) => Notes.Stamp(edit, pages[1], shape, new RectD(200, 420, 400, 520), Engine.Editing.Pictures.Add(edit, Samples.Photo(200, 100, 3))!.Value.Reference, "Picture"));
+        Go(view, 1);
+        Wait(200);
+        try
+        {
+            FilePicking.ChooseInstead = (_, _) => [photo];
+            Click((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(1, 300, 470), MouseButton.Right);
+            Choose(Entry("Replace picture"));
+            Wait(200);
+            Assert.Equal(300, PagePictures.Of(view.File.Document.File, NotesIn(view.File.Document, 1).Single(note => note.Kind == NoteKind.Picture))!.Width);
+            FilePicking.ChooseInstead = (_, _) => [to];
+            Click((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(1, 300, 470), MouseButton.Right);
+            Choose(Entry("Save picture"));
+            Until(() => File.Exists(to), "the picture");
+            Assert.Equal(data, File.ReadAllBytes(to));
+
+            // All of them at once, each as it is.
+            string all = Directory.CreateDirectory(Path.Combine(folder, "All")).FullName;
+            FilePicking.ChooseInstead = (_, _) => [all];
+            var dialog = PicturesDialog.ForTest(view);
+            dialog.OnlyInsideForTest();
+            dialog.Show();
+            Wait(100);
+            Save(dialog, "use-pictures-inside");
+            Press(dialog, PhysicalKey.Enter);
+            Until(() => !dialog.IsVisible, "the pictures");
+            Assert.Contains(Directory.GetFiles(all, "*.jpg"), file => File.ReadAllBytes(file).AsSpan().SequenceEqual(data));
+
+            // One that is a part of a page.
+            view.File.Edit("Flatten", (edit, pages) =>
+            {
+                var (made, _, _, _, _) = Engine.Editing.Pictures.Add(edit, data)!.Value;
+                var dict = edit.ChangeDict(pages[0]);
+                dict["Contents"] = edit.Add(new PdfStream([], "q 200 0 0 100 100 300 cm /Im Do Q"u8.ToArray()));
+                dict["Resources"] = new PdfDict { ["XObject"] = new PdfDict { ["Im"] = made } };
+            });
+            Go(view, 0);
+            Wait(200);
+            var area = PagePictures.List(view.File.Document.File, view.File.Document.PageList[0], view.File.Document.View.GetShape(0)).Single().Area;
+            var at = view.Reader.OnScreen(0, area.Middle.X, area.Middle.Y);
+            Click((FrameworkElement)view.Reader.KeyTarget, at, MouseButton.Right);
+            Assert.NotNull(Entry("Save picture"));
+            Choose(Entry("Remove picture"));
+            Wait(200);
+            Assert.Empty(PagePictures.List(view.File.Document.File, view.File.Document.PageList[0], view.File.Document.View.GetShape(0)));
+        }
+        finally
+        {
+            FilePicking.ChooseInstead = null;
+        }
+    }));
+
+    [Fact]
+    public void A_header_is_corrected_where_it_was_left() => Use(() => With(Copy(), (window, view) =>
+    {
+        var dialog = HeaderFooterDialog.ForTest(view, "A smal garden");
+        dialog.Show();
+        Inside<System.Windows.Controls.ComboBox>(dialog).Last().SelectedIndex = 0;
+        Inside<System.Windows.Controls.CheckBox>(dialog).Last().IsChecked = true;
+        Until(() => dialog.IsReady, "the preview");
+        Press(dialog, PhysicalKey.Enter);
+        Wait(200);
+        Assert.DoesNotContain("A smal garden", view.File.Document.TextOf(0));
+        Assert.Contains("A smal garden", view.File.Document.TextOf(1));
+
+        var again = HeaderFooterDialog.ForTest(view);
+        again.Show();
+        Assert.Equal("A smal garden", Inside<System.Windows.Controls.TextBox>(again).First().Text);
+        Assert.True(Inside<System.Windows.Controls.CheckBox>(again).Last().IsChecked);
+        Assert.Equal(0, Inside<System.Windows.Controls.ComboBox>(again).Last().SelectedIndex);
+        again.Close();
+
+        // Numbers on the ones that the file has already. The cover, which is seen now, has none.
+        var numbers = PageNumberDialog.ForTest(view);
+        numbers.UseForTest(2, 3, "");
+        numbers.Show();
+        bool Warns() => Inside<System.Windows.Controls.TextBlock>(numbers).Any(text => text.IsVisible && text.Text.StartsWith("There are words in this place on page 2", StringComparison.Ordinal));
+        Until(() => numbers.IsReady && Warns(), "the warning");
+        Save(numbers, "use-numbers-over-words");
+        numbers.UseForTest(3, 3, "");
+        Until(() => !Warns(), "no warning");
+        numbers.Close();
+    }));
+
+    [Fact]
+    public void A_crooked_scan_is_straightened() => Use(() =>
+    {
+        var sheet = new Sheet();
+        for (int i = 0; i < 20; i++)
+            sheet.Text(12, 70, 90 + i * 26, "The rent is paid on the first day of each month, and the water too.");
+        using var made = Samples.Open(sheet.Pdf());
+        made.Change("Tilt", edit => Scans.Straighten(edit, made.PageList[0], made.View.GetShape(0), 2));
+        var picture = made.View.DrawPage(0, 2);
+        using var scan = Samples.Open(Samples.Pages(["One"]));
+        scan.Change("Scan", edit =>
+        {
+            var dict = edit.ChangeDict(scan.PageList[0]);
+            dict["MediaBox"] = PdfArray.Numbers(0, 0, 600, 800);
+            dict["Contents"] = edit.Add(new PdfStream([], "600 0 0 800 0 0 cm /Im Do"u8.ToArray()));
+            dict["Resources"] = new PdfDict { ["XObject"] = new PdfDict { ["Im"] = Engine.Editing.Pictures.Add(edit, Engine.Editing.Pictures.ToPng(picture))!.Value.Reference } };
+        });
+        string path = Path.Combine(Path.GetDirectoryName(Write("x.pdf", Samples.Pages(["One"])))!, "Scan.pdf");
+        scan.Save(path);
+        With(path, (window, view) =>
+        {
+            Assert.NotNull(Scans.TiltOf(view.File.Document.View, 0));
+            Finish(view.StraightenScansAsync());
+            Assert.Null(Scans.TiltOf(view.File.Document.View, 0));
+            Assert.True(view.File.Document.IsUnsaved);
+            Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+            Wait(100);
+            Assert.NotNull(Scans.TiltOf(view.File.Document.View, 0));
+        });
+    });
+
+    [Fact]
+    public void The_cover_can_stand_alone() => Use(() => With(Copy(), (window, view) =>
+    {
+        double Top(int page) => view.Reader.OnScreen(page, 0, 0).Y;
+        view.Reader.TwoPages = true;
+        Assert.Equal(Top(0), Top(1), 1);
+        view.Reader.CoverAlone = true;
+        Wait(100);
+        Assert.True(Top(1) > Top(0) + 100);
+        Assert.Equal(Top(1), Top(2), 1);
+        Assert.Equal(Top(3), Top(4), 1);
+        Assert.True(Top(5) > Top(4) + 100);
+        view.Reader.GoTo(0);
+        view.Reader.Zoom = Reader.FitPage;
+        view.Reader.GoTo(2);
+        Wait(200);
+        Save(window, "use-cover-alone");
+        Assert.True(view.Reader.OnScreen(1, 0, 0).X > 0 && view.Reader.OnScreen(2, view.File.Document.Sizes[2].Width, 0).X < view.Reader.ActualWidth, "Both pages are seen");
+        view.Reader.CoverAlone = false;
+        Assert.Equal(Top(2), Top(3), 1);
+    }));
+
+    [Fact]
+    public void A_file_that_another_program_wrote_is_shown_again() => Use(() =>
+    {
+        string path = Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 9).Select(i => "Page " + i)]));
+        var window = OpenWindow(path);
+        var view = window.Current!;
+        void Look()
+        {
+            for (int i = 0; i < 2; i++)
+                Finish(window.TakeNewerAsync());
+        }
+
+        view.Reader.GoTo(4, 0.5);
+        Wait(200);
+        File.WriteAllBytes(path, Samples.Pages([.. Enumerable.Range(1, 7).Select(i => "New page " + i)]));
+        Look();
+        Assert.NotSame(view, window.Current);
+        view = Assert.Single(window.Views);
+        Assert.Contains("New page 5", view.File.Document.TextOf(4));
+        Wait(200);
+        Assert.Equal(4, view.Reader.Place.Page);
+
+        // What somebody changed is never given up for it.
+        view.File.Edit("Turn", (edit, pages) => Pages.Rotate(edit, pages[0], 90));
+        File.WriteAllBytes(path, Samples.Pages(["Another one"]));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+        Look();
+        Assert.Same(view, window.Current);
+        Assert.True(view.File.Document.IsUnsaved);
+        CloseWithoutSaving(window);
+    });
 
     [Fact]
     public void A_wide_page_does_not_push_the_others_aside() => Use(() => With(Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 5).Select(i => "Page " + i)])), (window, view) =>

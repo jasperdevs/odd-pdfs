@@ -61,6 +61,7 @@ internal static class SettingNames
             return true;
         }),
         Switch("two-pages", "Two pages side by side", settings => settings.TwoPages, (settings, on) => settings.TwoPages = on),
+        Switch("cover-alone", "The first page alone", settings => settings.CoverAlone, (settings, on) => settings.CoverAlone = on),
         Switch("look-for-updates", "Look for updates by itself", settings => settings.CheckForUpdates, (settings, on) => settings.CheckForUpdates = on),
         Switch("show-whats-new", "Show what's new after an update", settings => settings.ShowNewsAfterUpdate, (settings, on) => settings.ShowNewsAfterUpdate = on),
     ];

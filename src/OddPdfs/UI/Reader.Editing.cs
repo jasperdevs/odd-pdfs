@@ -75,27 +75,41 @@ internal sealed partial class Reader
     }
 
     /// <summary>A line that somebody wants to change as soon as the lines of its page are known.</summary>
-    private (int Page, PointD At)? _wantsLine;
+    private (int Page, PointD At, string Words)? _wantsLine;
 
     /// <summary>Opens the first line of what is selected for changing. The Edit tool is chosen then.</summary>
     public void ChangeSelection()
     {
         if (EndsOfSelection is not { First: var (page, area) })
             return;
+        string words = SelectedText;
         ClearSelection();
         Tool = Tool.Edit;
-        _wantsLine = (page, area.Middle);
+        _wantsLine = (page, area.Middle, words);
         if (EditableOf(page) is not null)
             OpenWanted(area.Middle);
     }
 
     private void OpenWanted(PointD at)
     {
-        int page = _wantsLine!.Value.Page;
+        var (page, _, words) = _wantsLine!.Value;
         _wantsLine = null;
         // The caret goes to the words that were selected, wherever the mouse is now.
         if (_tool == Tool.Edit && _typing is null && LineToChange(page, at) is { } line)
-            ChangeLine(page, line, chosen: line.Problem == TextProblem.None && line.LetterAt(at, _file.Document.View.GetShape(page)) is var (letter, isAfter) ? (letter + (isAfter ? 1 : 0), 0) : null);
+        {
+            (int, int)? chosen = null;
+            if (line.Problem == TextProblem.None)
+            {
+                var (letter, isAfter) = line.LetterAt(at, _file.Document.View.GetShape(page));
+                int place = letter + (isAfter ? 1 : 0);
+                // What was selected in this line stays selected, so that typing replaces it.
+                words = words.Split('\n')[0].Trim();
+                int start = words.Length == 0 ? -1 : Enumerable.Range(0, line.Text.Length).Where(i => string.CompareOrdinal(line.Text, i, words, 0, words.Length) == 0).DefaultIfEmpty(-1).MinBy(i => Math.Abs(i - letter));
+                chosen = start >= 0 ? (start, words.Length) : (place, 0);
+            }
+
+            ChangeLine(page, line, chosen: chosen);
+        }
     }
 
     /// <summary>Whether what can be changed on a page is known. For tests.</summary>
@@ -115,7 +129,7 @@ internal sealed partial class Reader
 
         if (typed is not null && (_typing is not null || !_file.IsHere(page, line)) || !_file.MayStart(Rights.Change))
             return;
-        double size = Math.Max(4, line.Size);
+        double size = Math.Max(4, line.UsualSize);
         var look = _file.Document.View.LookOf(page, line.Area);
         Open(new Typing(new System.Windows.Controls.TextBox { TextWrapping = TextWrapping.Wrap }, page, new RectD(line.Area.Left - 2, line.Area.Top - 1, line.Area.Right + 6, line.Area.Bottom + 1), null, null, line), typed ?? line.Text, size, Of(look.Color), FamilyOf(line, look), look.IsItalic, look.IsBold);
         // It looks as it will be on the page.
@@ -128,26 +142,96 @@ internal sealed partial class Reader
             box.Select(Math.Min(only.Start, box.Text.Length), Math.Min(only.Length, box.Text.Length - Math.Min(only.Start, box.Text.Length)));
         _paragraph = _file.Document.GetParagraph(page, line);
         EditedLine = LookOfChosen(_typing, line);
-        if (line.IsMixed)
-        {
-            // A box has only one look for all its words. So until something else is typed, the words of the page are seen through it.
-            var (paper, ink) = (box.Background, box.Foreground);
-            void Show() => (box.Background, box.Foreground) = box.Text == line.Text ? (Paint(Colors.Transparent), Paint(Colors.Transparent)) : (paper, ink);
-            Show();
-            box.TextChanged += (_, _) => Show();
-            box.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(LookAgain);
-            box.PreviewKeyUp += (_, _) => LookAgain();
-        }
+        if (line.IsMixed && !IsTurned(line))
+            ShowThrough(_typing, line);
 
         ShowGrip();
         ChoiceChanged?.Invoke();
         Redraw();
     }
 
+    /// <summary>Whether the words of the page are seen through the box of the open line, and not its own ones.</summary>
+    private bool IsSeenThrough(Typing typing) => typing.Line is { IsMixed: true } line && !IsTurned(line) && typing.Box.Text == line.Text;
+
+    /// <summary>
+    /// A box has only one look for all its words. So until something else is typed, the words of the page are seen through
+    /// it. Its own ones would stand elsewhere, and so the mouse, the caret, and what is chosen go by the page too.
+    /// </summary>
+    private void ShowThrough(Typing typing, TextLine line)
+    {
+        var box = typing.Box;
+        var (paper, ink, caret, chosen, least) = (box.Background, box.Foreground, box.CaretBrush, box.SelectionBrush, box.MinWidth);
+        void Show()
+        {
+            bool isThrough = IsSeenThrough(typing);
+            var clear = Paint(Colors.Transparent);
+            (box.Background, box.Foreground, box.CaretBrush, box.SelectionBrush) = isThrough ? (clear, clear, clear, clear) : (paper, ink, caret, chosen);
+            // In one line, so that the End key goes to its end.
+            box.TextWrapping = isThrough ? TextWrapping.NoWrap : TextWrapping.Wrap;
+            box.MinWidth = isThrough ? line.Area.Width * _scale + 8 : least;
+            Redraw();
+        }
+
+        int PlaceAt(System.Windows.Input.MouseEventArgs e)
+        {
+            var (letter, isAfter) = line.LetterAt(On(typing.Page, e.GetPosition(_surface)), _file.Document.View.GetShape(typing.Page));
+            return Math.Min(box.Text.Length, letter + (isAfter ? 1 : 0));
+        }
+
+        int? from = null;
+        Show();
+        box.TextChanged += (_, _) => Show();
+        box.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.Handled || !IsSeenThrough(typing))
+                return;
+            e.Handled = true;
+            box.Focus();
+            int place = PlaceAt(e);
+            if (e.ClickCount == 1)
+            {
+                bool isMore = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+                from = isMore ? box.SelectionStart + (place < box.SelectionStart ? box.SelectionLength : 0) : place;
+                box.Select(Math.Min(from.Value, place), Math.Abs(from.Value - place));
+                box.CaptureMouse();
+            }
+            else if (e.ClickCount == 2)
+            {
+                var (start, length) = new PageText(box.Text, []).WordAt(line.LetterAt(On(typing.Page, e.GetPosition(_surface)), _file.Document.View.GetShape(typing.Page)).Index);
+                box.Select(start, length);
+            }
+            else
+                box.SelectAll();
+            Redraw();
+        };
+        box.PreviewMouseMove += (_, e) =>
+        {
+            if (from is not { } start || !IsSeenThrough(typing))
+                return;
+            e.Handled = true;
+            int place = PlaceAt(e);
+            box.Select(Math.Min(start, place), Math.Abs(start - place));
+            Redraw();
+        };
+        box.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (from is not null)
+            {
+                from = null;
+                e.Handled = true;
+                box.ReleaseMouseCapture();
+            }
+
+            Dispatcher.BeginInvoke(LookAgain);
+        };
+        box.PreviewKeyDown += (_, _) => Dispatcher.BeginInvoke(Redraw);
+        box.PreviewKeyUp += (_, _) => LookAgain();
+    }
+
     /// <summary>What the words look like that are chosen in the open line, or the whole line when none are.</summary>
     private LineLook LookOfChosen(Typing typing, TextLine line)
     {
-        var (area, size) = (line.Area, line.Size);
+        var (area, size) = (line.Area, line.UsualSize);
         var (text, start, length) = (typing.Box.Text, typing.Box.SelectionStart, typing.Box.SelectionLength);
         if (line.IsMixed && length > 0)
         {
@@ -481,9 +565,27 @@ internal sealed partial class Reader
             _file.Edit("Delete field", (edit, pages) => Fields.Delete(edit, pages[piece.Page], field));
     }
 
-    /// <summary>Puts another picture where the chosen one is.</summary>
-    public void ReplacePicture(byte[] data)
+    /// <summary>The picture of the page that is under the pointer, whichever tool is in use.</summary>
+    public Piece? PictureAt(int page, PointD at)
     {
+        var shape = _file.Document.View.GetShape(page);
+        return PagePictures.List(_file.Document.File, _file.Document.PageList[page], shape).LastOrDefault(picture => picture.Area.Contains(at) && !IsWholePage(page, picture.Area)) is { } picture ? new Piece(page, picture.Area, picture) : null;
+    }
+
+    /// <summary>Puts another picture where the chosen one is, or that of a note.</summary>
+    public void ReplacePicture(byte[] data, Note? note = null)
+    {
+        if (note is not null)
+        {
+            var place = _file.Document.View.GetShape(note.Page);
+            _file.Edit("Replace picture", (edit, pages) =>
+            {
+                var (made, width, height, _, _) = Pictures.Add(edit, data)!.Value;
+                Notes.ReplacePicture(edit, pages[note.Page], place, note, made, height / (double)width);
+            }, Rights.Annotate, onlyNotes: true);
+            return;
+        }
+
         if (Chosen is not { What: PagePicture picture } piece)
             return;
         var shape = _file.Document.View.GetShape(piece.Page);
@@ -610,13 +712,22 @@ internal sealed partial class Reader
             foreach (var picture in editable.Pictures)
                 if (!IsWholePage(page, picture.Area))
                     drawing.DrawRectangle(null, quiet, ToView(picture.Area, place, _scale));
-            if (_typing is { Line: not null } open && open.Page == page && StylesParagraph)
+            if (_typing is { Line: not null } open && open.Page == page && StylesParagraph && (open.Box.SelectionLength == 0 || open.Box.SelectionLength == open.Box.Text.Length))
                 foreach (var line in _paragraph)
                 {
                     var area = ToView(line.Area, place, _scale);
                     area.Offset(_shift);
                     drawing.DrawRectangle(null, new Pen(Paint(accent), 1), Rect.Inflate(area, 2, 1));
                 }
+
+            if (_typing is { Line: { } own } through && through.Page == page && IsSeenThrough(through))
+            {
+                var (box, shape) = (through.Box, _file.Document.View.GetShape(page));
+                if (box.SelectionLength > 0)
+                    drawing.DrawRectangle(Paint(Color.FromArgb(90, accent.R, accent.G, accent.B)), null, ToView(own.Between(box.SelectionStart, box.SelectionStart + box.SelectionLength, shape), place, _scale));
+                else if (ToView(own.Between(box.CaretIndex, box.CaretIndex, shape), place, _scale) is var bar)
+                    drawing.DrawRectangle(Paint(Colors.Black), null, new Rect(bar.X - 0.75, bar.Y, 1.5, bar.Height));
+            }
 
             if (_drag == Drag.None && _pointer is { } p && PageAt(p) is var (over, at) && over == page && _typing is null)
             {

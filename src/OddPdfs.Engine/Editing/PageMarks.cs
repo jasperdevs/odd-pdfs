@@ -46,6 +46,9 @@ public sealed record MarkOptions(MarkKind Kind)
     /// <summary>What {file} stands for.</summary>
     public string File { get; init; } = "";
 
+    /// <summary>Kept in the file for whoever wants to change it later. See <see cref="PageMarks.ChoicesOf"/>.</summary>
+    public string Choices { get; init; } = "";
+
     // Watermark
 
     public string Text { get; init; } = "";
@@ -73,7 +76,7 @@ public sealed record MarkOptions(MarkKind Kind)
 public static class PageMarks
 {
     /// <summary>The sign in our streams. Its value is the kind.</summary>
-    private const string Sign = "OddMark";
+    private const string Sign = "OddMark", Kept = "OddMarkChoices";
     private const double LineHeight = 1.2;
 
     /// <summary>How tall a capital letter is, and how far others hang below the line.</summary>
@@ -107,8 +110,7 @@ public static class PageMarks
             var place = shape(page);
             if (!(place.Width > 1 && place.Height > 1))
                 continue;
-            string Filled(string text) => text.Replace("\r", "").Replace("{pages}", last.ToString(CultureInfo.InvariantCulture)).Replace("{page}", (first + page - chosen[0]).ToString(CultureInfo.InvariantCulture))
-                .Replace("{date}", options.Date).Replace("{file}", options.File);
+            string Filled(string text) => Fill(text, options, first + page - chosen[0], last);
             var content = new Drawing(names);
             if (options.Kind == MarkKind.Watermark)
                 Watermark(content, place, options, Filled(options.Text), picture is { } known ? (known.Width, known.Height) : null);
@@ -129,7 +131,7 @@ public static class PageMarks
             PdfRef Part(string text)
             {
                 if (!drawn.TryGetValue(text, out var made))
-                    drawn[text] = made = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes(text), new PdfDict { [Sign] = new PdfName(options.Kind.ToString()) }));
+                    drawn[text] = made = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes(text), options.Choices.Length > 0 && text.EndsWith(all, StringComparison.Ordinal) ? new PdfDict { [Sign] = new PdfName(options.Kind.ToString()), [Kept] = PdfString.Text(options.Choices) } : new PdfDict { [Sign] = new PdfName(options.Kind.ToString()) }));
                 return made;
             }
 
@@ -150,6 +152,28 @@ public static class PageMarks
                     Put(edit, list, "XObject", names.Picture, picture!.Value.Reference);
             });
         }
+    }
+
+    private static string Fill(string text, MarkOptions options, int number, int last) => text.Replace("\r", "").Replace("{pages}", last.ToString(CultureInfo.InvariantCulture)).Replace("{page}", number.ToString(CultureInfo.InvariantCulture))
+        .Replace("{date}", options.Date).Replace("{file}", options.File);
+
+    /// <summary>Where the words of a header, a footer, or a page number stand on a page like this one.</summary>
+    public static IReadOnlyList<RectD> PlacesOf(PageShape shape, MarkOptions options, int number)
+    {
+        var drawing = new Drawing(new Names(options.Kind));
+        foreach (bool isTop in (bool[])[true, false])
+            Edge(drawing, shape, options, isTop ? options.Header : options.Footer, text => Fill(text, options, number, number), isTop);
+        return drawing.Places;
+    }
+
+    /// <summary>What <see cref="MarkOptions.Choices"/> was when they were put there. Null when there are none, or somebody else made them.</summary>
+    public static string? ChoicesOf(PdfFile file, IEnumerable<PdfRef> pages, MarkKind kind)
+    {
+        foreach (var page in pages)
+            foreach (var part in file.Resolve(file.Dict(page)?.Get("Contents")) as PdfArray ?? [])
+                if (file.Resolve(part) is PdfStream stream && KindOf(stream) == kind && file.Text(stream.Dict.Get(Kept)) is { Length: > 0 } choices)
+                    return choices;
+        return null;
     }
 
     /// <summary>Takes away what <see cref="Add"/> put on these pages, and nothing else.</summary>
@@ -225,6 +249,8 @@ public static class PageMarks
                 double x = place switch { 0 => side, 1 => (page.Width - wide) / 2, _ => page.Width - side - wide };
                 double y = isTop ? page.Height - distance - size * (Tall + i * LineHeight) : distance + size * (Deep + (all[place].Length - 1 - i) * LineHeight);
                 to.Write(all[place][i], x, y, size);
+                if (!string.IsNullOrWhiteSpace(all[place][i]))
+                    to.Places.Add(new RectD(x, page.Height - y - size * Tall, x + wide, page.Height - y + size * Deep));
             }
         }
 
@@ -329,6 +355,7 @@ public static class PageMarks
     private sealed class Drawing(Names names)
     {
         private readonly StringBuilder _content = new();
+        public List<RectD> Places { get; } = [];
         public bool HasText { get; private set; }
         public bool HasLook { get; private set; }
         public bool HasPicture { get; private set; }

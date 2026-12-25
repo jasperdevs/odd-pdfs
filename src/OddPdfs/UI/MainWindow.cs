@@ -155,7 +155,84 @@ internal sealed partial class MainWindow : Window
             // After another window was closed, nothing in this one may have the keys yet.
             Dispatcher.BeginInvoke(GiveKeys);
         };
-        Closed += (_, _) => _all.Remove(this);
+        _newer.Tick += (_, _) => _ = TakeNewerAsync();
+        _newer.Start();
+        Closed += (_, _) =>
+        {
+            _newer.Stop();
+            _all.Remove(this);
+        };
+    }
+
+    private readonly System.Windows.Threading.DispatcherTimer _newer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private bool _isLooking;
+
+    /// <summary>
+    /// Another program wrote the open file again, such as one that somebody works on beside this window. The new one is
+    /// shown at the same place. Changes that are not saved are never given up for it.
+    /// </summary>
+    internal async Task TakeNewerAsync()
+    {
+        if (_isLooking || !IsVisible || WindowState == WindowState.Minimized || OwnedWindows.Count > 0 || Current is not { IsBusy: false, IsReading: false, Show: null, IsOrganizing: false } view || view.File.Document is not { Path: { } path } document)
+            return;
+        _isLooking = true;
+        try
+        {
+            var now = await Task.Run(() => document.IsChangedOnDisk() ? File.GetLastWriteTimeUtc(path) : default(DateTime?));
+            if (now is not { } time || view.SeenOnDisk == (time, true) || view != Current || view.IsBusy || OwnedWindows.Count > 0)
+                return;
+            // It may still be written. It is only taken when nothing happened since the last look.
+            if (view.SeenOnDisk != (time, false))
+            {
+                view.SeenOnDisk = (time, false);
+                return;
+            }
+
+            view.SeenOnDisk = (time, true);
+            if (IsWorthSaving(view) || document.IsUnsaved)
+            {
+                view.Say(T("Another program changed this file. Your changes are still here, and saving asks first."));
+                return;
+            }
+
+            if (document.Lock is not null)
+            {
+                view.Say(T("Another program changed this file. Close it and open it again to see the new one."));
+                return;
+            }
+
+            PdfDocument newer;
+            try
+            {
+                newer = await Task.Run(() => PdfDocument.Open(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PdfFormatException or PasswordNeededException or OutOfMemoryException)
+            {
+                AppDiagnostics.LogWarning("newer", ex.Message);
+                view.SeenOnDisk = default;
+                return;
+            }
+
+            // Somebody may have begun to work on it meanwhile.
+            if (view != Current || view.IsBusy || IsWorthSaving(view) || document.IsUnsaved || OwnedWindows.Count > 0 || view.IsOrganizing)
+            {
+                newer.Dispose();
+                view.SeenOnDisk = default;
+                return;
+            }
+
+            var ((page, down), zoom, tool) = (view.Reader.Place, view.Reader.Zoom, view.Reader.Tool);
+            var made = Add(newer, view.File.Title);
+            made.Reader.StartAt(Math.Min(page, made.File.PageCount - 1), down, zoom);
+            made.Reader.Tool = tool;
+            TakeOut(view);
+            view.File.Dispose();
+            made.Say(T("Another program changed this file. This is the new one."));
+        }
+        finally
+        {
+            _isLooking = false;
+        }
     }
 
     /// <summary>A file gets a window of its own, for example to see two of them side by side.</summary>
@@ -183,6 +260,7 @@ internal sealed partial class MainWindow : Window
 
     private void LookChanged()
     {
+        ShowCovers();
         // Only when the setting is another one now. A file can have its own until then.
         if (_twoPages != SettingsStore.Now.TwoPages)
         {

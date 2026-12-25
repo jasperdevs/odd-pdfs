@@ -18,7 +18,8 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Change text and pictures, Replace, Replace this one, Replace all | `oddpdfs change-text`, and `--pages` for only some of the pages |
 | Color, Text size, Font, Bold, Whole paragraph | `oddpdfs change-look`, with `--line` or `--paragraph`, and `--move` for another place |
 | Replace picture, Remove picture | `oddpdfs change-picture`, which also moves one. `oddpdfs page-pictures` lists them. |
-| Save picture, Copy a part as a picture | `oddpdfs pictures --area` |
+| Save picture | `oddpdfs save-pictures`, which saves all of them |
+| Copy a part as a picture | `oddpdfs pictures --area` |
 | Crop pages, Crop all pages, Cut off white edges, Show whole pages again | `oddpdfs crop`, with `--area`, `--white`, or `--whole` |
 | Chapter, Add a chapter, Add a chapter in it | `oddpdfs add-chapter`, with `--in` for a part of another one |
 | Rename, Let it lead to where I am, Move up, Move down, Move into the one above, Move out | `oddpdfs change-chapter` |
@@ -45,6 +46,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Remove all marks | A command has no marks, because it blacks out right away. |
 | Make notes and forms fixed | `oddpdfs flatten`. A form is filled in with `oddpdfs fill`, and `oddpdfs fields` shows what is in it. |
 | Make scanned pages searchable | `oddpdfs searchable`, and `oddpdfs languages` for the languages |
+| Straighten scanned pages | `oddpdfs straighten` |
 | Take it away | `oddpdfs unlock`. A password is set with `oddpdfs lock`. |
 | Sign, New signature, Type, Photo, Style {0} | `oddpdfs sign`, and `oddpdfs signatures` for the ones that are kept |
 | Highlight | `oddpdfs highlight` |
@@ -56,7 +58,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Draw, Shapes, Rectangle, Oval, Line, Arrow | `oddpdfs draw`. A signature that is drawn needs a hand, so a command takes its picture. |
 | Picture | `oddpdfs add-picture` |
 | Stamp | `oddpdfs stamp` |
-| Settings, Language, Size of the app, Your name, Use in the terminal, Open the files from last time, Remember files, Dark pages, Size of pages in new files, Two pages side by side, Look for updates by itself, Show what's new after an update, Reset all settings | `oddpdfs settings`, with `--reset` for all of them |
+| Settings, Language, Size of the app, Your name, Use in the terminal, Open the files from last time, Remember files, Dark pages, Size of pages in new files, Two pages side by side, The first page alone, Look for updates by itself, Show what's new after an update, Reset all settings | `oddpdfs settings`, with `--reset` for all of them |
 | Update | `oddpdfs update` |
 | Open PDFs with OddPDFs | Windows and macOS let only their own settings change this. |
 | Undo, Redo, Start over | A command never changes the file that it reads, so there is nothing to undo. |

@@ -76,12 +76,16 @@ internal sealed class PageGrid : Grid
                 Arrange();
                 if (_current >= 0 && _isPanel)
                     Reveal(_current);
+                ShowBegin();
             }
 
             _extent.InvalidateArrange();
             _sheet.InvalidateVisual();
             Ask();
         };
+        PreviewMouseWheel += (_, _) => _begin = null;
+        PreviewMouseDown += (_, _) => _begin = null;
+        PreviewKeyDown += (_, _) => _begin = null;
         _autoScroll.Tick += (_, _) => ScrollWhileDragging();
         file.Renderer.Drawn += _ => { if (_isActive && IsVisible) _sheet.InvalidateVisual(); };
         file.Changed += FileChanged;
@@ -241,6 +245,9 @@ internal sealed class PageGrid : Grid
     private int FirstVisible => Math.Clamp((int)(_scroller.VerticalOffset / CellHeight) * _columns, 0, Math.Max(0, _sizes.Length - 1));
     private int LastVisible => Math.Min(_sizes.Length - 1, ((int)((_scroller.VerticalOffset + _scroller.ViewportHeight) / CellHeight) + 1) * _columns - 1);
 
+    /// <summary>The first and the last page that is seen now.</summary>
+    public (int First, int Last) Shown => (FirstVisible, LastVisible);
+
     private void Reveal(int page)
     {
         if (page < 0 || page >= _sizes.Length || _scroller.ViewportHeight <= 0)
@@ -277,6 +284,8 @@ internal sealed class PageGrid : Grid
             for (int page = 0; page < moved.Length; page++)
                 if (moved[page] is { } was && before.Contains(was))
                     _selected.Add(page);
+            if (!_isPanel)
+                _current = Array.IndexOf(moved, _current);
         }
 
         if (_toSelect is { } wanted)
@@ -295,6 +304,28 @@ internal sealed class PageGrid : Grid
 
     /// <summary>Chooses these pages once the change that makes them is done.</summary>
     public void SelectNext(IEnumerable<int> pages) => _toSelect = [.. pages];
+
+    /// <summary>Shows this page in the middle, and the arrow keys go on from it. Nothing is chosen.</summary>
+    public void BeginAt(int page)
+    {
+        if (page < 0 || page >= _sizes.Length)
+            return;
+        (_cursor, _from, _current, _begin) = (page, page, page, page);
+        ShowBegin();
+        _sheet.InvalidateVisual();
+    }
+
+    private int? _begin;
+
+    /// <summary>How many pages are in a row is only known once there is room for them. Until somebody scrolls, that page stays in the middle.</summary>
+    private void ShowBegin()
+    {
+        if (_begin is not { } page || page >= _sizes.Length || _room.Height <= 0)
+            return;
+        _extent.UpdateLayout();
+        var cell = CellOf(page);
+        _scroller.ScrollToVerticalOffset(Math.Max(0, (cell.Top + cell.Bottom - _scroller.ViewportHeight) / 2));
+    }
 
     /// <summary>Chooses only this page, and shows it.</summary>
     public void GoTo(int page)
@@ -572,7 +603,7 @@ internal sealed class PageGrid : Grid
                 drawing.DrawRoundedRectangle(null, new Pen(accent, 2), Rect.Inflate(place, 3, 3), 3, 3);
             drawing.Pop();
             var number = new FormattedText((page + 1).ToString(System.Globalization.CultureInfo.CurrentCulture), System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, Sizes.SmallText,
-                page == _current && _isPanel || isChosen ? text : quiet, Dpi);
+                page == _current || isChosen ? text : quiet, Dpi);
             drawing.DrawText(number, new Point(cell.X + (cell.Width - number.Width) / 2, cell.Y + Gap / 2 + PictureHeight + 6));
         }
 

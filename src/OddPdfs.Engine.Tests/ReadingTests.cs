@@ -197,6 +197,14 @@ public class ReadingTests
     }
 
     [Fact]
+    public void RaisedLettersStayInTheirLine()
+    {
+        using var document = Samples.Open(new Sheet().Draw("BT /F1 12 Tf 60 700 Td (The 1) Tj /F1 7 Tf 5 Ts (st) Tj /F1 12 Tf 0 Ts ( and 2) Tj /F1 7 Tf 5 Ts (nd) Tj /F1 12 Tf 0 Ts ( of May) Tj 0 -14 Td (The next line) Tj ET").Pdf());
+        Assert.Equal("The 1st and 2nd of May\r\nThe next line", document.TextOf(0).Trim());
+        Assert.Single(document.View.GetText(0).Find("1st and 2nd of"));
+    }
+
+    [Fact]
     public void FarBesideTheEndOfALineThatLineIsMeant()
     {
         // Two columns. In the left one a long line and a short one, and in the right one two long ones.
@@ -208,6 +216,9 @@ public class ReadingTests
         Assert.Equal(13, text.PlaceAt(new PointD(60, 30)));
         Assert.Equal(25, text.PlaceAt(new PointD(117, 30)));
         Assert.Equal(35, text.PlaceAt(new PointD(300, 30)));
+        // Below a short line, and with the end of the longer one above it nearer than its own.
+        Assert.Equal(13, text.PlaceAt(new PointD(105, 41)));
+        Assert.Equal(35, text.PlaceAt(new PointD(240, 41)));
         Assert.Equal(5, text.PlaceAt(new PointD(61, 15)));
     }
 

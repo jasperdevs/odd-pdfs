@@ -81,6 +81,9 @@ internal sealed partial class FileView : Grid
     /// <summary>What the toolbar shows may be different now.</summary>
     public event Action? StateChanged;
 
+    /// <summary>When another program wrote this file the last time, and whether somebody knows about it already.</summary>
+    internal (DateTime Time, bool IsDone) SeenOnDisk { get; set; }
+
     public FileView(OpenFile file)
     {
         File = file;
@@ -136,6 +139,7 @@ internal sealed partial class FileView : Grid
             Panel.Pages.Current = Reader.CurrentPage;
             StateChanged?.Invoke();
         };
+        Reader.TypedChanged += () => StateChanged?.Invoke();
         Reader.ToolChanged += () =>
         {
             ShowOptions();
@@ -276,6 +280,7 @@ internal sealed partial class FileView : Grid
         Children.Insert(0, side);
         _organizer.IsActive = _isActive;
         UpdateLayout();
+        _organizer.BeginAt(Reader.CurrentPage);
         _organizer.KeyTarget.Focus();
         StateChanged?.Invoke();
     }
@@ -414,6 +419,12 @@ internal sealed partial class FileView : Grid
             menu.Items.Add(fill);
         }
 
+        if (PagePictures.Of(File.Document.File, note) is { } picture)
+        {
+            menu.Items.Add(Entry("Replace picture", () => ReplacePicture(note)));
+            menu.Items.Add(Entry("Save picture", () => SavePicture(note.Page, picture)));
+        }
+
         menu.Items.Add(Entry("Delete", () => { Reader.SelectNote(note); Reader.DeleteNote(); }, "Del"));
     }
 
@@ -452,9 +463,12 @@ internal sealed partial class FileView : Grid
 
     public void SetThickness(Note note, double width) => Reader.ChangeLook(note, "Thickness", (edit, page, shape) => Notes.Reshape(edit, page, shape, note, note.Area, width));
 
+    /// <summary>The menu of the page that was shown last. For tests.</summary>
+    internal ContextMenu? PageMenu { get; private set; }
+
     private void ShowMenu(int page, PointD at, Note? note)
     {
-        var menu = new ContextMenu { PlacementTarget = Reader.KeyTarget };
+        var menu = PageMenu = new ContextMenu { PlacementTarget = Reader.KeyTarget };
         void Add(string name, Action act, string? key = null) => menu.Items.Add(Entry(name, act, key));
         if (Reader.HasSelection)
         {
@@ -482,6 +496,20 @@ internal sealed partial class FileView : Grid
                 Add("Copy address", () => _ = CopyAddressAsync(address));
             Add("Change link...", () => ChangeLink(page, link.Area, link));
             Add("Remove link", () => RemoveLink(page, link.Area));
+            menu.Items.Add(new Separator());
+        }
+        else if (Reader.PictureAt(page, at) is { What: PagePicture picture } piece)
+        {
+            void With(Action act)
+            {
+                Reader.Tool = Tool.Edit;
+                Reader.Choose(piece);
+                act();
+            }
+
+            Add("Replace picture", () => With(() => ReplacePicture()));
+            Add("Save picture", () => SavePicture(page, picture));
+            Add("Remove picture", () => With(Reader.DeletePiece));
             menu.Items.Add(new Separator());
         }
 

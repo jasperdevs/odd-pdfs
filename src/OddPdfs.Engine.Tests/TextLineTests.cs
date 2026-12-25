@@ -405,6 +405,35 @@ public class TextLineTests
     }
 
     [Fact]
+    public void ALineThatGetsTooWideWithItsNewLookGoesOnInItsParagraph()
+    {
+        PdfDocument Open() => Samples.Open(new Sheet().Text(11, 60, 100, "This agreement is between Maria Lopez, the owner, and Tom Baker, the tenant. Both").Text(11, 60, 115, "have read it and agree to what is written here.").Text(11, 60, 140, "Below it stays.").Pdf());
+        using (var document = Open())
+        {
+            // The whole line in another size.
+            Assert.False(document.StyleText("Look", 0, document.GetTextLines(0)[0], new TextStyle { Size = 16 }).IsTooLong);
+            var lines = document.GetTextLines(0);
+            Assert.Equal(["This agreement is between Maria Lopez, the owner, and Tom Baker,", "the tenant. Both have read it and agree to what is written here.", "Below it stays."], lines.Select(line => line.Text));
+            Assert.Equal([16, 11, 11], lines.Select(line => Math.Round(line.UsualSize)));
+            Assert.All(lines.Zip(lines.Skip(1)), pair => Assert.True(pair.Second.Area.Top > pair.First.Area.Bottom - 2));
+        }
+
+        using (var document = Open())
+        {
+            // Only some of its words, and then one of them and another one again. Each gets the size that was asked for.
+            foreach (var (words, size) in ((string, double)[])[("Maria Lopez", 20), ("owner", 14), ("Maria", 11)])
+            {
+                var line = document.GetTextLines(0)[0];
+                document.StyleText("Look", 0, line, new TextStyle { Size = size }, range: (line.Text.IndexOf(words, StringComparison.Ordinal), words.Length));
+            }
+
+            var now = document.GetTextLines(0)[0];
+            double SizeOf(string word) => now.PartOf(now.Text.IndexOf(word, StringComparison.Ordinal), word.Length, document.View.GetShape(0))!.Value.Size;
+            Assert.Equal([11, 20, 14, 11], ((string[])["Maria", "Lopez", "owner", "between"]).Select(word => Math.Round(SizeOf(word), 1)));
+        }
+    }
+
+    [Fact]
     public void NumbersAndTitlesGetMoreLinesToo()
     {
         static double Wide(double size, string text) => StandardFont.Width(text) * size;

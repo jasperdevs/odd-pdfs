@@ -98,6 +98,7 @@ Not checked: Reddit, G2 and Mozilla Connect. They blocked reading or showed no p
 | Excel files | CSV opens in Excel, LibreOffice, and Google Sheets, and can't break. |
 | A goal such as "below 500 KB" | The window shows the size of every way before anything is done. |
 | Make all pages A4 or Letter | Printing and Several pages on a sheet already fit pages to the paper. |
+| Cleaning scans (spots, shadows, grey paper) | It would change the picture, and could take away a dot or a thin line that matters. Crooked pages are only turned. |
 | Page by page while reading | Full screen does it. A second way to scroll would need its own explanation. |
 | Measure on a plan | For builders, not for everybody, and a wrong scale costs money. |
 | Search in a folder in the window | The system's own search does it, and `oddpdfs find *.pdf` too. |

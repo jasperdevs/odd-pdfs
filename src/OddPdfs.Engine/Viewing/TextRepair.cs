@@ -20,6 +20,34 @@ internal static class TextRepair
     /// </summary>
     internal static string? Joined(uint code) => code switch { 27 => "ff", 28 => "fi", 29 => "fl", 30 => "ffi", 31 => "ffl", _ => null };
 
+    /// <summary>PDFium begins a new line for raised letters, such as the "st" in 1st, and again after them. They stay in their line.</summary>
+    public static int JoinRaised(char[] text, RectD[] areas, int length)
+    {
+        int end = 0;
+        for (int i = 0; i < length; i++)
+        {
+            if (text[i] == '\r' && i + 2 < length && text[i + 1] == '\n' && end > 0 && Beside(areas[end - 1], areas[i + 2]) is { } gap)
+            {
+                // What was left out between the two words was only a space.
+                if (gap > 0.15 * Math.Max(areas[end - 1].Height, areas[i + 2].Height) && text[end - 1] != ' ' && text[i + 2] != ' ')
+                    (text[end], areas[end++]) = (' ', new RectD(areas[end - 2].Right, areas[end - 2].Top, areas[i + 2].Left, areas[end - 2].Bottom));
+                i++;
+                continue;
+            }
+
+            (text[end], areas[end++]) = (text[i], areas[i]);
+        }
+
+        return end;
+
+        // One of them is smaller, stands at the height of the other one, and follows right after it.
+        static double? Beside(RectD a, RectD b)
+        {
+            double low = Math.Min(a.Height, b.Height), high = Math.Max(a.Height, b.Height), gap = b.Left - a.Right;
+            return low > 0 && low < 0.9 * high && Math.Min(a.Bottom, b.Bottom) - Math.Max(a.Top, b.Top) > 0.5 * low && gap > -0.1 * high && gap < 0.4 * high ? gap : null;
+        }
+    }
+
     /// <summary>
     /// Letters that stand wide apart, as in some titles, are words again. PDFium puts a space between any two of them.
     /// </summary>

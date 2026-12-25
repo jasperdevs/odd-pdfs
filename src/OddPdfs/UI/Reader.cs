@@ -53,7 +53,7 @@ internal sealed partial class Reader : Grid
     private double _extentWidth, _extentHeight, _scale = 96 / 72d, _zoom = SettingsStore.Now.DefaultZoom;
     private int _current, _fitted;
     private Size _room;
-    private bool _twoPages = SettingsStore.Now.TwoPages, _isActive = true;
+    private bool _twoPages = SettingsStore.Now.TwoPages, _coverAlone = SettingsStore.Now.CoverAlone, _isActive = true;
 
     static partial void HideCorner(ScrollViewer scroller);
 
@@ -150,17 +150,25 @@ internal sealed partial class Reader : Grid
         LayOut();
     }
 
+    /// <summary>In which row a page is, and with the cover alone the pages that face each other in a book are beside each other.</summary>
+    private int RowOf(int page) => !_twoPages ? page : (page + (_coverAlone ? 1 : 0)) / 2;
+
+    private (int First, int Count) PagesOf(int row)
+    {
+        int across = _twoPages ? 2 : 1, begin = row * across - (_twoPages && _coverAlone ? 1 : 0), first = Math.Max(0, begin);
+        return (first, Math.Min(_sizes.Length, begin + across) - first);
+    }
+
     private void LayOut()
     {
         double dpi = Dpi;
-        int across = _twoPages ? 2 : 1;
-        var rows = new (double, double, double, int, int)[(_sizes.Length + across - 1) / across];
+        var rows = new (double, double, double, int, int)[_sizes.Length == 0 ? 0 : RowOf(_sizes.Length - 1) + 1];
         _tops = new double[_sizes.Length];
         _rowOf = new int[_sizes.Length];
         double top = _isShow ? 0 : Edge, widest = 0;
         for (int row = 0; row < rows.Length; row++)
         {
-            int first = row * across, count = Math.Min(across, _sizes.Length - first);
+            var (first, count) = PagesOf(row);
             double width = (count - 1) * Gap, height = 0;
             for (int page = first; page < first + count; page++)
             {
@@ -279,19 +287,31 @@ internal sealed partial class Reader : Grid
     public bool TwoPages
     {
         get => _twoPages;
-        set
-        {
-            if (_twoPages == value)
-                return;
-            int page = _current;
-            _twoPages = value;
-            _fitted = page;
-            _scale = ScaleFor(_zoom);
-            LayOut();
-            UpdateLayout();
-            GoTo(page);
-            Moved?.Invoke();
-        }
+        set => PutSideBySide(value, _coverAlone);
+    }
+
+    /// <summary>With two pages side by side, the first one has a row for itself.</summary>
+    public bool CoverAlone
+    {
+        get => _coverAlone;
+        set => PutSideBySide(_twoPages, value);
+    }
+
+    private void PutSideBySide(bool two, bool cover)
+    {
+        if (_isShow || (_twoPages, _coverAlone) == (two, cover))
+            return;
+        int page = _current;
+        bool isSame = !two && !_twoPages;
+        (_twoPages, _coverAlone) = (two, cover);
+        if (isSame)
+            return;
+        _fitted = page;
+        _scale = ScaleFor(_zoom);
+        LayOut();
+        UpdateLayout();
+        GoTo(page);
+        Moved?.Invoke();
     }
 
     private double ScaleFor(double zoom)
@@ -300,10 +320,14 @@ internal sealed partial class Reader : Grid
             return Math.Clamp(zoom, SmallestZoom, LargestZoom) / 100 * 96 / 72;
         if (_sizes.Length == 0 || _scroller.ViewportWidth <= 0)
             return _scale;
-        int across = _twoPages ? 2 : 1, first = _fitted / across * across;
+        int across = _twoPages ? 2 : 1;
+        var (first, count) = PagesOf(RowOf(_fitted));
         double width = 0, height = 1;
-        for (int page = first; page < Math.Min(_sizes.Length, first + across); page++)
+        for (int page = first; page < first + count; page++)
             (width, height) = (width + _sizes[page].Width, Math.Max(height, _sizes[page].Height));
+        // A page that is alone in its row is as large as the ones that are beside each other.
+        if (_sizes.Length > 1)
+            width *= (double)across / Math.Max(1, count);
         double wide = (_scroller.ViewportWidth - (_isShow ? 0 : 2 * Edge) - (across - 1) * Gap) / Math.Max(1, width);
         double scale = zoom == FitPage ? Math.Min(wide, (_scroller.ViewportHeight - (_isShow ? 0 : 2 * Gap)) / height) : Math.Min(wide, 2 * 96 / 72d);
         return Math.Clamp(scale, SmallestZoom / 100 * 96 / 72, LargestZoom / 100 * 96 / 72);

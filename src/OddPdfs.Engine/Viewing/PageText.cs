@@ -72,39 +72,36 @@ public sealed record PageText(string Text, RectD[] Areas)
     }
 
     /// <summary>
-    /// Beside a line that line is meant, however far away its end is, and not the longer one above it. With two columns it is
-    /// the one in the column that the mouse is in.
+    /// Beside a line or between two of them the nearest line is meant, however far away its end is, and not a longer one above
+    /// it. With several columns it is the line of the column that the mouse is in.
     /// </summary>
     private PointD OnLine(PointD point)
     {
         if (At(point) is not { } near || Areas[near].Grow(3).Contains(point))
             return point;
-        double left = double.NegativeInfinity, right = double.PositiveInfinity;
-        foreach (var area in Areas)
-            if (!area.IsEmpty && point.Y > area.Top && point.Y < area.Bottom)
+        var lines = LinesOf(0, Text.Length);
+        double Down(RectD line) => Math.Max(0, Math.Max(line.Top - point.Y, point.Y - line.Bottom));
+        double Across(double left, double right) => Math.Max(0, Math.Max(left - point.X, point.X - right));
+        static bool IsUnder(RectD a, RectD b) => a.Left < b.Right && b.Left < a.Right;
+        var best = lines.MinBy(line => (Down(line), Across(line.Left, line.Right)));
+        // One line of each column that has something here.
+        var beside = new List<RectD> { best };
+        foreach (var line in lines.Where(line => Down(line) <= Down(best) + best.Height).OrderBy(Down))
+            if (!beside.Exists(other => IsUnder(other, line)))
+                beside.Add(line);
+        if (beside.Count > 1)
+        {
+            // A column is as wide as its lines. A title over several columns says nothing about them.
+            (double, double) Distance(RectD one)
             {
-                if (area.Left > point.X)
-                    right = Math.Min(right, area.Left);
-                else
-                    left = Math.Max(left, Math.Min(point.X, area.Right));
+                var column = lines.Where(line => IsUnder(line, one) && Math.Abs(line.Middle.Y - one.Middle.Y) < 20 * one.Height && beside.Count(other => IsUnder(line, other)) == 1).Append(one).ToList();
+                return (Across(column.Min(line => line.Left), column.Max(line => line.Right)), Across(one.Left, one.Right));
             }
 
-        if (double.IsInfinity(left) || double.IsInfinity(right))
-            return double.IsInfinity(left) && double.IsInfinity(right) ? point : point with { X = double.IsInfinity(left) ? right : left };
-        // The line right above or below the mouse says which column it is in.
-        double least = double.PositiveInfinity;
-        for (int i = 0; i < Areas.Length; i++)
-            if (!Areas[i].IsEmpty && point.X >= Areas[i].Left && point.X <= Areas[i].Right && Math.Abs(Areas[i].Middle.Y - point.Y) is var far && far < least)
-                (least, near) = (far, i);
-        var (from, to) = (near, near);
-        bool IsLevel(int i) => Areas[i].IsEmpty ? Text[i] is not ('\r' or '\n') : Areas[i].Middle.Y > Areas[near].Top && Areas[i].Middle.Y < Areas[near].Bottom;
-        while (from > 0 && IsLevel(from - 1))
-            from--;
-        while (to + 1 < Areas.Length && IsLevel(to + 1))
-            to++;
-        double begin = Areas[from..(to + 1)].Where(area => !area.IsEmpty).Min(area => area.Left), end = Areas[from..(to + 1)].Where(area => !area.IsEmpty).Max(area => area.Right);
-        bool isLeft = left > begin, isRight = right < end;
-        return point with { X = isLeft != isRight ? isLeft ? left : right : point.X - left <= right - point.X ? left : right };
+            best = beside.MinBy(Distance);
+        }
+
+        return new PointD(Math.Clamp(point.X, best.Left, best.Right), best.Middle.Y);
     }
 
     public (int Start, int Length) WordAt(int index)

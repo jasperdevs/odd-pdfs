@@ -31,6 +31,12 @@ public static partial class PdfCommands
             Options = [Work.Pages, .. Work.Reads],
             Examples = ["page-pictures report.pdf", "page-pictures report.pdf --pages 2 --json"],
         },
+        new("save-pictures FILE...", "Saves the pictures that are on the pages.", run => SavePictures(run, host))
+        {
+            Options = [Work.Pages, .. Work.Makes],
+            Examples = ["save-pictures report.pdf -o pictures", "save-pictures *.pdf --pages 1 -o covers"],
+            Also = ["extract-pictures"],
+        },
         new("change-picture FILE NUMBER", "Replaces, moves, or removes a picture that is a part of a page.", InApp(host, "This kind of picture", (run, _) => ChangePicture(run, host), run => run.Value("--with") is { } picture && NeedsSystem(picture)))
         {
             Options = [new("--with PICTURE", "another picture in its place"), At, Width, new("--remove", "take it off the page"), .. Work.MakesOne],
@@ -219,6 +225,51 @@ public static partial class PdfCommands
         return Task.CompletedTask;
     }
 
+    /// <summary>Every picture on these pages, once, as it is in the file. What is only a few dots is a line or a corner.</summary>
+    /// <param name="name">How the files begin.</param>
+    /// <param name="known">Those that were saved already.</param>
+    public static IEnumerable<(string Name, byte[] Data)> PicturesOn(PdfDocument document, IEnumerable<int> pages, string name, HashSet<object>? known = null)
+    {
+        const int least = 8;
+        known ??= [];
+        var list = document.PageList;
+        string digits = new('0', list.Count.ToString(CultureInfo.InvariantCulture).Length);
+        foreach (int page in pages)
+        {
+            var shape = document.View.GetShape(page);
+            int number = 0;
+            foreach (var picture in PagePictures.All(document.File, list[page], shape).Concat(Notes.List(document.File, list, page, shape).Select(note => PagePictures.Of(document.File, note)).OfType<PagePicture>()))
+            {
+                if (picture.Width < least || picture.Height < least || !known.Add(picture.Key))
+                    continue;
+                var (data, isPhoto) = PagePictures.Save(document.File, document.View, page, picture);
+                yield return ($"{name} {(page + 1).ToString(digits, CultureInfo.InvariantCulture)}-{++number}{(isPhoto ? ".jpg" : ".png")}", data);
+            }
+        }
+    }
+
+    private static Task SavePictures(Run run, Host host)
+    {
+        var work = new Work(run, host);
+        string output = work.OutputOption();
+        work.Each(file =>
+        {
+            using var document = work.Open(file);
+            Work.Need(document, Rights.Copy);
+            int count = 0;
+            foreach (var (name, data) in PicturesOn(document, Places.Pages(run, document.View.PageCount), file == "-" ? "pipe" : Path.GetFileNameWithoutExtension(file)))
+            {
+                run.Stop.ThrowIfCancellationRequested();
+                work.Save(data, work.Target(output, file, many: true, name));
+                count++;
+            }
+
+            if (count == 0)
+                throw new IOException("There are no pictures on these pages.");
+        });
+        return Task.CompletedTask;
+    }
+
     private static Task ChangePicture(Run run, Host host)
     {
         if (!run.Has("--with") && !run.Has("--at") && !run.Has("--width") && !run.Has("--remove"))
@@ -289,6 +340,28 @@ public static partial class PdfCommands
             return null;
         });
     }
+
+    private static Task StraightenScans(Run run, Host host) => new Work(run, host).ChangeAsync(Rights.Change, (file, document) =>
+    {
+        var view = document.View;
+        var (wanted, pages, found) = (Places.Pages(run, view.PageCount).Distinct().ToList(), document.PageList, new List<(int Page, double Tilt)>());
+        for (int i = 0; i < wanted.Count; i++)
+        {
+            run.Stop.ThrowIfCancellationRequested();
+            run.Progress(i, wanted.Count, file);
+            if (Scans.TiltOf(view, wanted[i]) is { } tilt)
+                found.Add((wanted[i], tilt));
+        }
+
+        var shapes = found.ToDictionary(one => one.Page, one => view.GetShape(one.Page));
+        document.Change("Straighten scans", edit =>
+        {
+            foreach (var (page, tilt) in found)
+                Scans.Straighten(edit, pages[page], shapes[page], tilt);
+        });
+        run.Note(found.Count == 0 ? $"{file} has no scanned page that lies crooked." : $"{Work.Count(found.Count, "page")} of {file} {(found.Count == 1 ? "was" : "were")} straightened.");
+        return null;
+    });
 
     private static Task Stamp(Run run, Host host)
     {

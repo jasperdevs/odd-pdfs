@@ -244,6 +244,7 @@ internal sealed class PicturesDialog : Dialog
     private static readonly double[] Dpis = [96, 150, 300, 600];
 
     private readonly FileView _view;
+    private readonly ComboBox _what = Choice(0, "The pages", "Only the pictures on them");
     private readonly ComboBox _kind = Choice(0, "PNG, every detail", "JPEG, smaller files"), _dpi = Choice(1, "For screens (96 dpi)", "Sharp (150 dpi)", "For printing (300 dpi)", "Very large (600 dpi)");
     private readonly TextBox _pages = Entry("", "All, or 1-3, 5");
     private readonly Wpf.Ui.Controls.Button _save;
@@ -253,13 +254,16 @@ internal sealed class PicturesDialog : Dialog
     private PicturesDialog(FileView view) : base(view.File.Window, "Save pages as pictures")
     {
         _view = view;
-        Body.Children.Add(Labeled("Pages", _pages, top: 0));
-        Body.Children.Add(Labeled("Kind", _kind));
-        Body.Children.Add(Labeled("Sharpness", _dpi));
+        Body.Children.Add(Labeled("What becomes a picture", _what, top: 0));
+        Body.Children.Add(Labeled("Pages", _pages));
+        Body.Children.Add(_looks);
+        _looks.Children.Add(Labeled("Kind", _kind));
+        _looks.Children.Add(Labeled("Sharpness", _dpi));
+        _what.SelectionChanged += (_, _) => Update();
         _save = WindowParts.Answer("Choose a folder", () => _ = SaveAsync(), does: true);
         _save.IsDefault = true;
         _pages.TextChanged += (_, _) => Update();
-        Build(CopyAsCommand(() => _view.File.Document.Path is { } path ? Copied.Pictures(path, _kind.SelectedIndex == 1, Dpis[Math.Max(0, _dpi.SelectedIndex)], _pages.Text) : null),
+        Build(CopyAsCommand(() => _view.File.Document.Path is { } path ? OnlyInside ? Copied.SavedPictures(path, _pages.Text) : Copied.Pictures(path, _kind.SelectedIndex == 1, Dpis[Math.Max(0, _dpi.SelectedIndex)], _pages.Text) : null),
             WindowParts.Answer("Cancel", () => { _stop.Cancel(); if (!_isWorking) Close(); }, cancels: true), _save);
         Update();
     }
@@ -273,6 +277,10 @@ internal sealed class PicturesDialog : Dialog
     }
 
     internal static PicturesDialog ForTest(FileView view) => new(view);
+    internal void OnlyInsideForTest() => _what.SelectedIndex = 1;
+
+    private readonly StackPanel _looks = new();
+    private bool OnlyInside => _what.SelectedIndex == 1;
 
     private List<int>? Wanted => _pages.Text.Trim().Length == 0 ? [.. Enumerable.Range(0, _view.File.PageCount)] : PageRanges.Read(_pages.Text, _view.File.PageCount);
 
@@ -280,25 +288,43 @@ internal sealed class PicturesDialog : Dialog
     {
         var pages = Wanted;
         _save.IsEnabled = pages is { Count: > 0 };
-        Say(pages is null ? T("These page numbers don't fit this file.") : Ui.Count(pages.Count, "It becomes 1 picture.", "It becomes {0} pictures."));
+        _looks.Visibility = OnlyInside ? Visibility.Collapsed : Visibility.Visible;
+        Say(pages is null ? T("These page numbers don't fit this file.") : OnlyInside ? T("Each one is saved once, as it is in the file.") : Ui.Count(pages.Count, "It becomes 1 picture.", "It becomes {0} pictures."));
     }
 
     private async Task SaveAsync()
     {
         if (Wanted is not { Count: > 0 } pages || FilePicking.Folder(this, "Where the pictures go", _view.File.Document.Path is { } path ? Path.GetDirectoryName(path) : null) is not { } folder)
             return;
-        bool jpeg = _kind.SelectedIndex == 1;
+        bool jpeg = _kind.SelectedIndex == 1, inside = OnlyInside;
         double dpi = Dpis[Math.Max(0, _dpi.SelectedIndex)];
         string name = Path.GetFileNameWithoutExtension(_view.File.Title), digits = new('0', _view.File.PageCount.ToString().Length);
         var document = _view.File.Document;
+        var known = new HashSet<object>();
         _isWorking = true;
-        _save.IsEnabled = _pages.IsEnabled = _kind.IsEnabled = _dpi.IsEnabled = false;
+        _save.IsEnabled = _what.IsEnabled = _pages.IsEnabled = _kind.IsEnabled = _dpi.IsEnabled = false;
         IProgress<int> progress = new Progress<int>(done => Say(Ui.T("{0} of {1}", done, pages.Count), working: true));
         try
         {
             int count = await Task.Run(() => document.AsItIs(view =>
             {
-                int done = 0;
+                int done = 0, saved = 0;
+                foreach (int page in inside ? pages.Distinct() : [])
+                {
+                    if (_stop.IsCancellationRequested)
+                        break;
+                    foreach (var (made, data) in PdfCommands.PicturesOn(document, [page], name, known))
+                    {
+                        string to = SafeFile.FreeName(Path.Combine(folder, made));
+                        SafeFile.Write(to, stream => stream.Write(data), replace: false);
+                        saved++;
+                    }
+
+                    progress.Report(++done);
+                }
+
+                if (inside)
+                    return saved;
                 foreach (int page in pages)
                 {
                     if (_stop.IsCancellationRequested)
@@ -313,7 +339,7 @@ internal sealed class PicturesDialog : Dialog
             }));
             _isWorking = false;
             Close();
-            _view.Say(Ui.Count(count, "1 picture saved", "{0} pictures saved"));
+            _view.Say(count == 0 && inside ? T("There are no pictures on these pages.") : Ui.Count(count, "1 picture saved", "{0} pictures saved"));
             if (count > 0)
                 FileActions.ShowInFolder(folder);
         }
@@ -321,7 +347,7 @@ internal sealed class PicturesDialog : Dialog
         {
             AppDiagnostics.LogError("pictures", ex);
             _isWorking = false;
-            _save.IsEnabled = _pages.IsEnabled = _kind.IsEnabled = _dpi.IsEnabled = true;
+            _save.IsEnabled = _what.IsEnabled = _pages.IsEnabled = _kind.IsEnabled = _dpi.IsEnabled = true;
             Say(Ui.Explain(ex));
         }
     }

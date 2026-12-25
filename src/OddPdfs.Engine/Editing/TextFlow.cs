@@ -78,7 +78,27 @@ internal static class TextFlow
         };
     }
 
-    private static (List<(TextLine Line, string Text, int Cut)> Steps, List<(TextLine Like, double Across, string Text, double Start)> Below, TextRoom.Move? Move, bool IsLong) Plan(IReadOnlyList<TextLine> lines, PageShape shape, TextLine line, string text, Func<RectD, bool> isEmpty, Func<TextLine, (double, double), double, bool, TextRoom.Move?>? moves)
+    /// <summary>Where a line goes on when its look makes it too wide. Null where that can't be said, as in a table.</summary>
+    internal static TextLines.Flow? FlowOf(IReadOnlyList<TextLine> lines, TextLine line)
+    {
+        if (TextLines.SideOf(lines, line) != 0)
+            return null;
+        var room = new List<(double Start, double Limit, double Leading, bool IsRow)>();
+        Plan(lines, null!, line, line.Text, _ => false, null, room);
+        if (room is not [var (start, limit, leading, isRow)] || isRow)
+            return null;
+        var paragraph = ParagraphOf(lines, line);
+        int at = paragraph.FindIndex(one => one.Baseline == line.Baseline && one.Start == line.Start);
+        double begin = at >= 0 && at + 1 < paragraph.Count ? paragraph[at + 1].Start : BeginOf(line, Math.Min(start, line.Start));
+        double step = paragraph.Count > 1 ? Math.Abs(paragraph[^1].Baseline - paragraph[0].Baseline) / (paragraph.Count - 1) : leading;
+        return at < 0 ? null : new TextLines.Flow([.. paragraph.Skip(at)], limit, begin, line.IsMirrored ? step : -step);
+    }
+
+    /// <summary>In a list, the words stand below the words, and not below the dot.</summary>
+    private static double BeginOf(TextLine line, double start) => StartsItem(line.Inner) ? line.Cells.SkipWhile(cell => !string.IsNullOrWhiteSpace(cell.Text)).FirstOrDefault(cell => !string.IsNullOrWhiteSpace(cell.Text))?.Start ?? start : start;
+
+    /// <param name="room">When only the room of the line is asked for: where its paragraph begins and ends, and how far apart the lines are.</param>
+    private static (List<(TextLine Line, string Text, int Cut)> Steps, List<(TextLine Like, double Across, string Text, double Start)> Below, TextRoom.Move? Move, bool IsLong) Plan(IReadOnlyList<TextLine> lines, PageShape shape, TextLine line, string text, Func<RectD, bool> isEmpty, Func<TextLine, (double, double), double, bool, TextRoom.Move?>? moves, List<(double Start, double Limit, double Leading, bool IsRow)>? room = null)
     {
         var steps = new List<(TextLine, string, int)>();
         var below = new List<(TextLine, double, string, double)>();
@@ -89,7 +109,7 @@ internal static class TextFlow
         if (TextLines.SideOf(lines, line) is not 0 and var side)
             return Held(lines, shape, line, text, side, isEmpty, moves);
         double down = line.IsMirrored ? 1 : -1;
-        var alike = lines.Where(other => other.Problem == TextProblem.None && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.Size - line.Size) < 0.06 * line.Size).ToList();
+        var alike = lines.Where(other => other.Problem == TextProblem.None && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.UsualSize - line.UsualSize) < 0.06 * line.UsualSize).ToList();
         double Gap(TextLine from, TextLine to) => (to.Baseline - from.Baseline) * down;
         TextLine? Next(TextLine from) => from.HasFloor ? null : alike.Where(other => Gap(from, other) > 0.8 * line.Size && Gap(from, other) < 2.2 * line.Size && other.Start < from.End && other.End > from.Start).MinBy(other => Gap(from, other));
 
@@ -127,6 +147,12 @@ internal static class TextFlow
                 limit = Math.Max(edge, line.End);
         }
 
+        if (room is not null)
+        {
+            room.Add((start, limit, leading, isRow));
+            return ([], [], null, false);
+        }
+
         limit += 0.02 * line.Size;
 
         // A word at the end of a line is only cut there when the page does so in several places. Otherwise it is one like "well-known".
@@ -156,8 +182,7 @@ internal static class TextFlow
             // As far apart as the lines of the same paragraph.
             var own = Paragraph(now);
             double step = own.Count > 1 ? Enumerable.Range(1, own.Count - 1).Min(i => Gap(own[i - 1], own[i])) : leading;
-            // In a list, the words stand below the words, and not below the dot.
-            double begin = StartsItem(now.Inner) ? now.Cells.SkipWhile(cell => !string.IsNullOrWhiteSpace(cell.Text)).FirstOrDefault(cell => !string.IsNullOrWhiteSpace(cell.Text))?.Start ?? now.Start : now.Start;
+            double begin = BeginOf(now, now.Start);
             if (Below(lines, shape, now, want[cut..].TrimStart(), limit - begin, _ => begin, step, (Math.Min(start, line.Start), limit), isRow, isEmpty, moves) is { } made)
             {
                 (below, move) = made;
@@ -267,8 +292,8 @@ internal static class TextFlow
     internal static List<TextLine> ParagraphOf(IReadOnlyList<TextLine> lines, TextLine line)
     {
         line = lines.FirstOrDefault(other => other.Inner == line.Inner && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Start - line.Start) < 0.01) ?? line;
-        double down = line.IsMirrored ? 1 : -1, size = line.Size;
-        var alike = lines.Where(other => other.Problem == TextProblem.None && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.Size - size) < 0.06 * size).ToList();
+        double down = line.IsMirrored ? 1 : -1, size = line.UsualSize;
+        var alike = lines.Where(other => other.Problem == TextProblem.None && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.UsualSize - size) < 0.06 * size).ToList();
         double Gap(TextLine from, TextLine to) => (to.Baseline - from.Baseline) * down;
         TextLine? Next(TextLine from) => from.HasFloor ? null : alike.Where(other => Gap(from, other) > 0.8 * size && Gap(from, other) < 1.9 * size && other.Start < from.End && other.End > from.Start).MinBy(other => Gap(from, other));
         double side = TextLines.SideOf(lines, line);

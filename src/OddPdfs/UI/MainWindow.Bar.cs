@@ -65,7 +65,7 @@ internal sealed partial class MainWindow
         var open = new ToolButton(Icons.Open, "Open", "Ctrl+O", ChooseFiles);
         _save = new ToolButton(Icons.Save, "Save", "Ctrl+S", () => _ = Current?.SaveAsync());
         _print = new ToolButton(Icons.Print, "Print", "Ctrl+P", () => { if (Current is { } view) Printing.Open(view); });
-        _undo = new ToolButton(Icons.Undo, "Undo", "Ctrl+Z", () => Current?.File.Undo(), turns: true);
+        _undo = new ToolButton(Icons.Undo, "Undo", "Ctrl+Z", () => { Current?.Reader.EndTyping(); Current?.File.Undo(); }, turns: true);
         _redo = new ToolButton(Icons.Redo, "Redo", "Ctrl+Y", () => Current?.File.Redo(), turns: true);
         var left = WindowParts.Row(2, _panel, open, _save, _print, Gap(), _undo, _redo);
 
@@ -181,7 +181,7 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>A comparison can be made again at any time. It only counts when somebody worked on it.</summary>
-    private static bool IsWorthSaving(FileView view) => view.File.MarkCount > 0 || view.File.Document.IsUnsaved && (!view.IsOnlyToLookAt || view.File.Document.CanUndo);
+    private static bool IsWorthSaving(FileView view) => view.File.MarkCount > 0 || view.Reader.HasTyped || view.File.Document.IsUnsaved && (!view.IsOnlyToLookAt || view.File.Document.CanUndo);
 
     private void ShowTabs() => _tabs.Show([.. _views.Select(view => (view.File.Title, view.File.Document.Path, IsWorthSaving(view)))], Current is null ? -1 : _views.IndexOf(Current));
 
@@ -199,8 +199,8 @@ internal sealed partial class MainWindow
             return;
         var document = view.File.Document;
         _bar.IsEnabled = !view.IsBusy;
-        _save.IsEnabled = document.IsUnsaved || view.File.MarkCount > 0 || document.Path is null;
-        _undo.IsEnabled = document.CanUndo;
+        _save.IsEnabled = document.IsUnsaved || view.Reader.HasTyped || view.File.MarkCount > 0 || document.Path is null;
+        _undo.IsEnabled = document.CanUndo || view.Reader.HasTyped;
         _redo.IsEnabled = document.CanRedo;
         _undo.ToolTip = Tip("Undo", document.UndoName, "Ctrl+Z");
         _redo.ToolTip = Tip("Redo", document.RedoName, "Ctrl+Y");
@@ -256,6 +256,8 @@ internal sealed partial class MainWindow
             menu.Items.Add(Checked(FileView.Entry(percent + "%", () => view.Reader.Zoom = percent, percent == 100 ? "Ctrl+1" : null), now == percent));
         menu.Items.Add(new Separator());
         menu.Items.Add(Checked(FileView.Entry("Two pages side by side", () => ToggleTwoPages(view)), view.Reader.TwoPages));
+        if (view.Reader.TwoPages)
+            menu.Items.Add(Checked(FileView.Entry("The first page alone", () => ToggleCover(view)), view.Reader.CoverAlone));
         menu.Items.Add(FileView.Entry("Full screen", view.ShowFullScreen, ShortcutsDialog.FullScreen));
         Open(menu);
     }
@@ -366,7 +368,7 @@ internal sealed partial class MainWindow
         // In a low window all of it must still fit, so that Settings can be reached.
         bool isLow = ActualHeight / Math.Max(0.5, UiScale.Current) < 640;
         MenuItem?[] whole = [FileView.Entry("Merge with other files...", () => MergeDialog.Open(this, view)), FileView.Entry("Make smaller...", () => SmallerDialog.Open(view)), FileView.Entry("Password...", () => LockDialog.Open(view))];
-        MenuItem?[] rest = [FileView.Entry("Make scanned pages searchable...", () => ScanDialog.Open(view)), FileView.Entry("Make notes and forms fixed", view.Flatten), CompareMenu(view)];
+        MenuItem?[] rest = [FileView.Entry("Make scanned pages searchable...", () => ScanDialog.Open(view)), FileView.Entry("Straighten scanned pages", () => _ = view.StraightenScansAsync()), FileView.Entry("Make notes and forms fixed", view.Flatten), CompareMenu(view)];
         if (isLow)
             menu.Items.Add(Submenu("Whole file", [.. whole, null, .. rest]));
         else
@@ -394,6 +396,7 @@ internal sealed partial class MainWindow
             FileView.Entry("Turn the view right", () => view.TurnView(90), "Ctrl+Shift++"),
             FileView.Entry("Turn the view left", () => view.TurnView(-90), "Ctrl+Shift+-"),
             Checked(FileView.Entry("Two pages side by side", () => ToggleTwoPages(view)), view.Reader.TwoPages),
+            .. view.Reader.TwoPages ? [Checked(FileView.Entry("The first page alone", () => ToggleCover(view)), view.Reader.CoverAlone)] : (System.Windows.Controls.MenuItem[])[],
             Checked(FileView.Entry("Move the pages with the mouse", () => view.Use(view.Reader.Tool == Tool.Hand ? Tool.Select : Tool.Hand), "H"), view.Reader.Tool == Tool.Hand),
             Checked(FileView.Entry("Dark pages", () =>
             {
@@ -411,6 +414,20 @@ internal sealed partial class MainWindow
     {
         _twoPages = SettingsStore.Now.TwoPages = view.Reader.TwoPages = !view.Reader.TwoPages;
         SettingsStore.Save();
+    }
+
+    private static void ToggleCover(FileView view)
+    {
+        SettingsStore.Now.CoverAlone = !SettingsStore.Now.CoverAlone;
+        SettingsStore.Save();
+        ShowCovers();
+    }
+
+    /// <summary>All files show it the same.</summary>
+    private static void ShowCovers()
+    {
+        foreach (var view in All.SelectMany(window => window._views))
+            view.Reader.CoverAlone = SettingsStore.Now.CoverAlone;
     }
 
     public void ShowSettings() => SettingsWindow.Open(this);

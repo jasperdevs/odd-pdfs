@@ -43,6 +43,12 @@ public static partial class PdfCommands
             Examples = ["searchable scan.pdf -o scan-text.pdf", "searchable *.pdf --language de -o searchable/"],
             Also = ["ocr"],
         },
+        new("straighten FILE...", "Turns scanned pages that lie a little crooked.", run => StraightenScans(run, host))
+        {
+            Options = [Work.Pages, .. Work.Makes],
+            Examples = ["straighten scan.pdf -o scan-straight.pdf", "straighten *.pdf --pages 1-3 -o straight/"],
+            Also = ["deskew"],
+        },
         new("languages", "Lists the languages that text in scanned pages can be read in.", InApp(host, "Reading text in pictures", (run, parts) =>
         {
             var languages = parts.Languages();

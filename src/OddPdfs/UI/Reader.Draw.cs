@@ -125,7 +125,8 @@ internal sealed partial class Reader
     /// <summary>Where a new chapter leads: to the selected text, or to the page that is read. Its first words are a name for it.</summary>
     public (int Page, double Y, string Words) PlaceForChapter()
     {
-        if (HasSelection && _selectFrom is { } a && _selectTo is { } b)
+        // What was selected somewhere else in the file is long forgotten.
+        if (HasSelection && _selectFrom is { } a && _selectTo is { } b && Sees(Math.Min(a.Page, b.Page)))
         {
             int page = Math.Min(a.Page, b.Page);
             var (start, length) = SelectedOn(page);

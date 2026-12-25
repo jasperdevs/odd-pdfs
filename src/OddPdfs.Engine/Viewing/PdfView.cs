@@ -403,6 +403,7 @@ public sealed unsafe partial class PdfView : IDisposable
                     return TextRepair.Apply(letters);
                 if (gaps.Count >= 4)
                     length = TextRepair.Tighten(found, areas, length, gaps);
+                length = TextRepair.JoinRaised(found, areas, length);
                 Array.Resize(ref areas, length);
                 return new PageText(new string(found, 0, length), areas);
             }

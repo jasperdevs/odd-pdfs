@@ -43,6 +43,7 @@ public sealed class Settings
     public bool IsMaximized { get; set; }
     public double DefaultZoom { get; set; }
     public bool TwoPages { get; set; }
+    public bool CoverAlone { get; set; }
     public string MarkColor { get; set; } = "#FFD84D";
     public string PenColor { get; set; } = "#E03131";
     public string TextColor { get; set; } = "#000000";

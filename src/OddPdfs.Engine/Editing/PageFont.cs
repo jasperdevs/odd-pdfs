@@ -99,7 +99,7 @@ internal sealed class PageFont
         for (int i = 0; i < letters.Count; i++)
         {
             double width = Math.Round(_widths[i + 1] * 1000, 2);
-            drawings[$"a{i + 1}"] = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes($"{PdfWriter.Format(width)} 0 -1000 -1000 {PdfWriter.Format(width + 1000)} 2000 d1 {(letters[i].Path.Length > 0 ? letters[i].Path + " f" : "")}")));
+            drawings[$"a{i + 1}"] = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes($"{PdfWriter.Format(width)} 0 {Room(letters[i].Path, width, Bottom, Top)} d1 {(letters[i].Path.Length > 0 ? letters[i].Path + " f" : "")}")));
             names.Add(new PdfName($"a{i + 1}"));
         }
 
@@ -113,6 +113,22 @@ internal sealed class PageFont
             ["Encoding"] = new PdfDict { ["Type"] = new PdfName("Encoding"), ["Differences"] = PdfArray.Of([.. names]) }, ["CharProcs"] = drawings, ["ToUnicode"] = meaning,
             ["FontDescriptor"] = new PdfDict { ["Type"] = new PdfName("FontDescriptor"), ["FontName"] = new PdfName(Name), ["Flags"] = flags, ["ItalicAngle"] = IsItalic ? -12L : 0L, ["Ascent"] = Math.Round(Top * 1000), ["Descent"] = Math.Round(Bottom * 1000), ["FontBBox"] = PdfArray.Numbers(0, 0, 0, 0) }
         };
+    }
+
+    /// <summary>
+    /// Where a letter is, which is what other programs select, mark, and black out. So it is as high as the line, and only
+    /// larger where the drawing itself is.
+    /// </summary>
+    private static string Room(string path, double width, double bottom, double top)
+    {
+        double left = 0, right = width, low = bottom * 1000, high = top * 1000;
+        var numbers = new List<double>();
+        foreach (var word in path.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            if (double.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
+                numbers.Add(number);
+        for (int i = 0; i + 1 < numbers.Count; i += 2)
+            (left, right, low, high) = (Math.Min(left, numbers[i]), Math.Max(right, numbers[i]), Math.Min(low, numbers[i + 1]), Math.Max(high, numbers[i + 1]));
+        return $"{Math.Floor(left):0} {Math.Floor(low):0} {Math.Ceiling(right):0} {Math.Ceiling(high):0}";
     }
 
     private string? _drawing;
@@ -138,7 +154,7 @@ internal sealed class PageFont
         if (_drawing is null)
             return ToDict();
         string width = PdfWriter.Format(Math.Round(_widths[1] * 1000, 2)), text = string.Concat(_meaning[1].Select(c => ((int)c).ToString("X4", CultureInfo.InvariantCulture)));
-        var drawing = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes($"{width} 0 -1000 -1000 {PdfWriter.Format(Math.Round(_widths[1] * 1000 + 1000))} 2000 d1 {_drawing} f")));
+        var drawing = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes($"{width} 0 {Room(_drawing, _widths[1] * 1000, Bottom, Top)} d1 {_drawing} f")));
         var meaning = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes($"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Odd def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <{text}> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end")));
         return new PdfDict
         {

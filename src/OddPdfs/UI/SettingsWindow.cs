@@ -445,6 +445,7 @@ internal sealed class SettingsWindow : Window
         double[] zooms = [Reader.FitWidth, Reader.FitPage, 100, 125, 150];
         Add(SettingRows.Card(Icons.FitWidth, "Size of pages in new files", "The zoom that a file opens with.", SettingRows.Choice(Math.Max(0, Array.IndexOf(zooms, now.DefaultZoom)), [Ui.T("As wide as the window"), Ui.T("Whole page"), "100%", "125%", "150%"], index => now.DefaultZoom = zooms[index])));
         Add(SettingRows.Card(Icons.Pages, "Two pages side by side", "", SettingRows.Switch(now.TwoPages, on => now.TwoPages = on)));
+        Add(SettingRows.Card(Icons.Pages, "The first page alone", "For two pages side by side. The ones that face each other in the book do so here.", SettingRows.Switch(now.CoverAlone, on => now.CoverAlone = on)));
     }
 
     // Updates

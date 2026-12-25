@@ -21,12 +21,14 @@ Made from the commands themselves. Don't edit it by hand.
 | [`fill`](#fill) | Fills in a form. |
 | [`flatten`](#flatten) | Makes notes and forms a fixed part of the pages. |
 | [`searchable`](#searchable) | Reads the text in scanned pages, so that it can be found and copied. |
+| [`straighten`](#straighten) | Turns scanned pages that lie a little crooked. |
 | [`languages`](#languages) | Lists the languages that text in scanned pages can be read in. |
 | [`lock`](#lock) | Puts a password on files, or changes it. |
 | [`unlock`](#unlock) | Takes the password away. |
 | [`change-text`](#change-text) | Changes the text of the pages, in the font it is written in. |
 | [`change-look`](#change-look) | Changes the color, the size, the font, or the place of text on the pages. |
 | [`page-pictures`](#page-pictures) | Lists the pictures that are a part of the pages. |
+| [`save-pictures`](#save-pictures) | Saves the pictures that are on the pages. |
 | [`change-picture`](#change-picture) | Replaces, moves, or removes a picture that is a part of a page. |
 | [`crop`](#crop) | Hides the edges of pages. They stay in the file. |
 | [`stamp`](#stamp) | Puts a word in a frame on a page, such as Paid. |
@@ -455,6 +457,31 @@ oddpdfs searchable scan.pdf -o scan-text.pdf
 oddpdfs searchable *.pdf --language de -o searchable/
 ```
 
+## straighten
+
+Turns scanned pages that lie a little crooked.
+
+```
+oddpdfs straighten FILE...
+```
+
+| Option | |
+|---|---|
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs straighten scan.pdf -o scan-straight.pdf
+oddpdfs straighten *.pdf --pages 1-3 -o straight/
+```
+
 ## languages
 
 Lists the languages that text in scanned pages can be read in.
@@ -610,6 +637,31 @@ oddpdfs page-pictures FILE...
 ```
 oddpdfs page-pictures report.pdf
 oddpdfs page-pictures report.pdf --pages 2 --json
+```
+
+## save-pictures
+
+Saves the pictures that are on the pages.
+
+```
+oddpdfs save-pictures FILE...
+```
+
+| Option | |
+|---|---|
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs save-pictures report.pdf -o pictures
+oddpdfs save-pictures *.pdf --pages 1 -o covers
 ```
 
 ## change-picture

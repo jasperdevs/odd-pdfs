@@ -380,6 +380,17 @@ public static class Notes
             new PdfDict { ["XObject"] = new PdfDict { ["Picture"] = picture } }, PdfArray.Numbers(0, 0, width, height), Upright(shape, width, height));
     }
 
+    /// <summary>Another picture in the place of this one, as large as fits, and not stretched.</summary>
+    /// <param name="ratio">How high it is for a width of 1.</param>
+    public static PdfRef ReplacePicture(PdfFile.Edit edit, PdfRef page, PageShape shape, Note note, PdfRef picture, double ratio)
+    {
+        double width = Math.Min(note.Area.Width, note.Area.Height / ratio), height = width * ratio;
+        var (x, y) = (note.Area.Middle.X, note.Area.Middle.Y);
+        string name = edit.Text(edit.Dict(note.Reference)?.Get("Subj")) ?? "";
+        Delete(edit, page, note.Reference);
+        return Stamp(edit, page, shape, new RectD(x - width / 2, y - height / 2, x + width / 2, y + height / 2), picture, name, note.Author);
+    }
+
     /// <summary>A signature drawn by hand, as lines and not as a picture, so it is sharp at every size.</summary>
     /// <param name="strokes">In a space from 0,0 to 1,1 where down is larger.</param>
     /// <param name="width">Of the pen, for a height of 1.</param>

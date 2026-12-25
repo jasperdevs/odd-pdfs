@@ -154,7 +154,7 @@ internal sealed class ToolOptions : Border
                     break;
                 }
 
-                row.Children.Add(new ToolButton(Icons.Picture, "Replace picture", null, _view.ReplacePicture, showText: true));
+                row.Children.Add(new ToolButton(Icons.Picture, "Replace picture", null, () => _view.ReplacePicture(), showText: true));
                 row.Children.Add(new ToolButton(Icons.Save, "Save picture", null, _view.SavePicture, showText: true) { Margin = new Thickness(4, 0, 0, 0) });
                 row.Children.Add(new ToolButton(Icons.Delete, "Remove picture", null, _view.Reader.DeletePiece, showText: true) { Margin = new Thickness(4, 0, 0, 0) });
                 break;
@@ -188,7 +188,7 @@ internal sealed class ToolOptions : Border
     {
         var typed = _view.Reader.TypedLook;
         var note = _view.Reader.SelectedNote;
-        if (_view.Reader is { Tool: Tool.Select, OffersSelection: true, HasSelection: true } && typed is null && note is null)
+        if (_view.Reader is { Tool: Tool.Select, OffersSelection: true, HasSelection: true, EndsOfSelection: not null } && typed is null && note is null)
         {
             ShowForSelection();
             return;

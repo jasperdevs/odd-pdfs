@@ -128,25 +128,78 @@ internal sealed partial class FileView
         }
     }
 
-    // Pictures of the page
-
-    public void ReplacePicture()
+    /// <summary>Turns the scanned pages that lie a little crooked.</summary>
+    public async Task StraightenScansAsync()
     {
-        if (!File.MayStart(Rights.Change) || FilePicking.Open(Owner, "Replace picture", many: false, documents: false).FirstOrDefault() is not { } path)
+        if (!File.MayStart(Rights.Change))
             return;
-        if (Signing.ReadPicture(Owner, path) is { } picture)
-            Reader.ReplacePicture(picture.Data);
+        var view = File.Document.View;
+        try
+        {
+            if (await Busy(T("Looking at the pages..."), (progress, stop) =>
+            {
+                var tilts = new Dictionary<int, double>();
+                for (int page = 0; page < view.PageCount; page++)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    if (Scans.TiltOf(view, page) is { } tilt)
+                        tilts[page] = tilt;
+                    progress.Report((page + 1) / (double)view.PageCount);
+                }
+
+                return tilts;
+            }, canStop: true) is not { } found)
+                return;
+            if (found.Count == 0)
+            {
+                Say(T("No scanned page lies crooked."));
+                return;
+            }
+
+            var shapes = found.Keys.ToDictionary(page => page, view.GetShape);
+            if (File.Edit("Straighten scanned pages", (edit, pages) =>
+            {
+                foreach (var (page, tilt) in found)
+                    Scans.Straighten(edit, pages[page], shapes[page], tilt);
+            }))
+                Say(Ui.Count(found.Count, "1 page is straight now", "{0} pages are straight now"));
+        }
+        catch (Exception ex) when (ex is IOException or PdfFormatException or OutOfMemoryException or ObjectDisposedException)
+        {
+            AppDiagnostics.LogError("straighten", ex);
+            Question.Tell(Owner, "That did not work", Ui.Explain(ex));
+        }
     }
 
+    // Pictures of the page
+
+    /// <param name="note">One that was put on the page, and otherwise the chosen one that is a part of it.</param>
+    public void ReplacePicture(Note? note = null)
+    {
+        if (!File.MayStart(note is null ? Rights.Change : Rights.Annotate, onlyNotes: note is not null) || FilePicking.Open(Owner, "Replace picture", many: false, documents: false).FirstOrDefault() is not { } path)
+            return;
+        if (Signing.ReadPicture(Owner, path) is { } picture)
+            Reader.ReplacePicture(picture.Data, note);
+    }
+
+    /// <summary>Saves the chosen picture of the page.</summary>
     public void SavePicture()
     {
-        if (Reader.Chosen is not { What: PagePicture picture } piece || !File.May(Rights.Copy))
-            return;
-        if (FilePicking.Save(Owner, Path.GetFileNameWithoutExtension(File.Title) + " " + T("Picture") + ".png", ".png") is not { } to)
+        if (Reader.Chosen is { What: PagePicture picture } piece)
+            SavePicture(piece.Page, picture);
+    }
+
+    /// <summary>Saves a picture as it is in the file.</summary>
+    public void SavePicture(int page, PagePicture picture)
+    {
+        if (!File.May(Rights.Copy))
             return;
         try
         {
-            byte[] data = File.Document.AsItIs(view => Pictures.ToPng(view.DrawPart(piece.Page, piece.Area, Math.Clamp(picture.Width / Math.Max(1, piece.Area.Width), 1, 8))));
+            var (data, isPhoto) = File.Document.AsItIs(view => PagePictures.Save(File.Document.File, view, page, picture));
+            string ending = isPhoto ? ".jpg" : ".png";
+            if (FilePicking.Save(Owner, Path.GetFileNameWithoutExtension(File.Title) + " " + T("Picture") + ending, ending) is not { } to)
+                return;
             SafeFile.Write(to, stream => stream.Write(data), replace: true);
             Say(T("Saved"));
         }

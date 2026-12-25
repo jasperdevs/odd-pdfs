@@ -173,6 +173,72 @@ public class MakingTests
     }
 
     [Theory]
+    [InlineData(3.4, 0)]
+    [InlineData(-1.2, 0)]
+    [InlineData(0.6, 90)]
+    [InlineData(0, 0)]
+    public void ScansThatLieCrookedAreStraightened(double degrees, int rotation)
+    {
+        var sheet = new Sheet();
+        for (int i = 0; i < 24; i++)
+            sheet.Text(11, 70, 80 + i * 24, "The rent is paid on the first day of each month, and the water is a part of it."[..(i % 4 == 3 ? 30 : 78)]);
+        using var page = Samples.Open(sheet.Pdf());
+        var picture = page.View.DrawPage(0, 150 / 72d);
+        using var document = Samples.Open(Samples.Pages(["One"]));
+        var reference = document.PageList[0];
+        document.Change("Scan", edit =>
+        {
+            var (sin, cos) = Math.SinCos(-degrees * Math.PI / 180);
+            var dict = edit.ChangeDict(reference);
+            string turn = string.Join(' ', new[] { cos, sin, -sin, cos }.Select(value => value.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)));
+            dict["MediaBox"] = PdfArray.Numbers(0, 0, Sheet.Width, Sheet.Height);
+            dict["Rotate"] = (long)rotation;
+            dict["Contents"] = edit.Add(new PdfStream([], System.Text.Encoding.ASCII.GetBytes(FormattableString.Invariant($"1 0 0 1 {Sheet.Width / 2} {Sheet.Height / 2} cm {turn} 0 0 cm {Sheet.Width} 0 0 {Sheet.Height} {-Sheet.Width / 2} {-Sheet.Height / 2} cm /Im Do"))));
+            dict["Resources"] = new PdfDict { ["XObject"] = new PdfDict { ["Im"] = Pictures.Add(edit, Pictures.ToPng(picture))!.Value.Reference } };
+        });
+        var tilt = Scans.TiltOf(document.View, 0);
+        if (degrees == 0)
+        {
+            Assert.Null(tilt);
+            return;
+        }
+
+        Assert.Equal(degrees, tilt!.Value, 0.15);
+        document.Change("Straighten", edit => Scans.Straighten(edit, reference, document.View.GetShape(0), tilt.Value));
+        Assert.Null(Scans.TiltOf(document.View, 0));
+    }
+
+    [Fact]
+    public void PicturesAreSavedAsTheyAreInTheFile()
+    {
+        byte[] photo = Samples.Photo(300, 200), other = Samples.Photo(120, 90, 2);
+        var clear = new Pictures.Raw(40, 20, [.. Enumerable.Range(0, 40 * 20).SelectMany(i => (byte[])[200, (byte)i, 10, (byte)(i % 40 * 6)])]);
+        using var document = Samples.Open(Samples.Pages(["One"]));
+        var (page, shape) = (document.PageList[0], document.View.GetShape(0));
+        document.Change("Add", edit =>
+        {
+            Notes.Stamp(edit, page, shape, new RectD(20, 60, 80, 100), Pictures.Add(edit, photo)!.Value.Reference, "Picture");
+            Notes.Stamp(edit, page, shape, new RectD(100, 60, 140, 80), Pictures.Add(edit, clear), "Picture");
+        });
+        IReadOnlyList<Note> Added() => Notes.List(document.File, document.PageList, 0, shape);
+        (byte[] Data, bool IsPhoto) Saved(PagePicture picture) => PagePictures.Save(document.File, document.View, 0, picture);
+        Assert.Equal(photo, Saved(PagePictures.Of(document.File, Added()[0])!).Data);
+        Assert.Equal(clear.Rgba, Pictures.Read(Saved(PagePictures.Of(document.File, Added()[1])!).Data)!.Rgba);
+
+        // Another one in its place keeps its shape.
+        document.Change("Replace", edit => Notes.ReplacePicture(edit, page, shape, Added()[0], Pictures.Add(edit, other)!.Value.Reference, 0.75));
+        var now = Added().Single(note => PagePictures.Of(document.File, note)!.Width == 120);
+        Assert.Equal((new PointD(50, 80), 40, 53.3), (new PointD(Math.Round(now.Area.Middle.X, 1), Math.Round(now.Area.Middle.Y, 1)), Math.Round(now.Area.Height, 1), Math.Round(now.Area.Width, 1)));
+        Assert.Equal(other, Saved(PagePictures.Of(document.File, now)!).Data);
+
+        // Once they are a part of the page they are in groups, and are found and saved the same.
+        document.Change("Flatten", edit => Notes.Flatten(edit, document.PageList[0]));
+        var all = PagePictures.All(document.File, document.PageList[0], shape);
+        Assert.Equal([40, 120], all.Select(picture => picture.Width).Order());
+        Assert.Equal(other, Saved(all.Single(picture => picture.Width == 120)).Data);
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(90)]
     public void PicturesOfThePageAreMovedReplacedAndTakenOut(int degrees)

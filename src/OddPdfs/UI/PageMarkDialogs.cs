@@ -105,10 +105,15 @@ internal abstract class PageMarkDialog : Dialog
     private readonly System.Windows.Controls.CheckBox _skips = Check("Not on the first of these pages");
     private readonly ToolButton _remove;
     private Wpf.Ui.Controls.Button _use = null!;
+    private int _overWords = -1;
 
     /// <summary>A file with only the page that is shown, so that a preview is as quick in a book as in a letter.</summary>
     private PdfDocument? _one;
     private int _onePage = -1;
+
+    /// <summary>The lines of that page, for seeing whether something would be written over them.</summary>
+    private List<(PageShape Shape, IReadOnlyList<RectD> Lines)> _words = [];
+    private List<int> _lookedAt = [];
     private readonly object _gate = new();
     private bool _isClosed;
 
@@ -130,9 +135,41 @@ internal abstract class PageMarkDialog : Dialog
         });
     }
 
+    /// <summary>What can be chosen in this window, and under which name the file keeps it.</summary>
+    protected virtual IEnumerable<(string Name, System.Windows.Controls.Control Box)> Kept => [("pages", _pages), ("skips", _skips)];
+
+    private string KeptChoices() => string.Join('&', Kept.Select(one => one.Name + "=" + Uri.EscapeDataString(one.Box switch
+    {
+        System.Windows.Controls.TextBox box => box.Text,
+        ComboBox box => box.SelectedIndex.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        System.Windows.Controls.CheckBox box => box.IsChecked == true ? "1" : "",
+        _ => ""
+    })));
+
+    /// <summary>Whoever corrects something finds it as it was, and doesn't begin again.</summary>
+    private void TakeKept()
+    {
+        var document = View.File.Document;
+        if (PageMarks.ChoicesOf(document.File, document.PageList, _kind) is not { } kept)
+            return;
+        var known = kept.Split('&').Select(one => one.Split('=', 2)).Where(one => one.Length == 2).GroupBy(one => one[0]).ToDictionary(one => one.Key, one => Uri.UnescapeDataString(one.First()[1]));
+        foreach (var (name, box) in Kept)
+        {
+            if (!known.TryGetValue(name, out string? value))
+                continue;
+            if (box is System.Windows.Controls.TextBox text)
+                text.Text = value;
+            else if (box is ComboBox choice && int.TryParse(value, out int index) && index >= 0 && index < choice.Items.Count)
+                choice.SelectedIndex = index;
+            else if (box is System.Windows.Controls.CheckBox check)
+                check.IsChecked = value == "1";
+        }
+    }
+
     /// <summary>The last thing that the constructor of a dialog does.</summary>
     protected void Finish()
     {
+        TakeKept();
         Choices.Children.Add(Labeled("Pages", _pages));
         Choices.Children.Add(_skips);
         var both = new Grid();
@@ -175,6 +212,7 @@ internal abstract class PageMarkDialog : Dialog
     private MarkOptions Filled(MarkOptions options) => options with
     {
         SkipFirst = Skips,
+        Choices = KeptChoices(),
         Date = DateTime.Now.ToString("d", System.Globalization.CultureInfo.CurrentCulture),
         File = Path.GetFileNameWithoutExtension(View.File.Title),
     };
@@ -188,7 +226,8 @@ internal abstract class PageMarkDialog : Dialog
         var options = Options();
         var shown = on is null ? [] : Skips ? on.Skip(1).ToList() : on;
         _use.IsEnabled = options is not null && shown.Count > 0;
-        Say(on is null ? T("These page numbers don't fit this file.") : "");
+        void Tell() => Say(on is null ? T("These page numbers don't fit this file.") : _overWords >= 0 && _use.IsEnabled ? Ui.T("There are words in this place on page {0} already. Choose another place or distance.", _overWords + 1) : "");
+        Tell();
         int page = shown.Count == 0 || shown.Contains(View.Reader.CurrentPage) ? View.Reader.CurrentPage : shown[0];
         MarkOptions? preview = null;
         if (options is not null && shown.Count > 0)
@@ -201,6 +240,7 @@ internal abstract class PageMarkDialog : Dialog
         }
 
         var document = View.File.Document;
+        List<int> looked = [.. shown.OrderBy(one => one != page).Take(12)];
         _preview.Show((width, height) =>
         {
             lock (_gate)
@@ -213,6 +253,15 @@ internal abstract class PageMarkDialog : Dialog
                     var from = document.Copy();
                     _one = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, [page])));
                     _onePage = page;
+                    // What is there of this kind makes room for the new one.
+                    _one.Change("", edit => PageMarks.Remove(edit, _one.PageList, _kind));
+                }
+
+                int over = preview is null || _kind == MarkKind.Watermark ? -1 : FirstOver(document, preview, looked);
+                if (over != _overWords)
+                {
+                    _overWords = over;
+                    Dispatcher.BeginInvoke(Update);
                 }
 
                 if (preview is null)
@@ -228,6 +277,28 @@ internal abstract class PageMarkDialog : Dialog
                 }
             }
         });
+    }
+
+    /// <summary>The first page where the words would lie on others. A cover is often empty there, so more pages than the one in the preview are looked at.</summary>
+    private int FirstOver(PdfDocument document, MarkOptions options, List<int> pages)
+    {
+        if (!pages.SequenceEqual(_lookedAt))
+        {
+            var from = document.Copy();
+            using var some = PdfDocument.Create((edit, all) => all.AddRange(Pages.Import(edit, from, pages)));
+            some.Change("", edit => PageMarks.Remove(edit, some.PageList, _kind));
+            _words = [.. pages.Select((_, i) =>
+            {
+                var text = some.View.GetText(i);
+                return (some.View.GetShape(i), text.LinesOf(0, text.Text.Length));
+            })];
+            _lookedAt = pages;
+        }
+
+        for (int i = 0; i < pages.Count; i++)
+            if (PageMarks.PlacesOf(_words[i].Shape, options, pages[i] + 1).Any(place => _words[i].Lines.Any(words => words.Grow(-0.1 * words.Height).Touches(place))))
+                return pages[i];
+        return -1;
     }
 
     private void Use()
@@ -253,6 +324,10 @@ internal abstract class PageMarkDialog : Dialog
 
     protected static bool MayOpen(FileView view) => view.File.MayStart(Rights.Change);
     protected static ComboBox SizeChoice() => Choice(1, "Small", "Normal", "Large", "Very large");
+    protected static ComboBox DistanceChoice() => Choice(1, "Near the edge", "Usual", "Further in", "Far in");
+    /// <summary>In points. Null leaves it to what is usual on a page of this size.</summary>
+    protected static double? DistanceOf(ComboBox box) => ((double?[])[18, null, 54, 80])[Math.Max(0, box.SelectedIndex)];
+    protected static string[] DistanceWords(ComboBox box) => DistanceOf(box) is { } distance ? ["--distance", Number(distance)] : [];
     protected static double SizeOf(ComboBox box) => ((double[])[8, 10, 12, 16])[Math.Max(0, box.SelectedIndex)];
     protected static string Number(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 }
@@ -261,7 +336,7 @@ internal abstract class PageMarkDialog : Dialog
 internal sealed class PageNumberDialog : PageMarkDialog
 {
     private static readonly string[] Places = ["bottom", "bottom-left", "bottom-right", "top", "top-left", "top-right"];
-    private readonly ComboBox _place = Choice(0, "At the bottom, in the middle", "At the bottom left", "At the bottom right", "At the top, in the middle", "At the top left", "At the top right"), _kind = Choice(0), _size = SizeChoice();
+    private readonly ComboBox _place = Choice(0, "At the bottom, in the middle", "At the bottom left", "At the bottom right", "At the top, in the middle", "At the top left", "At the top right"), _kind = Choice(0), _size = SizeChoice(), _distance = DistanceChoice();
     private readonly TextBox _first = Entry("", "As in the file");
     private readonly string[] _texts = ["{page}", Ui.T("Page {0}", "{page}"), "{page} / {pages}", Ui.T("Page {0} of {1}", "{page}", "{pages}")];
 
@@ -274,8 +349,9 @@ internal sealed class PageNumberDialog : PageMarkDialog
         Choices.Children.Add(Labeled("Place", _place, top: 0));
         Choices.Children.Add(Labeled("Look", _kind));
         Choices.Children.Add(Labeled("Size", _size));
+        Choices.Children.Add(Labeled("Distance from the edge", _distance));
         Choices.Children.Add(Labeled("The first of these pages has the number", _first));
-        foreach (var box in (ComboBox[])[_place, _kind, _size])
+        foreach (var box in (ComboBox[])[_place, _kind, _size, _distance])
             box.SelectionChanged += (_, _) => Update();
         _first.TextChanged += (_, _) => Update();
         Finish();
@@ -283,6 +359,7 @@ internal sealed class PageNumberDialog : PageMarkDialog
     }
 
     protected override string CommandName => "page-numbers";
+    protected override IEnumerable<(string, System.Windows.Controls.Control)> Kept => [.. base.Kept, ("place", _place), ("look", _kind), ("size", _size), ("distance", _distance), ("first", _first)];
     private int? First => int.TryParse(_first.Text.Trim(), out int number) && number is >= 0 and <= 1_000_000 ? number : null;
 
     protected override MarkOptions? Options()
@@ -291,11 +368,11 @@ internal sealed class PageNumberDialog : PageMarkDialog
             return null;
         string text = _texts[Math.Max(0, _kind.SelectedIndex)], place = Places[Math.Max(0, _place.SelectedIndex)];
         var mark = place.EndsWith("-left", StringComparison.Ordinal) ? new MarkText(Left: text) : place.EndsWith("-right", StringComparison.Ordinal) ? new MarkText(Right: text) : new MarkText(Middle: text);
-        var options = new MarkOptions(MarkKind.PageNumbers) { Size = SizeOf(_size), FirstNumber = First };
+        var options = new MarkOptions(MarkKind.PageNumbers) { Size = SizeOf(_size), Distance = DistanceOf(_distance), FirstNumber = First };
         return place.StartsWith("top", StringComparison.Ordinal) ? options with { Header = mark } : options with { Footer = mark };
     }
 
-    protected override IEnumerable<string> Words() => ["--place", Places[Math.Max(0, _place.SelectedIndex)], "--text", _texts[Math.Max(0, _kind.SelectedIndex)], "--size", Number(SizeOf(_size)), .. First is { } first ? ["--first", first.ToString(System.Globalization.CultureInfo.InvariantCulture)] : (string[])[]];
+    protected override IEnumerable<string> Words() => ["--place", Places[Math.Max(0, _place.SelectedIndex)], "--text", _texts[Math.Max(0, _kind.SelectedIndex)], "--size", Number(SizeOf(_size)), .. DistanceWords(_distance), .. First is { } first ? ["--first", first.ToString(System.Globalization.CultureInfo.InvariantCulture)] : (string[])[]];
 
     public static void Open(FileView view)
     {
@@ -312,11 +389,8 @@ internal sealed class HeaderFooterDialog : PageMarkDialog
 {
     private static readonly string[] Names = ["--header-left", "--header", "--header-right", "--footer-left", "--footer", "--footer-right"];
     private readonly TextBox[] _texts = [.. Enumerable.Range(0, 6).Select(place => Entry("", ((string[])["Left", "In the middle", "Right"])[place % 3]))];
-    private readonly ComboBox _size = SizeChoice();
+    private readonly ComboBox _size = SizeChoice(), _distance = DistanceChoice();
     private TextBox _last;
-
-    /// <summary>What was used last, for the next file.</summary>
-    private static string[] _before = new string[6];
 
     private HeaderFooterDialog(FileView view) : base(view, "Header and footer", MarkKind.HeaderFooter)
     {
@@ -327,7 +401,6 @@ internal sealed class HeaderFooterDialog : PageMarkDialog
             for (int i = 0; i < 3; i++)
             {
                 var box = _texts[edge * 3 + i];
-                box.Text = _before[edge * 3 + i] ?? "";
                 box.Margin = new Thickness(0, 0, 0, 4);
                 AutomationProperties.SetName(box, $"{T(edge == 0 ? "At the top" : "At the bottom")}, {T(((string[])["Left", "In the middle", "Right"])[i])}");
                 box.GotKeyboardFocus += (_, _) => _last = box;
@@ -343,7 +416,9 @@ internal sealed class HeaderFooterDialog : PageMarkDialog
             fills.Children.Add(new ToolButton(null, name, clicked: () => Insert(sign)) { HasFrame = true, ToolTip = T("Puts it where you type"), Margin = new Thickness(0, 0, 4, 4) });
         Choices.Children.Add(fills);
         Choices.Children.Add(Labeled("Size", _size, top: 8));
+        Choices.Children.Add(Labeled("Distance from the edge", _distance));
         _size.SelectionChanged += (_, _) => Update();
+        _distance.SelectionChanged += (_, _) => Update();
         Finish();
         Loaded += (_, _) => _texts[0].Focus();
     }
@@ -358,6 +433,7 @@ internal sealed class HeaderFooterDialog : PageMarkDialog
     }
 
     protected override string CommandName => "header-footer";
+    protected override IEnumerable<(string, System.Windows.Controls.Control)> Kept => [.. base.Kept, .. _texts.Select((box, i) => (Names[i][2..], (System.Windows.Controls.Control)box)), ("size", _size), ("distance", _distance)];
 
     protected override MarkOptions? Options()
     {
@@ -365,11 +441,10 @@ internal sealed class HeaderFooterDialog : PageMarkDialog
         MarkText top = new(Of(0), Of(1), Of(2)), bottom = new(Of(3), Of(4), Of(5));
         if (top.IsEmpty && bottom.IsEmpty)
             return null;
-        _before = [.. _texts.Select(box => box.Text)];
-        return new MarkOptions(MarkKind.HeaderFooter) { Header = top, Footer = bottom, Size = SizeOf(_size) };
+        return new MarkOptions(MarkKind.HeaderFooter) { Header = top, Footer = bottom, Size = SizeOf(_size), Distance = DistanceOf(_distance) };
     }
 
-    protected override IEnumerable<string> Words() => [.. Enumerable.Range(0, 6).Where(place => _texts[place].Text.Trim().Length > 0).SelectMany(place => (string[])[Names[place], _texts[place].Text.Trim()]), "--size", Number(SizeOf(_size))];
+    protected override IEnumerable<string> Words() => [.. Enumerable.Range(0, 6).Where(place => _texts[place].Text.Trim().Length > 0).SelectMany(place => (string[])[Names[place], _texts[place].Text.Trim()]), "--size", Number(SizeOf(_size)), .. DistanceWords(_distance)];
 
     public static void Open(FileView view)
     {
@@ -379,8 +454,10 @@ internal sealed class HeaderFooterDialog : PageMarkDialog
 
     internal static HeaderFooterDialog ForTest(FileView view, params string[] texts)
     {
-        _before = [.. texts, .. new string[6 - texts.Length]];
-        return new HeaderFooterDialog(view);
+        var made = new HeaderFooterDialog(view);
+        foreach (var (text, box) in texts.Zip(made._texts))
+            box.Text = text;
+        return made;
     }
 }
 
@@ -440,6 +517,8 @@ internal sealed class WatermarkDialog : PageMarkDialog
     }
 
     protected override string CommandName => "watermark";
+    // Which picture it was is not kept, only how it lies there.
+    protected override IEnumerable<(string, System.Windows.Controls.Control)> Kept => [.. base.Kept, .. _picture is null ? [("words", _words)] : (IEnumerable<(string, System.Windows.Controls.Control)>)[], ("turn", _turn), ("strength", _strength), ("behind", _behind)];
     private string Text => _words.Text.Trim();
 
     protected override MarkOptions? Options() => _picture is null && Text.Length == 0 ? null : new MarkOptions(MarkKind.Watermark)

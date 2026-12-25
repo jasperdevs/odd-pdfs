@@ -32,6 +32,11 @@ public static partial class TextLines
         public double End => Cells[^1].End;
     }
 
+    /// <summary>The paragraph of a single line, which goes on in it when the line gets too wide.</summary>
+    /// <param name="Lines">That line and the ones after it.</param>
+    /// <param name="Edge">Where lines end, <paramref name="Second"/> where they begin, and <paramref name="Leading"/> how far each is from the one before.</param>
+    internal sealed record Flow(IReadOnlyList<TextLine> Lines, double Edge, double Second, double Leading);
+
     /// <summary>A font for letters that had another one: of the same file, or one that every reader has.</summary>
     /// <param name="Name">Its name in the file, or null for one that is new there.</param>
     private sealed record StyleFont(PageFont Font, string? Name);
@@ -41,19 +46,27 @@ public static partial class TextLines
     /// <param name="range">Which letters of a single line, and otherwise all of them.</param>
     /// <param name="isEmpty">Whether nothing is drawn in a place of the page. Null when what is below has to stay.</param>
     /// <exception cref="TextProblemException" />
-    internal static TextChange Restyle(PdfFile.Edit edit, PdfRef page, PageShape shape, IReadOnlyList<TextLine> chosen, TextStyle style, (int Start, int Length)? range, Func<RectD, bool>? isEmpty, List<TextFlow.Changed> changed)
+    internal static TextChange Restyle(PdfFile.Edit edit, PdfRef page, PageShape shape, IReadOnlyList<TextLine> chosen, TextStyle style, (int Start, int Length)? range, Func<RectD, bool>? isEmpty, List<TextFlow.Changed> changed, Flow? flow = null)
     {
         if (chosen.FirstOrDefault(line => line.Problem != TextProblem.None) is { } bad)
             throw new TextProblemException(bad.Problem);
         var fonts = new Dictionary<PageFont, StyleFont?>(ReferenceEqualityComparer.Instance);
         var before = List(edit.Get, edit.ChangeDict(page), shape, out _);
+        Flow? wrap = null;
         var (now, laid) = Lay(before);
+        if (flow is not null && now is [var only] && laid[0].End > Math.Max(only.End, flow.Edge) + 0.02 * only.Size && SideOf(before, only) == 0)
+        {
+            (chosen, wrap) = (flow.Lines, flow);
+            range ??= (0, only.Cells.Sum(cell => Raised.Plain(cell.Text).Length));
+            (now, laid) = Lay(before);
+        }
+
         if (now[0].Cells.Concat(now.SelectMany(line => line.Cells)).Any(cell => cell.Show is { Mode: not 0 }) && (style.Color is not null || style.HasFont))
             throw new TextProblemException(TextProblem.Special);
 
         // What is below makes room when a paragraph gets higher.
         double down = now[0].IsMirrored ? 1 : -1, lower = 0;
-        if (now.Count > 1)
+        if (now.Count > 1 || laid.Count > 1)
             lower = (laid[^1].Baseline - now[^1].Baseline) * down + 0.2 * (laid[^1].Size - now[^1].Size);
         var under = now.Select(line => line.Area).Aggregate((a, b) => a.Union(b));
         under = under with { Top = now[^1].Area.Bottom + 0.12 * now[0].Size, Bottom = Math.Min(shape.Height, now[^1].Area.Bottom + lower + 0.5 * now[0].Size) };
@@ -87,7 +100,7 @@ public static partial class TextLines
         if (isSameLines)
             foreach (var (line, made) in now.Zip(laid))
             {
-                double factor = made.Size / line.Size;
+                double factor = range is null ? made.Size / line.Size : 1;
                 double Along(double at) => At(made, at) + alongBy;
                 // Small letters above the line that are not a part of the words, such as the dots of some accents.
                 foreach (var other in all.Where(other => !puts.ContainsKey((other.Show, other.Index)) && ReferenceEquals(other.Show.Part, part) && IsRider(other, line.Baseline, line.Size) && other.Along >= line.Start - 0.1 * line.Size && other.End <= line.End + line.Size && other.Angle == all.First(one => ReferenceEquals(one.Show, line.Last)).Angle).ToList())
@@ -135,7 +148,7 @@ public static partial class TextLines
         (List<TextLine> Now, List<Laid> Laid) Lay(List<TextLine> lines)
         {
             var found = chosen.Select(line => lines.Find(other => other.Inner == line.Inner && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Start - line.Start) < 0.01) ?? throw new TextProblemException(TextProblem.Unsafe)).ToList();
-            return (found, LayOut(edit, edit.ChangeDict(page), lines, found, style, range, fonts));
+            return (found, LayOut(edit, edit.ChangeDict(page), lines, found, style, range, fonts, wrap));
         }
     }
 
@@ -147,9 +160,26 @@ public static partial class TextLines
         return along < cell.Start ? start - (cell.Start - along) : along > cell.End ? end + along - cell.End : start + (along - cell.Start) * by;
     }
 
-    private static List<Laid> LayOut(PdfFile.Edit edit, PdfDict dict, List<TextLine> lines, List<TextLine> now, TextStyle style, (int Start, int Length)? range, Dictionary<PageFont, StyleFont?> fonts)
+    private static List<Laid> LayOut(PdfFile.Edit edit, PdfDict dict, List<TextLine> lines, List<TextLine> now, TextStyle style, (int Start, int Length)? range, Dictionary<PageFont, StyleFont?> fonts, Flow? wrap)
     {
-        double factor = style.Size is { } size ? size / now[0].Size : 1;
+        bool IsIn(int letter) => range is not { } only || letter >= only.Start && letter < only.Start + only.Length;
+        // How big the letters are now that get another size. The largest ones of those that are chosen, or what most of the line has.
+        double was2 = now[0].UsualSize, high = 0;
+        if (range is not null)
+        {
+            var (sizes, at) = (new List<double>(), 0);
+            foreach (var cell in now.SelectMany(line => line.Cells))
+            {
+                if (IsIn(at) && cell.IsBase && !string.IsNullOrWhiteSpace(cell.Text))
+                    sizes.Add(cell.Show!.Height);
+                at += Raised.Plain(cell.Text).Length;
+            }
+
+            was2 = sizes.Count > 0 ? sizes.Max() : was2;
+        }
+
+        // The whole of the lines changes its size together, and with only some letters the rest stays.
+        double factor = style.Size is { } size ? size / was2 : 1, step = range is null ? factor : 1;
         string all = string.Concat(now.SelectMany(line => line.Cells).Where(cell => cell.Show is not null).Select(cell => Raised.Plain(cell.Text)));
         StyleFont? FontOf(Show show)
         {
@@ -196,16 +226,17 @@ public static partial class TextLines
             return (wide, (along, across) => new Placing(show, cell.Index, along, across + above * by, by, font, letters, true));
         }
 
-        Laid Set(TextLine line, double start, double baseline, double side)
+        Laid Set(TextLine line, double start, double baseline, double side, int letter = 0)
         {
             var cells = new List<(Cell, double, double)>();
             var makes = new List<Func<double, double, Placing?>>();
-            double at = 0;
-            int letter = 0;
+            double at = 0, tall = 0;
             foreach (var (i, cell) in line.Cells.Index())
             {
                 int length = Raised.Plain(cell.Text).Length;
-                bool isIn = range is not { } only || letter >= only.Start && letter < only.Start + only.Length;
+                bool isIn = IsIn(letter);
+                if (cell.IsBase)
+                    tall = Math.Max(tall, cell.Show!.Height * (isIn ? factor : 1));
                 letter += length;
                 var (width, make) = Letter(cell, line, isIn);
                 // Pairs of letters that stand closer together.
@@ -216,28 +247,38 @@ public static partial class TextLines
                 at += width;
             }
 
+            high = Math.Max(high, tall);
             double from = start - side * (at - (line.End - line.Start));
-            return new Laid([.. makes.Zip(cells).Select(one => one.First(one.Second.Item2 + from, baseline)).OfType<Placing>()], [.. cells.Select(one => (one.Item1, one.Item2 + from, one.Item3 + from))], baseline, line.Size * (range is null ? factor : 1), line.Inner);
+            return new Laid([.. makes.Zip(cells).Select(one => one.First(one.Second.Item2 + from, baseline)).OfType<Placing>()], [.. cells.Select(one => (one.Item1, one.Item2 + from, one.Item3 + from))], baseline, range is null ? line.Size * factor : tall > 0 ? tall : line.Size, line.Inner);
         }
 
         double down = now[0].IsMirrored ? 1 : -1;
-        if (now.Count == 1)
+        if (now.Count == 1 && wrap is null)
             return [Set(now[0], now[0].Start, now[0].Baseline, SideOf(lines, now[0]))];
-        double side = SideOf(lines, now[1]) == SideOf(lines, now[0]) ? SideOf(lines, now[0]) : 0;
-        double Lower(int i) => now[0].Baseline + (now[i].Baseline - now[0].Baseline) * factor;
-        var plain = now.Select((line, i) => Set(line, side == 0 ? now[0].Start + (line.Start - now[0].Start) * factor : line.Start, Lower(i), side)).ToList();
-        double limit = now.Max(line => line.End) + 0.02 * now[0].Size;
+        double side = now.Count == 1 ? 0 : SideOf(lines, now[1]) == SideOf(lines, now[0]) ? SideOf(lines, now[0]) : 0;
+        double Lower(int i) => now[0].Baseline + (now[i].Baseline - now[0].Baseline) * step;
+        int before = 0;
+        var plain = now.Select((line, i) =>
+        {
+            var set = Set(line, side == 0 ? now[0].Start + (line.Start - now[0].Start) * step : line.Start, Lower(i), side, before);
+            before += line.Cells.Sum(cell => Raised.Plain(cell.Text).Length);
+            return set;
+        }).ToList();
+        double limit = (wrap?.Edge ?? now.Max(line => line.End)) + 0.02 * now[0].Size;
         bool isCut = now.SkipLast(1).Any(line => line.Text[^1] is '-' or '\u2010' or '\u00AD');
         // What stands on the words belongs to them, and can't be cut in two.
-        if (side != 0 || isCut || factor == 1 && plain.TrueForAll(line => line.End <= limit) || now.Any(line => line.Rules.Count > 0 || NotesOn(edit, dict, line).Any()))
+        if (side != 0 || isCut || step == 1 && plain.TrueForAll(line => line.End <= limit) || now.Any(line => line.Rules.Count > 0 || NotesOn(edit, dict, line).Any()))
             return plain;
 
         var made = new List<Laid>();
-        double leading = (now[^1].Baseline - now[0].Baseline) / (now.Count - 1) * factor, second = now[1].Start, x = now[0].Start, space = 0;
+        double leading = wrap is null ? (now[^1].Baseline - now[0].Baseline) / (now.Count - 1) * step : wrap.Leading, second = wrap?.Second ?? now[1].Start, x = now[0].Start, space = 0;
         var (puts, places, words) = (new List<Placing>(), new List<(Cell, double, double)>(), new StringBuilder());
+        // Letters that are much larger now don't run into the line above them.
+        if (range is not null && Math.Abs(leading) < 1.15 * high)
+            leading = 1.15 * high * Math.Sign(leading);
         void Finish()
         {
-            made.Add(new Laid([.. puts], [.. places], now[0].Baseline + made.Count * leading, now[0].Size * factor, words.ToString()));
+            made.Add(new Laid([.. puts], [.. places], now[0].Baseline + made.Count * leading, range is null ? now[0].Size * factor : high, words.ToString()));
             puts.Clear();
             places.Clear();
             words.Clear();
@@ -245,7 +286,7 @@ public static partial class TextLines
 
         foreach (var (line, was) in now.Zip(plain))
         {
-            double natural = 0.26 * line.Size * factor;
+            double natural = 0.26 * line.UsualSize * step;
             for (int i = 0; i < was.Cells.Count;)
             {
                 int end = i;

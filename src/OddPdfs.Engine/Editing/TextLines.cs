@@ -70,6 +70,30 @@ public sealed record TextLine(string Text, RectD Area, double Size, double Angle
     /// <summary>Whether its words have different fonts, colors, or sizes.</summary>
     public bool IsMixed => Cells.Where(cell => cell.IsBase && cell.Text.Trim().Length > 0).Select(cell => (cell.Show!.FontName, cell.Show.Fill, Math.Round(cell.Show.Height, 1))).Distinct().Skip(1).Any();
 
+    /// <summary>The size that most of its letters have.</summary>
+    public double UsualSize => _usual ??= Cells.Where(cell => cell.IsBase && cell.Text.Trim().Length > 0).GroupBy(cell => Math.Round(cell.Show!.Height, 1)).MaxBy(size => size.Count())?.First().Show!.Height ?? Size;
+
+    private double? _usual;
+
+    /// <summary>Where the text is from one place between two of its letters to another one, as the page is shown.</summary>
+    public RectD Between(int from, int to, PageShape shape)
+    {
+        double At(int place)
+        {
+            int index = 0;
+            foreach (var cell in Cells)
+            {
+                if (index >= place)
+                    return cell.Start;
+                index += Raised.Plain(cell.Text).Length;
+            }
+
+            return End;
+        }
+
+        return TextLines.Area(Last, At(Math.Min(from, to)), At(Math.Max(from, to)), Baseline, Size, shape);
+    }
+
     /// <summary>Where these letters of the text are on the page as it is shown, and how big they are. Null when it has no such letters.</summary>
     public (RectD Area, double Size)? PartOf(int start, int length, PageShape shape)
     {
@@ -793,7 +817,9 @@ public static partial class TextLines
             if (cells.Count > 0)
             {
                 double gap = letter.Along - cells[^1].End - riders.Where(rider => rider.Along >= cells[^1].End - size * 0.1 && rider.End <= letter.Along + size * 0.1).Sum(rider => rider.End - rider.Along);
-                if (gap > 0.18 * size + spread && !string.IsNullOrWhiteSpace(cells[^1].Text) && !string.IsNullOrWhiteSpace(glyph.Text))
+                // Between a large word and a small one, the small one says how wide a space is.
+                double near = i > 0 && !raised.Contains((letter.Show, letter.Index)) && !raised.Contains((letters[i - 1].Show, letters[i - 1].Index)) ? Math.Min(letter.Size, letters[i - 1].Size) : size;
+                if (gap > 0.18 * near + spread && !string.IsNullOrWhiteSpace(cells[^1].Text) && !string.IsNullOrWhiteSpace(glyph.Text))
                     cells.Add(new Cell(null, 0, " ", cells[^1].End, letter.Along));
                 else if (letter.Along < cells[^1].Start + 0.3 * (cells[^1].End - cells[^1].Start) && glyph.Text == cells[^1].Text && !string.IsNullOrWhiteSpace(glyph.Text))
                     twice++;
