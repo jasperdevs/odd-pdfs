@@ -569,13 +569,36 @@ public sealed partial class UseTests
         Assert.All(view.File.Document.GetTextLines(1).Where(line => Math.Abs(line.Size - 14) < 0.1), line => Assert.True(line.Area.Right < first.Area.Right + 2));
         Save(window, "use-paragraph-look");
 
-        // Only what is chosen.
-        Click(Button(window, "Whole paragraph"));
+        // Only what is chosen, also while the button for the paragraph is on. The words of the page show how it looks.
+        Assert.True(Button(window, "Whole paragraph").IsOn);
         Box().Select(5, 5);
         view.Reader.StyleLine(new TextStyle { Color = new Ink(200, 0, 0) });
         Assert.Equal("guide", Box().SelectedText);
+        Assert.Equal(0x007800u, ColorOf(Line("weekend")));
+        Assert.Equal(0x007800u, ColorOf(Line("This guide")));
+        Assert.Equal(new Reader.LineLook("#C80000", 14, false, view.Reader.EditedLine!.Family), view.Reader.EditedLine);
+        for (int i = 0; i < 4; i++)
+        {
+            bool isBold = i % 2 == 0;
+            if (i < 2)
+                Click(Button(window, "Bold"));
+            else
+                Press(window, PhysicalKey.B, CommandKey);
+            Assert.Equal("guide", Box().SelectedText);
+            Assert.Equal(isBold, view.Reader.EditedLine.IsBold);
+            Assert.Equal(isBold, Button(window, "Bold").IsOn);
+            Assert.False(view.File.Document.View.LookOf(1, Line("This guide").Area).IsBold);
+            Wait(200);
+            if (i == 0)
+                Save(window, "use-word-bold");
+        }
+
+        Assert.Equal(((System.Windows.Media.SolidColorBrush)Box().Foreground).Color.A, 0);
+        Box().Text += " x";
+        Wait(50);
+        Assert.Equal(((System.Windows.Media.SolidColorBrush)Box().Foreground).Color.A, 255);
         Press(window, PhysicalKey.Escape);
-        for (int i = 0; i < 7 && view.File.Document.CanUndo; i++)
+        for (int i = 0; i < 11 && view.File.Document.CanUndo; i++)
             Press(window, PhysicalKey.Z, CommandKey);
         Assert.Equal(title.Text, Line("What is").Text);
         Assert.False(view.File.Document.CanUndo);
@@ -605,6 +628,41 @@ public sealed partial class UseTests
         Wait(700);
         ClickPage(view, 2, 30, 30);
         Assert.Null(Offered("Copy"));
+
+        // The line opens for changing, with the caret where the words were selected.
+        Wait(700);
+        DragPage(view, 2, (66, 126), (120, 126), (320, 126));
+        string words = view.Reader.SelectedText;
+        Save(window, "use-selected-change");
+        Click(Offered("Change text")!);
+        Assert.Equal(Tool.Edit, view.Reader.Tool);
+        Until(() => Inside<System.Windows.Controls.TextBox>(view.Reader).Any(), "the open line");
+        var box = Inside<System.Windows.Controls.TextBox>(view.Reader).Single();
+        Assert.Contains(words.Trim()[..12], box.Text);
+        Assert.True(box.IsKeyboardFocusWithin);
+        Press(window, PhysicalKey.Escape);
+        view.Reader.Tool = Tool.Select;
+
+        // A key marks what is selected, and Escape in the search selects what was found.
+        Press(window, PhysicalKey.F, CommandKey);
+        Type(window, "water");
+        Press(window, PhysicalKey.Enter);
+        Until(() => view.Panel.Result is { Count: > 0, IsDone: true }, "the words");
+        Press(window, PhysicalKey.Enter);
+        int before = Enumerable.Range(0, view.File.PageCount).Sum(page => NotesIn(view.File.Document, page).Count(note => note.Kind == NoteKind.Underline));
+        Press(window, PhysicalKey.Escape);
+        Assert.Equal("water", view.Reader.SelectedText, ignoreCase: true);
+        Press(window, PhysicalKey.U);
+        Assert.False(view.Reader.HasSelection);
+        Assert.Equal(Tool.Select, view.Reader.Tool);
+        Assert.Equal(before + 1, Enumerable.Range(0, view.File.PageCount).Sum(page => NotesIn(view.File.Document, page).Count(note => note.Kind == NoteKind.Underline)));
+
+        // The keys are back in the window after the settings were there.
+        SettingsWindow.Open(window);
+        Wait(200);
+        var settings = window.OwnedWindows.OfType<SettingsWindow>().Single();
+        Press(settings, PhysicalKey.Escape);
+        Until(() => view.Reader.KeyTarget.IsKeyboardFocused, "the keys");
     }));
 
     [Fact]

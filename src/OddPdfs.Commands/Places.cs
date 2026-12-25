@@ -12,7 +12,7 @@ internal static class Colors
 {
     // The ones of the window. Those for marking are light, so that the text under them can be read.
     private static readonly Dictionary<string, string> Marks = new(StringComparer.OrdinalIgnoreCase) { ["yellow"] = "#FFD84D", ["green"] = "#A6E36B", ["blue"] = "#7FD3FF", ["pink"] = "#FF9EC4", ["orange"] = "#FFB26B" };
-    private static readonly Dictionary<string, string> Pens = new(StringComparer.OrdinalIgnoreCase) { ["black"] = "#1A1A1A", ["red"] = "#E03131", ["blue"] = "#0B57D0", ["green"] = "#137A3F", ["orange"] = "#E4570F", ["purple"] = "#7B2FBE" };
+    private static readonly Dictionary<string, string> Pens = new(StringComparer.OrdinalIgnoreCase) { ["black"] = "#000000", ["red"] = "#E03131", ["blue"] = "#0B57D0", ["green"] = "#137A3F", ["orange"] = "#E4570F", ["purple"] = "#7B2FBE" };
 
     public static Ink? Read(string text)
     {

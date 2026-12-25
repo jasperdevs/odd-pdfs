@@ -486,6 +486,8 @@ internal sealed partial class FileView : Grid
         }
 
         Add("Add a note here", () => WriteNote(page, at, null));
+        if (Reader.HasSelection)
+            Add("Change text", Reader.ChangeSelection);
         Add("Change text and pictures", () => Use(Tool.Edit));
         Add("Select all", Reader.SelectAll, "Ctrl+A");
         Add("Copy page as picture", () => _ = CopyPageAsync(page));

@@ -251,6 +251,9 @@ internal sealed class SettingsWindow : Window
         {
             SettingsStore.Save();
             _open = null;
+            // Some systems give the keys to nobody when a window goes.
+            if (Owner is MainWindow { IsLoaded: true } owner)
+                owner.TakeKeys();
         };
         Show(0);
     }

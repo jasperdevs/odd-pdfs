@@ -167,9 +167,48 @@ public class ReadingTests
         const string words = "Title\nBelow";
         var areas = Enumerable.Range(0, words.Length).Select(i => i < 5 ? new RectD(100 + i * 20, 10, 120 + i * 20, 24) : i == 5 ? default : new RectD(10 + (i - 6) * 20, 26, 30 + (i - 6) * 20, 40)).ToArray();
         var text = new PageText(words, areas);
-        Assert.Equal(0, text.StartAt(new PointD(12, 20)));
-        Assert.Equal(5, text.StartAt(new PointD(290, 15)));
-        Assert.Equal(6, text.StartAt(new PointD(12, 33)));
+        Assert.Equal(0, text.PlaceAt(new PointD(12, 20)));
+        Assert.Equal(5, text.PlaceAt(new PointD(290, 15)));
+        Assert.Equal(6, text.PlaceAt(new PointD(12, 33)));
+    }
+
+    [Fact]
+    public void WideLettersAreWords()
+    {
+        // Each letter is put in its own place, as a browser does it for a title with wide letters.
+        const string title = "OUR SPRING LIST";
+        var content = new System.Text.StringBuilder("BT /F1 12 Tf ");
+        double x = 60;
+        foreach (char letter in title)
+        {
+            if (letter != ' ')
+                content.Append(System.Globalization.CultureInfo.InvariantCulture, $"1 0 0 1 {x:0.###} 700 Tm ({letter}) Tj ");
+            x += StandardFont.Width(letter.ToString()) * 12 + 3;
+        }
+
+        using var document = Samples.Open(new Sheet().Draw(content.Append("ET").ToString()).Pdf());
+        Assert.Equal(title, document.View.GetText(0).Text.Trim());
+        Assert.Equal(title, document.GetTextLines(0).Single().Text);
+        document.ChangeText("Change", 0, document.GetTextLines(0).Single(), "OUR SUMMER LIST");
+        Assert.Equal("OUR SUMMER LIST", document.View.GetText(0).Text.Trim());
+        // Numbers of a table that stand alone are not one number.
+        using var table = Samples.Open(new Sheet().Draw("BT /F1 12 Tf " + string.Concat(Enumerable.Range(0, 6).Select(i => $"1 0 0 1 {60 + i * 14} 700 Tm ({i + 1}) Tj ")) + "ET").Pdf());
+        Assert.Equal("1 2 3 4 5 6", table.View.GetText(0).Text.Trim());
+    }
+
+    [Fact]
+    public void FarBesideTheEndOfALineThatLineIsMeant()
+    {
+        // Two columns. In the left one a long line and a short one, and in the right one two long ones.
+        const string words = "aaaaaaaaaa\nbb\ncccccccccc\ndddddddddd";
+        var starts = new[] { (0, 10d, 10d), (11, 10d, 24d), (14, 120d, 10d), (25, 120d, 24d) };
+        var areas = Enumerable.Range(0, words.Length).Select(i => starts.Last(one => one.Item1 <= i) is var (at, x, y) && words[i] != '\n' ? new RectD(x + (i - at) * 10, y, x + (i - at) * 10 + 10, y + 12) : default).ToArray();
+        var text = new PageText(words, areas);
+        Assert.Equal(13, text.PlaceAt(new PointD(100, 30)));
+        Assert.Equal(13, text.PlaceAt(new PointD(60, 30)));
+        Assert.Equal(25, text.PlaceAt(new PointD(117, 30)));
+        Assert.Equal(35, text.PlaceAt(new PointD(300, 30)));
+        Assert.Equal(5, text.PlaceAt(new PointD(61, 15)));
     }
 
     [Theory]

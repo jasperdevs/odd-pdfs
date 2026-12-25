@@ -45,7 +45,7 @@ public sealed class Settings
     public bool TwoPages { get; set; }
     public string MarkColor { get; set; } = "#FFD84D";
     public string PenColor { get; set; } = "#E03131";
-    public string TextColor { get; set; } = "#1A1A1A";
+    public string TextColor { get; set; } = "#000000";
     public double PenWidth { get; set; } = 2;
     public double TextSize { get; set; } = 12;
     public LetterKind TextFont { get; set; }

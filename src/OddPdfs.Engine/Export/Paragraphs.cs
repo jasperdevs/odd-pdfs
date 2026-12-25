@@ -102,9 +102,22 @@ internal static partial class Paragraphs
     /// <summary>How far apart the lines of one paragraph are, for each size of letters.</summary>
     private static Dictionary<double, double> Pitches(List<Line> lines)
     {
+        // Lines that were ended by somebody say nothing about it. In a file of short paragraphs those are most of them.
+        double left = lines.Count == 0 ? 0 : lines.Min(line => line.Area.Left), right = lines.Count == 0 ? 0 : lines.Max(line => line.Area.Right);
+        bool GoesOn(int i) => (lines[i].IsRightToLeft ? lines[i - 1].Area.Left - left : right - lines[i - 1].Area.Right) <= lines[i].Pieces[0].FirstWord + lines[i].Size * 0.55;
+        var found = Pitches(lines, GoesOn);
+        foreach (var (size, pitch) in Pitches(lines, _ => true))
+            found.TryAdd(size, pitch);
+        return found;
+    }
+
+    private static Dictionary<double, double> Pitches(List<Line> lines, Func<int, bool> counts)
+    {
         var all = new Dictionary<double, List<double>>();
         for (int i = 1; i < lines.Count; i++)
         {
+            if (!counts(i))
+                continue;
             double pitch = lines[i].Baseline - lines[i - 1].Baseline;
             if (lines[i].Size != lines[i - 1].Size || pitch <= 1 || pitch > lines[i].Size * 2.1)
                 continue;

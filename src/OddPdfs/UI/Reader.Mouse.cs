@@ -521,7 +521,7 @@ internal sealed partial class Reader
         }
         else
         {
-            int place = text.StartAt(at) ?? 0;
+            int place = text.PlaceAt(at) ?? 0;
             (_selectFrom, _selectTo) = ((page, place), (page, place));
         }
 

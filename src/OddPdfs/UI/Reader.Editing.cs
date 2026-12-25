@@ -65,11 +65,37 @@ internal sealed partial class Reader
                 if (_editableVersion != version)
                     return;
                 _editable[page] = found;
+                if (_wantsLine is { } wanted && wanted.Page == page)
+                    OpenWanted(wanted.At);
                 ShowCursor();
                 Redraw();
             });
         });
         return null;
+    }
+
+    /// <summary>A line that somebody wants to change as soon as the lines of its page are known.</summary>
+    private (int Page, PointD At)? _wantsLine;
+
+    /// <summary>Opens the first line of what is selected for changing. The Edit tool is chosen then.</summary>
+    public void ChangeSelection()
+    {
+        if (EndsOfSelection is not { First: var (page, area) })
+            return;
+        ClearSelection();
+        Tool = Tool.Edit;
+        _wantsLine = (page, area.Middle);
+        if (EditableOf(page) is not null)
+            OpenWanted(area.Middle);
+    }
+
+    private void OpenWanted(PointD at)
+    {
+        int page = _wantsLine!.Value.Page;
+        _wantsLine = null;
+        // The caret goes to the words that were selected, wherever the mouse is now.
+        if (_tool == Tool.Edit && _typing is null && LineToChange(page, at) is { } line)
+            ChangeLine(page, line, chosen: line.Problem == TextProblem.None && line.LetterAt(at, _file.Document.View.GetShape(page)) is var (letter, isAfter) ? (letter + (isAfter ? 1 : 0), 0) : null);
     }
 
     /// <summary>Whether what can be changed on a page is known. For tests.</summary>
@@ -101,12 +127,59 @@ internal sealed partial class Reader
         if (chosen is { } only)
             box.Select(Math.Min(only.Start, box.Text.Length), Math.Min(only.Length, box.Text.Length - Math.Min(only.Start, box.Text.Length)));
         _paragraph = _file.Document.GetParagraph(page, line);
-        var (r, g, b) = ((byte)(look.Color >> 16), (byte)(look.Color >> 8), (byte)look.Color);
-        // Almost black is the black that can be chosen.
-        EditedLine = new LineLook(Math.Max(r, Math.Max(g, b)) < 0x20 ? "#1A1A1A" : $"#{r:X2}{g:X2}{b:X2}", Math.Round(line.Size, 1), look.IsBold, line.Family);
+        EditedLine = LookOfChosen(_typing, line);
+        if (line.IsMixed)
+        {
+            // A box has only one look for all its words. So until something else is typed, the words of the page are seen through it.
+            var (paper, ink) = (box.Background, box.Foreground);
+            void Show() => (box.Background, box.Foreground) = box.Text == line.Text ? (Paint(Colors.Transparent), Paint(Colors.Transparent)) : (paper, ink);
+            Show();
+            box.TextChanged += (_, _) => Show();
+            box.PreviewMouseLeftButtonUp += (_, _) => Dispatcher.BeginInvoke(LookAgain);
+            box.PreviewKeyUp += (_, _) => LookAgain();
+        }
+
         ShowGrip();
         ChoiceChanged?.Invoke();
         Redraw();
+    }
+
+    /// <summary>What the words look like that are chosen in the open line, or the whole line when none are.</summary>
+    private LineLook LookOfChosen(Typing typing, TextLine line)
+    {
+        var (area, size) = (line.Area, line.Size);
+        var (text, start, length) = (typing.Box.Text, typing.Box.SelectionStart, typing.Box.SelectionLength);
+        if (line.IsMixed && length > 0)
+        {
+            // What was typed since then moved the words that come after it.
+            int same = 0;
+            while (same < Math.Min(text.Length, line.Text.Length) && text[same] == line.Text[same])
+                same++;
+            if (start + length > same)
+                start = Math.Max(0, start + line.Text.Length - text.Length);
+            (area, size) = line.PartOf(start, length, _file.Document.View.GetShape(typing.Page)) ?? (area, size);
+        }
+
+        var look = _file.Document.View.LookOf(typing.Page, area);
+        var (r, g, b) = ((byte)(look.Color >> 16), (byte)(look.Color >> 8), (byte)look.Color);
+        // Almost black is the black that can be chosen.
+        return new LineLook(Math.Max(r, Math.Max(g, b)) < 0x20 ? "#000000" : $"#{r:X2}{g:X2}{b:X2}", Math.Round(size, 1), look.IsBold, line.Family);
+    }
+
+    /// <summary>Other words were chosen in the open line, and the choices above the page show what these look like.</summary>
+    private void LookAgain()
+    {
+        if (_typing is not { Line: { } line } typing || LookOfChosen(typing, line) is var now && now == EditedLine)
+            return;
+        EditedLine = now;
+        ChoiceChanged?.Invoke();
+    }
+
+    /// <summary>Makes the open line or the words that are chosen in it bold, or takes that away again.</summary>
+    public void SwitchBold()
+    {
+        if (_typing is { Line: { } line } typing)
+            StyleLine(new TextStyle { IsBold = !LookOfChosen(typing, line).IsBold });
     }
 
     /// <summary>How the line looks that is open for changing.</summary>
@@ -140,15 +213,16 @@ internal sealed partial class Reader
             return;
         string text = typing.Box.Text;
         var (start, length) = (typing.Box.SelectionStart, typing.Box.SelectionLength);
-        bool isAll = StylesParagraph || length == 0 || length == text.Length || style.Right != 0 || style.Down != 0;
+        // Words that are chosen are meant, also when the button for the whole paragraph is still on.
+        bool isAll = length == 0 || length == text.Length || style.Right != 0 || style.Down != 0, isParagraph = StylesParagraph && isAll;
         _isStyling = true;
         try
         {
             EndTyping(keep: false);
-            var place = _file.StyleText(typing.Page, line, style, text == line.Text ? null : text, StylesParagraph, isAll ? null : (start, length));
+            var place = _file.StyleText(typing.Page, line, style, text == line.Text ? null : text, isParagraph, isAll ? null : (start, length));
             // After that the line is another one for the file.
-            var now = place is not { } area ? line : _file.Document.GetTextLines(typing.Page).Where(other => other.Problem == TextProblem.None && (StylesParagraph || other.Area.Touches(area)))
-                .MinBy(other => StylesParagraph ? Math.Abs(other.Area.Top - line.Area.Top - style.Down) + Math.Abs(other.Area.Left - line.Area.Left - style.Right) : Math.Abs(other.Area.Left - area.Left) + Math.Abs(other.Area.Top - area.Top));
+            var now = place is not { } area ? line : _file.Document.GetTextLines(typing.Page).Where(other => other.Problem == TextProblem.None && (isParagraph || other.Area.Touches(area)))
+                .MinBy(other => isParagraph ? Math.Abs(other.Area.Top - line.Area.Top - style.Down) + Math.Abs(other.Area.Left - line.Area.Left - style.Right) : Math.Abs(other.Area.Left - area.Left) + Math.Abs(other.Area.Top - area.Top));
             if (now is not null)
                 ChangeLine(typing.Page, now, place is null ? text : null, (start, length));
         }

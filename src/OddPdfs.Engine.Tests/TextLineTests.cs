@@ -449,6 +449,9 @@ public class TextLineTests
         var after = document.GetTextLines(0);
         Assert.Equal(9, after.Count);
         Assert.All(after, line => Assert.True(line.Area.Right < edge + 1));
+        // The new lines are read where they stand, and not after everything else.
+        string read = System.Text.RegularExpressions.Regex.Replace(document.TextOf(0), @"\s+", " ");
+        Assert.Equal(3, read.Split("for the front door on the first day of the first month. The flat").Length + (read.TrimEnd().EndsWith("of the first month.", StringComparison.Ordinal) ? 0 : 100));
     }
 
     [Fact]

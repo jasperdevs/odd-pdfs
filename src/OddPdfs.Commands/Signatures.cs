@@ -27,7 +27,7 @@ public sealed class Signature
 
     public double Width { get; set; } = 1;
     public double Height { get; set; } = 1;
-    public string Color { get; set; } = "#1A1A1A";
+    public string Color { get; set; } = "#000000";
 
     [JsonIgnore]
     public double Ratio => Height / Math.Max(1e-6, Width);
@@ -47,7 +47,7 @@ public sealed class Signature
     /// <param name="name">What programs call it, such as "Signature".</param>
     public PdfRef Put(PdfFile.Edit edit, PdfRef page, PageShape shape, RectD area, string name, string author)
     {
-        var ink = OddPdfs.Commands.Colors.Read(Color) ?? new Ink(26, 26, 26);
+        var ink = OddPdfs.Commands.Colors.Read(Color) ?? new Ink(0, 0, 0);
         if (Strokes is not null)
             return Notes.StampDrawing(edit, page, shape, area, Lines(), ink, Pen, name, author);
         if (Path is { } path)

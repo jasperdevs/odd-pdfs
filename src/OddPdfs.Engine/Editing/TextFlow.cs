@@ -55,9 +55,10 @@ internal static class TextFlow
             made.Add(new Changed(at.Baseline, at.Start, at.Area.Union(one.Area).Grow(at.Size * 0.4 + 1), one.Area, Raised.Plain(wanted)));
         }
 
-        foreach (var (like, across, wanted, start) in below)
+        var behind = below.Count > 0 ? TextLines.AddBehind(edit, page, shape, below[0].Like, [.. below.Select(one => (one.Across, one.Text, one.Start))]) : null;
+        foreach (var (i, (like, across, wanted, start)) in below.Index())
         {
-            var one = TextLines.Add(edit, page, shape, like, across, wanted, start);
+            var one = behind?[i] ?? TextLines.Add(edit, page, shape, like, across, wanted, start);
             done.Add(one);
             made.Add(new Changed(across, start, one.Area.Grow(like.Size * 0.4 + 1), one.Area, Raised.Plain(wanted)));
         }

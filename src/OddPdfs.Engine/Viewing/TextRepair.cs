@@ -20,9 +20,50 @@ internal static class TextRepair
     /// </summary>
     internal static string? Joined(uint code) => code switch { 27 => "ff", 28 => "fi", 29 => "fl", 30 => "ffi", 31 => "ffl", _ => null };
 
+    /// <summary>
+    /// Letters that stand wide apart, as in some titles, are words again. PDFium puts a space between any two of them.
+    /// </summary>
+    /// <param name="gaps">Where these spaces are, each behind a letter that stands alone.</param>
+    /// <returns>How much text there is then.</returns>
+    public static int Tighten(char[] text, RectD[] areas, int length, List<int> gaps)
+    {
+        var gone = NotSpaces(text, areas, length, gaps);
+        int to = 0;
+        for (int from = 0; from < length; from++)
+            if (!gone.Contains(from))
+                (text[to], areas[to++]) = (text[from], areas[from]);
+        return to;
+    }
+
+    private static HashSet<int> NotSpaces(char[] text, RectD[] areas, int length, List<int> gaps)
+    {
+        var gone = new HashSet<int>();
+        for (int first = 0; first < gaps.Count;)
+        {
+            int last = first;
+            while (last + 1 < gaps.Count && gaps[last + 1] == gaps[last] + 2)
+                last++;
+            var run = gaps.GetRange(first, last - first + 1).Where(at => at + 1 < length && !char.IsWhiteSpace(text[at + 1])).ToList();
+            first = last + 1;
+            if (run.Count < 4 || run.Count(at => char.IsLetter(text[at - 1])) * 2 < run.Count)
+                continue;
+            double high = areas[run[0] - 1].Height;
+            double Wide(int at) => areas[at + 1].Left - areas[at - 1].Right;
+            double usual = run.Select(Wide).Order().ElementAt(run.Count / 2);
+            if (usual > 0.02 * high && usual < 0.6 * high)
+                gone.UnionWith(run.Where(at => Wide(at) < usual + 0.15 * high));
+        }
+
+        return gone;
+    }
+
     public static PageText Apply(List<Letter> letters)
     {
         letters = Once(letters);
+        char At(int i) => letters[i].Text is [var only] ? only : '-';
+        var gaps = Enumerable.Range(1, Math.Max(0, letters.Count - 1)).Where(i => letters[i].IsGuess && At(i) == ' ' && char.IsLetterOrDigit(At(i - 1)) && (i == 1 || char.IsWhiteSpace(At(i - 2)))).ToList();
+        if (gaps.Count >= 4 && NotSpaces([.. Enumerable.Range(0, letters.Count).Select(At)], [.. letters.Select(letter => letter.Area)], letters.Count, gaps) is { Count: > 0 } gone)
+            letters = [.. letters.Where((_, i) => !gone.Contains(i))];
         TurnWords(letters);
         var text = new StringBuilder(letters.Count);
         var areas = new List<RectD>(letters.Count);

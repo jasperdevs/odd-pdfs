@@ -124,8 +124,8 @@ internal sealed class StampDialog : Dialog
 {
     private const double Size = 26;
     private static readonly (string Words, string Color)[] Usual =
-        [("Approved", "#137A3F"), ("Paid", "#137A3F"), ("Received", "#0B57D0"), ("Copy", "#0B57D0"), ("Draft", "#B45309"), ("Confidential", "#C2141B"), ("Not valid", "#C2141B"), ("Final", "#1A1A1A")];
-    internal static readonly (string Color, string Name)[] Inks = [("#137A3F", "Green"), ("#0B57D0", "Blue"), ("#C2141B", "Red"), ("#B45309", "Orange"), ("#1A1A1A", "Black")];
+        [("Approved", "#137A3F"), ("Paid", "#137A3F"), ("Received", "#0B57D0"), ("Copy", "#0B57D0"), ("Draft", "#B45309"), ("Confidential", "#C2141B"), ("Not valid", "#C2141B"), ("Final", "#000000")];
+    internal static readonly (string Color, string Name)[] Inks = [("#137A3F", "Green"), ("#0B57D0", "Blue"), ("#C2141B", "Red"), ("#B45309", "Orange"), ("#000000", "Black")];
 
     private readonly TextBox _words;
     private readonly System.Windows.Controls.CheckBox _date = Check("With the date"), _name = Check("With your name");

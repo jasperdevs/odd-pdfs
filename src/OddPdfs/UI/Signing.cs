@@ -199,7 +199,7 @@ internal sealed class SignatureView : FrameworkElement
 /// <summary>Makes a signature: drawn with the mouse, a pen, or a finger, typed, or from a photo.</summary>
 internal sealed class SignatureDialog : Dialog
 {
-    private static readonly string[] Inks = ["#1A1A1A", "#1F3FA8"];
+    private static readonly string[] Inks = ["#000000", "#1F3FA8"];
 
     private readonly ToolButton _draw, _type, _photo;
     private readonly DrawPad _pad = new();
@@ -388,7 +388,7 @@ internal sealed class DrawPad : System.Windows.Controls.Panel
     private const double PenWidth = 2.6;
     private readonly List<List<Point>> _strokes = [];
     private List<Point>? _now;
-    private string _ink = "#1A1A1A";
+    private string _ink = "#000000";
 
     public DrawPad()
     {

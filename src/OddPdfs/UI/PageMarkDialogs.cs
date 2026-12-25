@@ -393,7 +393,7 @@ internal sealed class WatermarkDialog : PageMarkDialog
     private readonly System.Windows.Controls.CheckBox _behind = Check("Behind what is on the page");
     private readonly StackPanel _inks = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
     private readonly ToolButton _takePicture;
-    private string _color = "#1A1A1A";
+    private string _color = "#000000";
     private (byte[] Data, string Path)? _picture;
 
     private WatermarkDialog(FileView view) : base(view, "Watermark", MarkKind.Watermark)

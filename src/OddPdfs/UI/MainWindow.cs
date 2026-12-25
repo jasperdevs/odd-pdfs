@@ -153,7 +153,7 @@ internal sealed partial class MainWindow : Window
             _all.Remove(this);
             _all.Add(this);
             // After another window was closed, nothing in this one may have the keys yet.
-            Dispatcher.BeginInvoke(() => { if (!IsKeyboardFocusWithin) Current?.KeyTarget.Focus(); });
+            Dispatcher.BeginInvoke(GiveKeys);
         };
         Closed += (_, _) => _all.Remove(this);
     }
@@ -643,6 +643,19 @@ internal sealed partial class MainWindow : Window
 
     // Keys
 
+    private void GiveKeys()
+    {
+        if (!IsKeyboardFocusWithin)
+            Current?.KeyTarget.Focus();
+    }
+
+    /// <summary>This window has the keys again after another one of the app was closed.</summary>
+    internal void TakeKeys() => Dispatcher.BeginInvoke(() =>
+    {
+        Activate();
+        GiveKeys();
+    });
+
     private void KeyPressed(object sender, KeyEventArgs e)
     {
         bool control = Keyboard.Modifiers.HasFlag(ModifierKeys.Control), shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
@@ -698,6 +711,8 @@ internal sealed partial class MainWindow : Window
             (Key.Y, true, true) => view.ReadAloud,
             (Key.H, true, _) => () => { view.ShowSearch(); view.Panel.ShowReplacing(); },
             (Key.B, true, false) when !isTyping => view.AddChapter,
+            // What is selected already is marked right away.
+            (var letter, false, false) when IsReadingPages(view) && view.Reader.HasSelection && MarkOf(letter) is { } mark => () => { view.Reader.OfferSelection(false); view.Reader.MarkSelection(mark); },
             (var letter, false, false) when IsReadingPages(view) && ToolOf(letter) is { } tool => () => view.Reader.Tool = view.Reader.Tool == tool ? Tool.Select : tool,
             (Key.E, true, false) when !isTyping => () => view.Use(view.Reader.Tool == Tool.Edit ? Tool.Select : Tool.Edit),
             (Key.Escape, false, false) when view.IsReading && !isTyping => view.StopReading,

@@ -49,6 +49,7 @@ internal sealed partial class MainWindow
     };
 
     private static Tool? ToolOf(Key key) => ToolKeys.Where(pair => pair.Value == key).Select(pair => (Tool?)pair.Key).FirstOrDefault();
+    private static NoteKind? MarkOf(Key key) => ToolOf(key) switch { Tool.Highlight => NoteKind.Highlight, Tool.Underline => NoteKind.Underline, Tool.StrikeOut => NoteKind.StrikeOut, _ => null };
     private static string? KeyOf(Tool tool) => tool == Tool.Edit ? "Ctrl+E" : ToolKeys.TryGetValue(tool, out var key) ? key.ToString() : null;
 
     private readonly TextBox _page = new() { Width = 48, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, ClearButtonEnabled = false, TextAlignment = TextAlignment.Center };

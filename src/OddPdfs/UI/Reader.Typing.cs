@@ -190,10 +190,10 @@ internal sealed partial class Reader
     {
         if (_typing is not { } typing)
             return;
-        if (e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control && EditedLine is { } line)
+        if (e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control && EditedLine is not null)
         {
             e.Handled = true;
-            StyleLine(new TextStyle { IsBold = !line.IsBold });
+            SwitchBold();
             return;
         }
 

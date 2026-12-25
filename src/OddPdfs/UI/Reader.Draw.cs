@@ -88,6 +88,20 @@ internal sealed partial class Reader
         Redraw();
     }
 
+    /// <summary>Selects what was found and is shown now.</summary>
+    public void SelectHit()
+    {
+        var (page, index) = _hit;
+        if (_tool != Tool.Select || _hits.GetValueOrDefault(page) is not { } hits || index < 0 || index >= hits.Count)
+            return;
+        var (start, length) = hits[index];
+        // Words in fields and in notes are behind the text of the page, and have a place of their own.
+        if (start + length > _file.Renderer.TextOf(page).Text.Length)
+            return;
+        (_selectFrom, _selectTo) = ((page, start), (page, start + length));
+        Redraw();
+    }
+
     private (int Page, IReadOnlyList<RectD> Areas) _spoken = (-1, []);
 
     /// <summary>The sentence that is read out loud now. Page -1 is none.</summary>

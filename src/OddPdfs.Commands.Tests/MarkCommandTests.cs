@@ -147,7 +147,7 @@ public sealed class MarkCommandTests : IDisposable
     {
         string a = _desk.Pages("a.pdf", "Pay within 30 days", "Same here"), b = _desk.Pages("b.pdf", "Pay within 14 days", "Same here");
         var said = await _desk.Do(["compare", a, b, "-o", In("changes.pdf")]);
-        Assert.Equal((1, In("changes.pdf")), (said.Code, said.Lines.Single()));
+        Assert.Equal((1, In("changes.pdf"), ""), (said.Code, string.Join("\n", said.Lines), said.Lines.Length == 0 ? said.Error : ""));
         Assert.Equal(["Before: 30", "Now: 14"], (await _desk.Works("notes", In("changes.pdf"), "--json")).Json.Select(note => note.GetProperty("text").GetString()));
         Assert.Equal(2, _desk.Texts("changes.pdf").Length);
         await _desk.Do(["compare", a, b, "-o", In("changes.pdf"), "--only-changed", "--yes"]);

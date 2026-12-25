@@ -67,6 +67,25 @@ public sealed record TextLine(string Text, RectD Area, double Size, double Angle
     /// <summary>The name of its font. Empty when the file does not say it.</summary>
     public string Family => Last.Font is { } font ? FontNames.Read(font.Name, 0, 0).Family : "";
 
+    /// <summary>Whether its words have different fonts, colors, or sizes.</summary>
+    public bool IsMixed => Cells.Where(cell => cell.IsBase && cell.Text.Trim().Length > 0).Select(cell => (cell.Show!.FontName, cell.Show.Fill, Math.Round(cell.Show.Height, 1))).Distinct().Skip(1).Any();
+
+    /// <summary>Where these letters of the text are on the page as it is shown, and how big they are. Null when it has no such letters.</summary>
+    public (RectD Area, double Size)? PartOf(int start, int length, PageShape shape)
+    {
+        int index = 0;
+        var chosen = new List<TextLines.Cell>();
+        foreach (var cell in Cells)
+        {
+            int next = index + Raised.Plain(cell.Text).Length;
+            if (index < start + length && next > start && cell.Show is not null && cell.Text.Trim().Length > 0)
+                chosen.Add(cell);
+            index = next;
+        }
+
+        return chosen.Count == 0 ? null : (TextLines.Area(Last, chosen.Min(cell => cell.Start), chosen.Max(cell => cell.End), Baseline, Size, shape), chosen[0].Show!.Height);
+    }
+
     /// <summary>Which letter of the text is at a place of the page as it is shown, and whether the place is in its second half.</summary>
     public (int Index, bool IsAfter) LetterAt(PointD at, PageShape shape)
     {
@@ -116,9 +135,13 @@ public static partial class TextLines
         public string FillAgain => Fill.Length > 0 ? Fill : "0 g";
         /// <summary>The file says in other words what this shows, as Chrome does for two letters that are drawn as one. New letters would be hidden by that.</summary>
         public bool IsMarked;
+        /// <summary>Nothing outside of this is shown, as the file counts. Null when nothing cuts it.</summary>
+        public RectD? Clip { get; init; }
         public required Part Part;
         public readonly List<Glyph> Glyphs = [];
         public double Length;
+        /// <summary>How far apart its letters stand on the page when that is wide on purpose, as in some titles.</summary>
+        public double Spread;
         public double Scale => Math.Sqrt(Place[0] * Place[0] + Place[1] * Place[1]);
         public double Height => Size * Math.Sqrt(Place[2] * Place[2] + Place[3] * Place[3]);
         public (double X, double Y) Direction => (Place[0] / Scale, Place[1] / Scale);
@@ -249,6 +272,9 @@ public static partial class TextLines
 
                 void Drawn(bool isClip = false, bool isLined = false)
                 {
+                    if (cuts && shape.Count > 0 && RectD.Around(new(shape.Min(p => p.X), shape.Min(p => p.Y)), new(shape.Max(p => p.X), shape.Max(p => p.Y))) is var cut)
+                        now = now with { Clip = now.Clip is { } outer ? new RectD(Math.Max(outer.Left, cut.Left), Math.Max(outer.Top, cut.Top), Math.Min(outer.Right, cut.Right), Math.Min(outer.Bottom, cut.Bottom)) : cut };
+                    cuts = false;
                     if (part.Name is null && shapeStart >= 0 && shape.Count > 0 && drawings.Count < 200_000)
                         drawings.Add(new Drawing(shapeStart, lexer.Position, now.Matrix, new RectD(shape.Min(p => p.X), shape.Min(p => p.Y), shape.Max(p => p.X), shape.Max(p => p.Y)), isClip) { Edges = [.. edges], IsLined = isLined });
                     shape.Clear();
@@ -421,7 +447,7 @@ public static partial class TextLines
                     {
                         Start = start, End = lexer.Position, Word = how, Font = font, FontName = now.Font, Size = now.Size, Letter = now.Letter, Space = now.Space, Stretch = now.Stretch, Rise = now.Rise,
                         Place = Multiply(matrix, now.Matrix), Continues = continues, IsHidden = now.Mode is 3 or 7, IsSpecial = now.Direct is not null, Part = part,
-                        Fill = now.FillSpace + now.Fill, Mode = now.Mode
+                        Fill = now.FillSpace + now.Fill, Mode = now.Mode, Clip = now.Clip
                     };
                     double x = 0;
                     foreach (var piece in what as PdfArray ?? PdfArray.Of(what))
@@ -461,6 +487,7 @@ public static partial class TextLines
     private sealed record State
     {
         public double[] Matrix { get; init; } = [1, 0, 0, 1, 0, 0];
+        public RectD? Clip { get; init; }
         public string Font { get; init; } = "";
         public PdfDict? Direct { get; init; }
         public double Size { get; init; }
@@ -752,6 +779,13 @@ public static partial class TextLines
         int twice = 0;
         double size = letters.Max(letter => letter.Size), across = letters.Find(letter => !raised.Contains((letter.Show, letter.Index))) is { Show: not null } main ? main.Across : letters[0].Across;
         var riders = others.Where(other => IsRider(other, across, size) && !raised.Contains((other.Show, other.Index))).ToList();
+        // In a title with wide letters, the gap between two words is what is wider than the others.
+        bool IsLetter(Placed letter) => letter.Show.Glyphs[letter.Index].Text is { Length: > 0 } said && !string.IsNullOrWhiteSpace(said);
+        var gaps = letters.Zip(letters.Skip(1)).Where(pair => IsLetter(pair.First) && IsLetter(pair.Second)).Select(pair => pair.Second.Along - pair.First.End).Order().ToList();
+        double spread = gaps.Count >= 4 && gaps[gaps.Count / 4] > 0.1 * size && gaps[gaps.Count / 2] < 0.6 * size ? gaps[gaps.Count / 2] : 0;
+        if (spread > 0)
+            foreach (var letter in letters)
+                letter.Show.Spread = spread;
         for (int i = 0; i < letters.Count; i++)
         {
             var letter = letters[i];
@@ -759,7 +793,7 @@ public static partial class TextLines
             if (cells.Count > 0)
             {
                 double gap = letter.Along - cells[^1].End - riders.Where(rider => rider.Along >= cells[^1].End - size * 0.1 && rider.End <= letter.Along + size * 0.1).Sum(rider => rider.End - rider.Along);
-                if (gap > 0.18 * size && !string.IsNullOrWhiteSpace(cells[^1].Text) && !string.IsNullOrWhiteSpace(glyph.Text))
+                if (gap > 0.18 * size + spread && !string.IsNullOrWhiteSpace(cells[^1].Text) && !string.IsNullOrWhiteSpace(glyph.Text))
                     cells.Add(new Cell(null, 0, " ", cells[^1].End, letter.Along));
                 else if (letter.Along < cells[^1].Start + 0.3 * (cells[^1].End - cells[^1].Start) && glyph.Text == cells[^1].Text && !string.IsNullOrWhiteSpace(glyph.Text))
                     twice++;
@@ -809,7 +843,7 @@ public static partial class TextLines
         return new TextLine(Raised.Plain(text), area, size, Math.Atan2(turned.Y - origin.Y, turned.X - origin.X) * 180 / Math.PI, Math.Min(next, edge) - cells[^1].End, problem) { Inner = text, Cells = cells, After = after, Baseline = across, EndsAtEdge = next >= edge, Margin = cells[0].Start - corners.Min(), Before = cells[0].Start - corners.Min() };
     }
 
-    private static RectD Area(Show show, double from, double to, double across, double size, PageShape shape)
+    internal static RectD Area(Show show, double from, double to, double across, double size, PageShape shape)
     {
         var (ux, uy) = show.Direction;
         double up = size * (show.Font?.Top ?? 0.8), down = size * (show.Font?.Bottom ?? -0.2);
@@ -906,6 +940,55 @@ public static partial class TextLines
         var host = hosts.Find(cell => cell is not null && HasAll(cell.Show!.Font!, added, cell.Show.Font!.Twin())) ?? hosts.Find(cell => cell is not null);
         double start = first < last ? cells[first].Start : first > 0 ? cells[first - 1].End : cells[0].Start;
         return (host!.Show!, start, last < cells.Count ? first < last ? cells[last].Start : start : cells[last - 1].End);
+    }
+
+    /// <summary>
+    /// Writes lines of their own right behind a line in the file, so that they are also read, found, and copied after it. The
+    /// pen goes there and comes back, and so nothing else on the page changes.
+    /// </summary>
+    /// <returns>Null when they would be cut there, or stand in something that says other words.</returns>
+    internal static List<TextChange>? AddBehind(PdfFile.Edit edit, PdfRef page, PageShape shape, TextLine like, IReadOnlyList<(double Across, string Text, double Start)> lines)
+    {
+        var look = like.Last;
+        if (List(edit, page, shape).FirstOrDefault(other => Math.Abs(other.Baseline - like.Baseline) < 0.01 && Math.Abs(other.Angle - like.Angle) < 0.01 && other.Start <= like.End && other.End >= like.Start) is not { } now)
+            return null;
+        var behind = now.Cells.Select(cell => cell.Show).OfType<Show>().MaxBy(show => show.End);
+        if (behind is null || behind.IsMarked || behind.IsSpecial || behind.Part.Name is not null || Enumerable.Range(0, 4).Any(i => Math.Abs(behind.Place[i] - look.Place[i]) > 1e-6))
+            return null;
+        static string N(double value) => PdfWriter.Format(value);
+        static string Name(Show show) => new PdfNameText(show.FontName).ToString();
+        string Set(Show from, Show to) => string.Concat(
+            from.FontName != to.FontName || from.Size != to.Size ? $"{Name(to)} {N(to.Size)} Tf " : "", from.Fill != to.Fill ? to.FillAgain + " " : "", from.Letter != to.Letter ? $"{N(to.Letter)} Tc " : "",
+            from.Space != to.Space ? $"{N(to.Space)} Tw " : "", from.Stretch != to.Stretch ? $"{N(to.Stretch * 100)} Tz " : "", from.Mode != to.Mode ? $"{to.Mode} Tr " : "");
+        string Go(double by) => $"[{N(Math.Round(-by * 1000 / (look.Size * look.Stretch), 3))}] TJ ";
+        var (ux, uy) = look.Direction;
+        double[] m = look.Place;
+        double area = m[0] * m[3] - m[1] * m[2], pen = behind.Length;
+        var content = new StringBuilder(" " + Set(behind, look));
+        var fonts = new PdfDict();
+        var made = new List<TextChange>();
+        foreach (var (across, text, start) in lines)
+        {
+            var pieces = Compose(look, text);
+            double wide = pieces.Sum(piece => piece.Width);
+            var place = Area(look, start, start + wide * look.Scale, across, like.Size, shape);
+            if (behind.Clip is { } clip && shape.ToFile(place) is var there && !(clip.Grow(0.5) is var open && open.Contains(new PointD(there.Left, there.Top)) && open.Contains(new PointD(there.Right, there.Bottom))))
+                return null;
+            var from = behind.At(0, 0);
+            double x = start * ux - across * uy - from.X, y = start * uy + across * ux - from.Y;
+            double along = (x * m[3] - y * m[2]) / area, rise = Math.Round((y * m[0] - x * m[1]) / area, 3);
+            if (!double.IsFinite(along + rise))
+                return null;
+            content.Append($"{Go(along - pen)}{N(rise)} Ts ");
+            foreach (var piece in pieces)
+                content.Append(piece.Codes.Length == 0 ? Go(piece.Width) : piece.IsPlain ? $"<{Convert.ToHexString(piece.Codes)}> Tj " : Special(look, piece, rise, fonts, edit));
+            pen = along + wide;
+            made.Add(new TextChange(place, pieces.Exists(IsOther), false));
+        }
+
+        content.Append($"{Go(behind.Length - pen)}{N(behind.Rise)} Ts {Set(look, behind)}");
+        Put(edit, edit.ChangeDict(page), behind.Part, Join(behind.Part.Data, [(behind.End, behind.End, Encoding.Latin1.GetBytes(content.ToString()))]), fonts);
+        return made;
     }
 
     /// <summary>Writes a line of its own below others, in the look of the end of the line that it goes on from.</summary>
@@ -1251,6 +1334,8 @@ public static partial class TextLines
         void Add(PageFont? special, PageFont from, int code, double ratio, double rise)
         {
             double width = Advance(from, code, show.Size * ratio, show.Letter, show.Space, show.Stretch);
+            if (show.Spread > 0 && pieces.Count > 0)
+                pieces.Add(new Piece(null, [], show.Spread / show.Scale));
             if (pieces.Count > 0 && pieces[^1].Codes.Length > 0 && ReferenceEquals(pieces[^1].Other, special) && pieces[^1].Ratio == ratio && pieces[^1].Rise == rise)
                 pieces[^1] = pieces[^1] with { Codes = [.. pieces[^1].Codes, .. from.BytesOf(code)], Width = pieces[^1].Width + width };
             else

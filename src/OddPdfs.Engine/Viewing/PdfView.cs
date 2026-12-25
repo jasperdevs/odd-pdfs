@@ -325,6 +325,8 @@ public sealed unsafe partial class PdfView : IDisposable
                 List<TextRepair.Letter>? letters = null;
                 var spans = new Dictionary<nint, nint>();
                 nint lastPiece = 0, lastSpan = 0;
+                // Gaps that PDFium takes for spaces, each behind a letter that stands alone.
+                var gaps = new List<int>();
                 for (int i = 0; i < count; i++)
                 {
                     uint code = Pdfium.FPDFText_GetUnicode(text, i);
@@ -387,6 +389,8 @@ public sealed unsafe partial class PdfView : IDisposable
                         code = joined[^1];
                     }
 
+                    if (code == ' ' && length > 0 && char.IsLetterOrDigit(found[length - 1]) && (length == 1 || char.IsWhiteSpace(found[length - 2])) && Pdfium.FPDFText_IsGenerated(text, i) == 1)
+                        gaps.Add(length);
                     (found[length], areas[length++]) = ((char)code, area);
                     if (isBroken)
                     {
@@ -397,6 +401,8 @@ public sealed unsafe partial class PdfView : IDisposable
 
                 if (letters is not null)
                     return TextRepair.Apply(letters);
+                if (gaps.Count >= 4)
+                    length = TextRepair.Tighten(found, areas, length, gaps);
                 Array.Resize(ref areas, length);
                 return new PageText(new string(found, 0, length), areas);
             }

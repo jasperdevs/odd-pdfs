@@ -112,6 +112,17 @@ public sealed class ExportTests : IDisposable
     }
 
     [Fact]
+    public void Paragraphs_of_one_line_stay_apart_in_a_file_that_has_mostly_those()
+    {
+        const string wide = "Repairs that cost less than fifty dollars are paid by the tenant, and all of the others by the owner";
+        string[] rest = [wide + ".", wide + " of the flat.", "Noise is to be avoided.", "The owner may visit.", "Water is included.", "Pets are fine.", "Bikes go to the cellar."];
+        var sheet = new Sheet().Text(11, 40, 60, wide + " of the flat,").Text(11, 40, 74.5, "as it was before.");
+        for (int i = 0; i < rest.Length; i++)
+            sheet.Text(11, 40, 97 + i * 22.5, rest[i]);
+        Assert.Equal([wide + " of the flat, as it was before.", .. rest], Body(Word(sheet.Pdf())).Elements(W + "p").Select(TextOf).Where(text => text.Length > 0));
+    }
+
+    [Fact]
     public void Pictures_can_be_left_out()
     {
         var parts = Word(Report().Pdf(), new ExportOptions { Pictures = false });

@@ -118,5 +118,8 @@ Not checked: Reddit, G2 and Mozilla Connect. They blocked reading or showed no p
 | Every installed font for new text | Many fonts may not be put into files, and without them the text looks different elsewhere. Three kinds look alike everywhere. |
 | Changing the words in a scan | A scan is a picture. Other letters on it would look like a forgery, and the old ones stay in the picture. |
 | Typing over several lines like in Word | A PDF does not say which lines belong together. A line is typed in, and the words go on in the next one by themselves. |
+| Escape keeps what was typed in a line of the page | Escape takes it back, as in a cell of a table. A click beside the line keeps it. New text of one's own is always kept, because nothing was there before. |
+| A click with the Edit tool into an empty cell starts new text | The Edit tool only changes what is there. "Write text" beside it is for new words, and a second way would put text where somebody only missed a line. |
+| Compare knows by itself which file is older | A copy gets a new date, so the date is only a guess. The app says which one was changed first and asks. |
 | Rectangles in a full color | They would hide words that are still in the file. Black out takes them out. |
 | A preview before printing | The page is the preview. Every page is printed as it is shown, on a sheet of its own, and only gets smaller when the paper is. |

@@ -28,7 +28,7 @@ namespace OddPdfs.UI;
 internal sealed class ToolOptions : Border
 {
     private static readonly string[] MarkColors = ["#FFD84D", "#A6E36B", "#7FD3FF", "#FF9EC4", "#FFB26B"];
-    private static readonly string[] PenColors = ["#1A1A1A", "#E03131", "#0B57D0", "#137A3F", "#E4570F", "#7B2FBE"];
+    private static readonly string[] PenColors = ["#000000", "#E03131", "#0B57D0", "#137A3F", "#E4570F", "#7B2FBE"];
 
     private static readonly string[] MarkNames = ["Yellow", "Green", "Blue", "Pink", "Orange"], PenNames = ["Black", "Red", "Blue", "Green", "Orange", "Purple"];
 
@@ -242,6 +242,13 @@ internal sealed class ToolOptions : Border
         Add(Icons.Highlight, "Highlight", null, () => reader.MarkSelection(NoteKind.Highlight));
         Add(Icons.Underline, "Underline", null, () => reader.MarkSelection(NoteKind.Underline));
         Add(Icons.Strike, "Strike out", null, () => reader.MarkSelection(NoteKind.StrikeOut));
+        // The keys go to the line that is open then.
+        row.Children.Add(new ToolButton(Icons.EditText, "Change text", null, () =>
+        {
+            reader.OfferSelection(false);
+            reader.KeyTarget.Focus();
+            reader.ChangeSelection();
+        }));
         Float(row, 4);
         HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
@@ -308,7 +315,7 @@ internal sealed class ToolOptions : Border
         };
         AutomationProperties.SetName(fonts, T("Font"));
         row.Children.Add(fonts);
-        row.Children.Add(new ToolButton(Icons.Bold, "Bold", "Ctrl+B", () => reader.StyleLine(new TextStyle { IsBold = !now.IsBold })) { IsOn = now.IsBold, Margin = new Thickness(0, 0, 8, 0) });
+        row.Children.Add(new ToolButton(Icons.Bold, "Bold", "Ctrl+B", reader.SwitchBold) { IsOn = now.IsBold, Margin = new Thickness(0, 0, 8, 0) });
         if (reader.IsInParagraph)
             row.Children.Add(new ToolButton(null, "Whole paragraph", clicked: () =>
             {

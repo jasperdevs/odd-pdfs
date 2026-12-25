@@ -132,7 +132,9 @@ internal sealed class SidePanel : Grid
             }
             else if (e.Key == Key.Escape)
             {
+                // What was found last is selected then, so that it can be copied or marked with the keys.
                 e.Handled = true;
+                _reader.SelectHit();
                 _wanted.Text = "";
                 _reader.KeyTarget.Focus();
             }

@@ -52,7 +52,7 @@ internal sealed partial class MainWindow
             // The dates are only a guess, because a copy gets a new one.
             bool isOlder = Changed(view.File.Document) < Changed(other);
             string[] names = isOlder ? [name, view.File.Title] : [view.File.Title, name];
-            int answer = Question.Ask(this, "Which one is the older file?", T("The changes are shown from the older one to the newer one."), "Cancel", names[0], names[1]);
+            int answer = Question.Ask(this, "Which one is the older file?", T("The changes are shown from the older one to the newer one.") + (Changed(view.File.Document) == Changed(other) ? "" : " " + Ui.T("{0} was changed first.", names[1])), "Cancel", names[0], names[1]);
             if (answer == 0)
                 return;
             bool thisIsOld = (answer == 2) == isOlder;

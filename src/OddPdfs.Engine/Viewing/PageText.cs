@@ -63,18 +63,48 @@ public sealed record PageText(string Text, RectD[] Areas)
     /// <summary>Where a selection begins that starts at this point: before the letter or after it.</summary>
     public int? PlaceAt(PointD point, double within = double.PositiveInfinity)
     {
+        if (double.IsInfinity(within))
+            point = OnLine(point);
         if (At(point, within) is not { } letter)
             return null;
         bool toTheLeft = letter < Text.Length && Text[letter] is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFE';
         return point.X > Areas[letter].Middle.X != toTheLeft ? letter + 1 : letter;
     }
 
-    /// <summary>The same for the first press. Beside a title in the middle of the page, that title is meant and not the line below it.</summary>
-    public int? StartAt(PointD point)
+    /// <summary>
+    /// Beside a line that line is meant, however far away its end is, and not the longer one above it. With two columns it is
+    /// the one in the column that the mouse is in.
+    /// </summary>
+    private PointD OnLine(PointD point)
     {
-        if (At(point, 3) is null && Enumerable.Range(0, Areas.Length).Where(i => !Areas[i].IsEmpty && point.Y > Areas[i].Top && point.Y < Areas[i].Bottom).ToList() is { Count: > 0 } level)
-            point = point with { X = level.Select(i => Math.Clamp(point.X, Areas[i].Left, Areas[i].Right)).MinBy(x => Math.Abs(x - point.X)) };
-        return PlaceAt(point);
+        if (At(point) is not { } near || Areas[near].Grow(3).Contains(point))
+            return point;
+        double left = double.NegativeInfinity, right = double.PositiveInfinity;
+        foreach (var area in Areas)
+            if (!area.IsEmpty && point.Y > area.Top && point.Y < area.Bottom)
+            {
+                if (area.Left > point.X)
+                    right = Math.Min(right, area.Left);
+                else
+                    left = Math.Max(left, Math.Min(point.X, area.Right));
+            }
+
+        if (double.IsInfinity(left) || double.IsInfinity(right))
+            return double.IsInfinity(left) && double.IsInfinity(right) ? point : point with { X = double.IsInfinity(left) ? right : left };
+        // The line right above or below the mouse says which column it is in.
+        double least = double.PositiveInfinity;
+        for (int i = 0; i < Areas.Length; i++)
+            if (!Areas[i].IsEmpty && point.X >= Areas[i].Left && point.X <= Areas[i].Right && Math.Abs(Areas[i].Middle.Y - point.Y) is var far && far < least)
+                (least, near) = (far, i);
+        var (from, to) = (near, near);
+        bool IsLevel(int i) => Areas[i].IsEmpty ? Text[i] is not ('\r' or '\n') : Areas[i].Middle.Y > Areas[near].Top && Areas[i].Middle.Y < Areas[near].Bottom;
+        while (from > 0 && IsLevel(from - 1))
+            from--;
+        while (to + 1 < Areas.Length && IsLevel(to + 1))
+            to++;
+        double begin = Areas[from..(to + 1)].Where(area => !area.IsEmpty).Min(area => area.Left), end = Areas[from..(to + 1)].Where(area => !area.IsEmpty).Max(area => area.Right);
+        bool isLeft = left > begin, isRight = right < end;
+        return point with { X = isLeft != isRight ? isLeft ? left : right : point.X - left <= right - point.X ? left : right };
     }
 
     public (int Start, int Length) WordAt(int index)

@@ -6,7 +6,7 @@
 - **Add to all pages.** Page numbers, a header, a footer, or a watermark, with a preview. They come off again too.
 - **Find.** Words in the pages, in forms, and in text that you added.
 - **Fill in and sign.** Forms, and a signature that you draw, type, or take from a photo. Make fields where a form has none.
-- **Mark up.** Select text, and Copy and Highlight are right beside it. Highlight, draw, write in three fonts, stamp, and leave notes that other PDF readers show too. Add links and chapters.
+- **Mark up.** Select text, and Copy, Highlight, and Change text are right beside it. Highlight, draw, write in three fonts, stamp, and leave notes that other PDF readers show too. Add links and chapters.
 - **Black out.** What is under the black is gone from the file, not just covered. A word is covered as a whole, also when you only drag over a part of it.
 - **Make smaller.** See the pages and the new size before you decide.
 - **Search in scans.** The text in scanned pages is read on your computer.
