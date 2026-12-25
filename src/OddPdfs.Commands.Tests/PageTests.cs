@@ -28,7 +28,7 @@ public sealed partial class PageTests
         {
             ("every command that makes a file", typeof(MadeFile)), ("info", typeof(FileInfoResult)), ("text", typeof(PageTextResult)), ("find", typeof(FoundResult)), ("contents", typeof(ChapterResult)), ("links", typeof(LinkResult)),
             ("fields", typeof(FieldResult)), ("notes", typeof(NoteResult)), ("signatures", typeof(SignatureResult)), ("languages", typeof(LanguageResult)), ("print", typeof(PrintedResult)), ("printers", typeof(PrinterResult)), ("recent", typeof(RecentResult)),
-            ("settings", typeof(SettingResult)), ("update", typeof(UpdateResult)), ("an area", typeof(AreaResult)),
+            ("settings", typeof(SettingResult)), ("update", typeof(UpdateResult)), ("compare", typeof(ChangeResult)), ("a place", typeof(PlaceResult)), ("an area", typeof(AreaResult)),
         };
         var text = new System.Text.StringBuilder("## Passwords\n\nA password is never a part of the command, because others on the same computer could read it there. It comes from a file with `--password-file`, from the pipe with `--password-file -`, or from the variable `ODDPDFS_PASSWORD`. For a new password it is `--new-password-file` and `ODDPDFS_NEW_PASSWORD`. In a terminal, `oddpdfs` asks for it.\n\n## What --json writes\n\nOne object on each line. These names stay as they are. New ones may come.\n\n| Command | Names |\n| --- | --- |\n");
         foreach (var (commands, type) in results)
@@ -52,7 +52,7 @@ public sealed partial class PageTests
     [Fact]
     public void Every_command_has_a_test()
     {
-        string tests = File.ReadAllText(Path.Combine(Root, "src", "OddPdfs.Commands.Tests", "CommandTests.cs"));
+        string tests = string.Concat(new[] { "CommandTests.cs", "MarkCommandTests.cs" }.Select(file => File.ReadAllText(Path.Combine(Root, "src", "OddPdfs.Commands.Tests", file))));
         Assert.Empty(Program.Commands.Where(command => !tests.Contains($"\"{command.Name}\"")).Select(command => command.Name));
     }
 

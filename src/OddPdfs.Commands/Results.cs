@@ -22,6 +22,10 @@ public sealed record LanguageResult(string Language, string Name);
 public sealed record PrinterResult(string Name, bool Usual);
 public sealed record PrintedResult(string? File, string? Printer, int Pages, int Copies, bool Sent);
 public sealed record UpdateResult(string Version, string? Newer, bool CanUpdate);
+public sealed record PlaceResult(int Page, IReadOnlyList<AreaResult> Areas);
+
+/// <summary>One change between two files. Its kind is gone, new, changed, looks, page gone, or page new.</summary>
+public sealed record ChangeResult(string Kind, string Before, string After, IReadOnlyList<PlaceResult> OldPlaces, IReadOnlyList<PlaceResult> NewPlaces);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(MadeFile))]
@@ -39,4 +43,5 @@ public sealed record UpdateResult(string Version, string? Newer, bool CanUpdate)
 [JsonSerializable(typeof(PrinterResult))]
 [JsonSerializable(typeof(PrintedResult))]
 [JsonSerializable(typeof(UpdateResult))]
+[JsonSerializable(typeof(ChangeResult))]
 internal sealed partial class ResultJson : JsonSerializerContext;

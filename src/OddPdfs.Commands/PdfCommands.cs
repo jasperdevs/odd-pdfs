@@ -14,7 +14,7 @@ public static partial class PdfCommands
     public static string Version { get; } = typeof(PdfCommands).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "";
 
     public static CommandLine Create(Host host) => new(Name, "reads, changes, signs, and blacks out PDFs.",
-        [.. Arranging(host), .. Changing(host), .. Writing(host), .. Reading(host), .. AppCommands(host)]) { Version = Version, Explain = Problems.Explain };
+        [.. Arranging(host), .. Changing(host), .. Writing(host), .. Reading(host), .. Marks(host), .. AppCommands(host)]) { Version = Version, Explain = Problems.Explain };
 
     /// <summary>The whole program: what was typed goes in, and the exit code comes out.</summary>
     public static async Task<int> RunAsync(string[] typed, Host host, Terminal? terminal = null, CancellationToken stop = default)
