@@ -212,7 +212,11 @@ public static class Fields
         double y = isList ? height - margin - size * 0.9 : (height - size * 0.72) / 2;
         string font = fontName;
         if (simple)
-            resources["Font"] = new PdfDict { [font] = FontFor(edit, form, ref font) };
+        {
+            var made = FontFor(edit, form, ref font);
+            resources["Font"] = new PdfDict { [font] = made };
+        }
+
         if (place is { IsComb: true, MaxLength: > 0 } && simple)
         {
             double cell = width / place.MaxLength;

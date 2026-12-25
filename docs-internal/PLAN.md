@@ -4,7 +4,7 @@ Kept current. Whoever continues should be able to start from this page.
 
 ## Layout
 ```
-src/OddPdfs.Engine         PDF work, no windows (PDFium + PDFsharp)
+src/OddPdfs.Engine         PDF work, no windows (PDFium shows, own code changes)
 src/OddPdfs.Cli            `oddpdfs` command line over the engine
 src/OddPdfs.Engine.Tests   tests of the engine, including redaction proofs
 src/OddPdfs                the Windows app (WPF), and the source of the others
@@ -17,8 +17,8 @@ site/ -> docs/             website (GitHub Pages)
 
 ## Order
 1. [x] Research (RESEARCH.md)
-2. [ ] Skeleton that builds: Windows app, Desktop app, Actions on three systems
-3. [ ] Engine: open, render, text, save, page operations, with tests and CLI
+2. [x] Skeleton that builds: Windows app, Desktop app, Actions on three systems
+3. [x] Engine: open, render, text, save, page operations, with tests and CLI
 4. [ ] Reader window: tabs, pages, zoom, search, thumbnails, outline, links, dark pages, remembers place
 5. [ ] Pages view: reorder, rotate, delete, extract, insert, merge, split
 6. [ ] Annotate, sign, forms

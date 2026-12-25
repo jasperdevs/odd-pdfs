@@ -1,0 +1,56 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', 'site/**', '**.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: Windows }
+          - { os: ubuntu-22.04, name: Linux x64 }
+          - { os: ubuntu-22.04-arm, name: Linux Arm }
+          - { os: macos-15, name: Mac Apple silicon }
+          - { os: macos-15-intel, name: Mac Intel }
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.name }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Test the engine
+        run: dotnet test src/OddPdfs.Engine.Tests/OddPdfs.Engine.Tests.csproj --logger "console;verbosity=normal"
+
+      # Other programs have to agree that what comes out is a proper PDF.
+      - name: Check the files with qpdf and MuPDF
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qpdf mupdf-tools poppler-utils python3-reportlab fonts-dejavu-core
+          dotnet build src/OddPdfs.Cli -v q
+          scripts/check-files.sh
+
+      - name: Build the app for Windows
+        if: runner.os == 'Windows'
+        run: dotnet build src/OddPdfs/OddPdfs.csproj
+
+      - name: Build the app for Linux and macOS
+        run: dotnet build src/OddPdfs.Desktop/OddPdfs.Desktop.csproj

@@ -173,3 +173,26 @@ public class ReadingTests
             Assert.True(whole.Pixels.AsSpan(((y + 150) * whole.Width + 60) * 4, 800).SequenceEqual(part.AsSpan(y * 800, 800)), $"Line {y}");
     }
 }
+
+public class PageRangesTests
+{
+    [Theory]
+    [InlineData("1-3, 7", new[] { 0, 1, 2, 6 })]
+    [InlineData("9-", new[] { 8, 9 })]
+    [InlineData("-2", new[] { 0, 1 })]
+    [InlineData("3-1", new[] { 2, 1, 0 })]
+    [InlineData("4;4", new[] { 3, 3 })]
+    public void Reads(string text, int[] pages) => Assert.Equal(pages, PageRanges.Read(text, 10));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0")]
+    [InlineData("11")]
+    [InlineData("a")]
+    [InlineData("1-2-3")]
+    [InlineData("-")]
+    public void RefusesWhatItDoesNotUnderstand(string text) => Assert.Null(PageRanges.Read(text, 10));
+
+    [Fact]
+    public void Writes() => Assert.Equal("1-3, 5, 8-9", PageRanges.Write([0, 1, 2, 4, 7, 8]));
+}

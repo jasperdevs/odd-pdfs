@@ -64,10 +64,13 @@ public class EditingTests
         Assert.False(Samples.Has(Samples.Everything(document.Bytes()), "Your name"));
     }
 
-    [Fact]
-    public void FillsInAForm()
+    [Theory]
+    [InlineData("WinAnsiEncoding")]
+    [InlineData("PDFDocEncoding")]
+    public void FillsInAForm(string encoding)
     {
-        using var document = Samples.Open(Samples.Form());
+        // With the second one, the font of the form is not used, but one of our own.
+        using var document = Samples.Open(System.Text.Encoding.Latin1.GetBytes(System.Text.Encoding.Latin1.GetString(Samples.Form()).Replace("/WinAnsiEncoding", "/" + encoding)));
         var fields = document.GetFields();
         Assert.Equal([FieldKind.Text, FieldKind.CheckBox, FieldKind.Radio, FieldKind.Radio, FieldKind.Combo], fields.Select(field => field.Kind));
         Assert.Equal(new RectD(100, 25, 300, 50), fields[0].Area);
@@ -85,6 +88,14 @@ public class EditingTests
         Assert.Equal("J\u00F6rg O'Neil (1)", after[0].Value);
         Assert.Equal([true, false, true], after.Skip(1).Take(3).Select(field => field.IsOn));
         Assert.Equal("l", after[4].Value);
+        // Other readers show nothing when a font has a name that is not listed.
+        foreach (var field in (FieldPlace[])[after[0], after[4]])
+        {
+            var look = (PdfStream)saved.File.Resolve(saved.File.Dict(saved.File.Dict(field.Reference)!["AP"])!["N"])!;
+            var fonts = saved.File.Dict(saved.File.Dict(look.Dict["Resources"])!["Font"])!;
+            Assert.Contains($"/{Assert.Single(fonts).Key} ", System.Text.Encoding.Latin1.GetString(saved.File.Unpack(look)));
+        }
+
         // It can be seen, by a reader that only shows what is there.
         Assert.True(saved.InkIn(0, after[0].Area.Grow(-3)) > 100);
         Assert.True(saved.InkIn(0, after[1].Area) > 20);
