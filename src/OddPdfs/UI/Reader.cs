@@ -20,7 +20,7 @@ using Size = System.Windows.Size;
 
 namespace OddPdfs.UI;
 
-internal enum Tool { Select, Hand, Highlight, Underline, StrikeOut, Pen, Text, Note, Rectangle, Oval, Line, Arrow, BlackOut, Place }
+internal enum Tool { Select, Hand, Highlight, Underline, StrikeOut, Pen, Text, Note, Rectangle, Oval, Line, Arrow, BlackOut, Place, Edit, Field, Link, Crop, Snap }
 
 /// <summary>A place in the file that stays where it is on the screen while the size of the pages changes.</summary>
 /// <param name="X">Where on the page, in points.</param>
@@ -57,9 +57,21 @@ internal sealed partial class Reader : Grid
 
     static partial void HideCorner(ScrollViewer scroller);
 
-    public Reader(OpenFile file)
+    /// <summary>One page at a time on a black screen, for showing them.</summary>
+    private readonly bool _isShow;
+
+    /// <summary>What was done when the file changes. Kept, so that it can be taken away again.</summary>
+    private readonly Action _readFields;
+
+    public Reader(OpenFile file, bool isShow = false)
     {
-        _file = file;
+        (_file, _isShow) = (file, isShow);
+        if (isShow)
+        {
+            _twoPages = false;
+            _scroller.VerticalScrollBarVisibility = _scroller.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        }
+
         HideCorner(_scroller);
         ClipToBounds = true;
         LocalizationService.SetIsLeftToRight(this, true);
@@ -88,10 +100,21 @@ internal sealed partial class Reader : Grid
         };
         file.Changed += FileChanged;
         file.MarksChanged += Redraw;
-        file.FieldsRead += Redraw;
+        file.FieldsRead += _readFields = () => { ChooseMade(); Redraw(); };
         file.Renderer.Drawn += PageDrawn;
         _autoScroll.Tick += (_, _) => ScrollWhileDragging();
         IsVisibleChanged += (_, _) => { if (IsVisible) Ask(); };
+    }
+
+    /// <summary>The file goes on without this one.</summary>
+    public void Leave()
+    {
+        StopGliding();
+        IsActive = false;
+        _file.Changed -= FileChanged;
+        _file.MarksChanged -= Redraw;
+        _file.FieldsRead -= _readFields;
+        _file.Renderer.Drawn -= PageDrawn;
     }
 
     public OpenFile File => _file;
@@ -124,7 +147,7 @@ internal sealed partial class Reader : Grid
         var rows = new (double, double, double, int, int)[(_sizes.Length + across - 1) / across];
         _tops = new double[_sizes.Length];
         _rowOf = new int[_sizes.Length];
-        double top = Edge, widest = 0;
+        double top = _isShow ? 0 : Edge, widest = 0;
         for (int row = 0; row < rows.Length; row++)
         {
             int first = row * across, count = Math.Min(across, _sizes.Length - first);
@@ -137,13 +160,26 @@ internal sealed partial class Reader : Grid
                 _rowOf[page] = row;
             }
 
+            if (_isShow)
+            {
+                // Each has the screen for itself.
+                double all = Math.Max(height, _scroller.ViewportHeight);
+                double inMiddle = Math.Round((top + (all - height) / 2) * dpi) / dpi;
+                for (int page = first; page < first + count; page++)
+                    _tops[page] = inMiddle;
+                rows[row] = (inMiddle, width, height, first, count);
+                widest = Math.Max(widest, width);
+                top += all;
+                continue;
+            }
+
             rows[row] = (top, width, height, first, count);
             widest = Math.Max(widest, width);
             top = Math.Round((top + height + Gap) * dpi) / dpi;
         }
 
         _rows = rows;
-        (_extentWidth, _extentHeight) = (widest + 2 * Edge, top - Gap + Edge);
+        (_extentWidth, _extentHeight) = _isShow ? (widest, top) : (widest + 2 * Edge, top - Gap + Edge);
         _panel.InvalidateMeasure();
         _surface.InvalidateVisual();
     }
@@ -251,8 +287,8 @@ internal sealed partial class Reader : Grid
         double width = 0, height = 1;
         for (int page = first; page < Math.Min(_sizes.Length, first + across); page++)
             (width, height) = (width + _sizes[page].Width, Math.Max(height, _sizes[page].Height));
-        double wide = (_scroller.ViewportWidth - 2 * Edge - (across - 1) * Gap) / Math.Max(1, width);
-        double scale = zoom == FitPage ? Math.Min(wide, (_scroller.ViewportHeight - 2 * Gap) / height) : Math.Min(wide, 2 * 96 / 72d);
+        double wide = (_scroller.ViewportWidth - (_isShow ? 0 : 2 * Edge) - (across - 1) * Gap) / Math.Max(1, width);
+        double scale = zoom == FitPage ? Math.Min(wide, (_scroller.ViewportHeight - (_isShow ? 0 : 2 * Gap)) / height) : Math.Min(wide, 2 * 96 / 72d);
         return Math.Clamp(scale, SmallestZoom / 100 * 96 / 72, LargestZoom / 100 * 96 / 72);
     }
 
@@ -313,7 +349,7 @@ internal sealed partial class Reader : Grid
             return;
         }
 
-        if (Math.Abs(scale - _scale) > 1e-6)
+        if (Math.Abs(scale - _scale) > 1e-6 || _isShow)
             Rescale(scale, AnchorAt(new Point(_scroller.ViewportWidth / 2, 0)));
     }
 
@@ -336,7 +372,7 @@ internal sealed partial class Reader : Grid
             return;
         StopGliding();
         var place = PlaceOf(page);
-        double y = down > 0 ? place.Y + down * place.Height - 24 : place.Y - Gap / 2;
+        double y = down > 0 ? place.Y + down * place.Height - 24 : _isShow ? place.Y - Math.Max(0, (_scroller.ViewportHeight - place.Height) / 2) : place.Y - Gap / 2;
         _scroller.ScrollToVerticalOffset(Math.Clamp(y, 0, Math.Max(0, _extentHeight - _scroller.ViewportHeight)));
         if (place.Width <= _scroller.ViewportWidth)
             _scroller.ScrollToHorizontalOffset(Math.Max(0, (_extentWidth - _scroller.ViewportWidth) / 2));
@@ -423,6 +459,13 @@ internal sealed partial class Reader : Grid
             _scroller.ScrollToHorizontalOffset(_scroller.HorizontalOffset + x);
         if (y != 0)
             _scroller.ScrollToVerticalOffset(_scroller.VerticalOffset + y);
+    }
+
+    /// <summary>The window above the pages is higher or lower now. They stay where they are on the screen.</summary>
+    public void Shift(double by)
+    {
+        if (_zoom != FitPage && !_isShow && Math.Abs(by) > 0.5)
+            ScrollBy(0, by);
     }
 
     private void SetCurrent(int page)
@@ -558,6 +601,8 @@ internal sealed partial class Reader : Grid
         EndTyping(keep: false);
         ClearSelection();
         SelectNote(null);
+        Choose(null);
+        _crop = null;
         var anchor = _scroller.ViewportHeight > 0 && _sizes.Length > 0 ? AnchorAt(new Point(_scroller.ViewportWidth / 2, 0)) : default;
         bool isSame = moved is null;
         ReadSizes();

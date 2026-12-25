@@ -19,7 +19,7 @@ public sealed record OutlineItem(string Title, int Page, double? Y, string? Addr
 public enum Rights { None = 0, Print = 1, Change = 2, Copy = 4, Annotate = 8, FillForms = 16, Arrange = 32, All = 63 }
 
 /// <summary>Shows a PDF: draws its pages and reads its text, links and outline. Any thread may use it.</summary>
-public sealed unsafe class PdfView : IDisposable
+public sealed unsafe partial class PdfView : IDisposable
 {
     private readonly Nesting _nesting;
     private GCHandle _handle;
@@ -210,9 +210,13 @@ public sealed unsafe class PdfView : IDisposable
             ObjectDisposedException.ThrowIf(_document == 0, this);
             var size = stackalloc float[2];
             // A page without a size, or with an impossible one, is shown as a sheet of Letter.
-            return Pdfium.FPDF_GetPageSizeByIndexF(_document, index, size) != 0 && size[0] >= 1 && size[1] >= 1 ? (size[0], size[1]) : (612, 792);
+            var (width, height) = Pdfium.FPDF_GetPageSizeByIndexF(_document, index, size) != 0 && size[0] >= 1 && size[1] >= 1 ? (size[0], size[1]) : (612, 792);
+            return Turn % 180 == 0 ? (width, height) : (height, width);
         }
     }
+
+    /// <summary>All pages are shown turned by this, in steps of 90 degrees. The file itself stays as it is.</summary>
+    public int Turn { get; internal init; }
 
     public PageShape GetShape(int index)
     {
@@ -224,7 +228,8 @@ public sealed unsafe class PdfView : IDisposable
             Pdfium.RectF box;
             if (Pdfium.FPDF_GetPageBoundingBox(page, &box) == 0)
                 box = default;
-            return _shapes[index] = new PageShape(Pdfium.FPDF_GetPageWidthF(page), Pdfium.FPDF_GetPageHeightF(page), Pdfium.FPDFPage_GetRotation(page) * 90 % 360, box.Left, Math.Min(box.Bottom, box.Top));
+            double width = Pdfium.FPDF_GetPageWidthF(page), height = Pdfium.FPDF_GetPageHeightF(page);
+            return _shapes[index] = new PageShape(Turn % 180 == 0 ? width : height, Turn % 180 == 0 ? height : width, (Pdfium.FPDFPage_GetRotation(page) * 90 + Turn) % 360, box.Left, Math.Min(box.Bottom, box.Top));
         }
     }
 
@@ -258,14 +263,14 @@ public sealed unsafe class PdfView : IDisposable
                 {
                     Pdfium.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, new CULong(0xFFFFFFFF));
                     var pause = new Pdfium.Pause { Version = 1, NeedToPauseNow = &Pdfium.ShouldStop, User = GCHandle.ToIntPtr(handle) };
-                    int state = Pdfium.FPDF_RenderPageBitmap_Start(bitmap, page, -left, -top, fullWidth, fullHeight, 0, flags, &pause);
+                    int state = Pdfium.FPDF_RenderPageBitmap_Start(bitmap, page, -left, -top, fullWidth, fullHeight, Turn / 90, flags, &pause);
                     while (state == 1 && stop?.IsCancellationRequested != true && (Pdfium.IsFirst || stop is null || !Pdfium.IsNeeded))
                         state = Pdfium.FPDF_RenderPage_Continue(page, &pause);
                     Pdfium.FPDF_RenderPage_Close(page);
                     if (state == 1)
                         return false;
                     if (_form != 0 && annotations)
-                        Pdfium.FPDF_FFLDraw(_form, bitmap, page, -left, -top, fullWidth, fullHeight, 0, flags);
+                        Pdfium.FPDF_FFLDraw(_form, bitmap, page, -left, -top, fullWidth, fullHeight, Turn / 90, flags);
                 }
                 finally
                 {

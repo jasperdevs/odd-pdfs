@@ -107,7 +107,7 @@ public sealed class WindowsTests
     {
         foreach (string text in new[] { "Garden", "Привет", "שלום", "مرحبا", "日本語", "ไทย" })
         {
-            string path = Letters.OutlineOf(text, Letters.Handwriting[0].Family, 40);
+            string path = UI.Letters.OutlineOf(text, UI.Letters.Handwriting[0].Family, 40);
             Assert.True(path.Length > 50, text);
             Assert.False(string.IsNullOrEmpty(LetterPath.ToPdf(path, 50)), text);
         }

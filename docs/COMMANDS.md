@@ -24,6 +24,20 @@ Made from the commands themselves. Don't edit it by hand.
 | [`languages`](#languages) | Lists the languages that text in scanned pages can be read in. |
 | [`lock`](#lock) | Puts a password on files, or changes it. |
 | [`unlock`](#unlock) | Takes the password away. |
+| [`change-text`](#change-text) | Changes the text of the pages, in the font it is written in. |
+| [`page-pictures`](#page-pictures) | Lists the pictures that are a part of the pages. |
+| [`change-picture`](#change-picture) | Replaces, moves, or removes a picture that is a part of a page. |
+| [`crop`](#crop) | Hides the edges of pages. They stay in the file. |
+| [`stamp`](#stamp) | Puts a word in a frame on a page, such as Paid. |
+| [`add-chapter`](#add-chapter) | Adds a chapter that leads to a page. |
+| [`change-chapter`](#change-chapter) | Renames a chapter, moves it, or lets it lead to another page. |
+| [`delete-chapters`](#delete-chapters) | Deletes chapters from the list. The pages stay. |
+| [`add-link`](#add-link) | Puts a link on a page. |
+| [`delete-links`](#delete-links) | Removes links. What is written there stays. |
+| [`add-field`](#add-field) | Makes a field that can be filled in. |
+| [`change-field`](#change-field) | Renames a field, moves it, or changes what a dropdown offers. |
+| [`delete-fields`](#delete-fields) | Deletes fields of a form. |
+| [`about`](#about) | Changes the title, the author, and what else a file says about itself. |
 | [`sign`](#sign) | Puts a signature on a page. A digital signature with a certificate is something else. |
 | [`signatures`](#signatures) | Lists the signatures that are kept on this computer, keeps a new one, or removes one. |
 | [`highlight`](#highlight) | Highlights text. |
@@ -285,6 +299,7 @@ oddpdfs pictures FILE...
 |---|---|
 | `--kind png\|jpeg` | png keeps every detail, jpeg makes smaller files |
 | `--dpi NUMBER` | how sharp, from 36 to 1200. 150 if you don't say |
+| `--area X,Y,WIDTH,HEIGHT` | only this part of each page, such as 20mm,20mm,80mm,50mm |
 | `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
 | `-o, --output PATH` | where the result goes. - writes to a pipe |
 | `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
@@ -499,6 +514,371 @@ oddpdfs unlock FILE...
 ```
 oddpdfs unlock locked.pdf -o open.pdf
 oddpdfs unlock *.pdf --password-file password.txt -o open/
+```
+
+## change-text
+
+Changes the text of the pages, in the font it is written in.
+
+```
+oddpdfs change-text FILE...
+```
+
+| Option | |
+|---|---|
+| `--find TEXT` | the text to change |
+| `--with TEXT` | what to write instead |
+| `--remove` | take the text away instead |
+| `--whole-words` | only as a word of its own |
+| `--exact` | capital letters and accents have to be the same |
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs change-text letter.pdf --find 2025 --with 2026 -o letter-2026.pdf
+oddpdfs change-text *.pdf --find "Old Street 5" --with "New Street 7" -o moved/
+```
+
+## page-pictures
+
+Lists the pictures that are a part of the pages.
+
+```
+oddpdfs page-pictures FILE...
+```
+
+| Option | |
+|---|---|
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs page-pictures report.pdf
+oddpdfs page-pictures report.pdf --pages 2 --json
+```
+
+## change-picture
+
+Replaces, moves, or removes a picture that is a part of a page.
+
+```
+oddpdfs change-picture FILE NUMBER
+```
+
+| Option | |
+|---|---|
+| `--with PICTURE` | another picture in its place |
+| `--at X,Y` | where, from the top left: 72,100 in points, 20mm,30mm, 1in,2in, or 50%,90% |
+| `--width LENGTH` | how wide, such as 150, 50mm, or 30% |
+| `--remove` | take it off the page |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs change-picture report.pdf 2 --with logo.png -o report-new.pdf
+oddpdfs change-picture report.pdf 2 --at 20mm,20mm --width 40mm -o report-new.pdf
+oddpdfs change-picture report.pdf 2 --remove -o report-new.pdf
+```
+
+## crop
+
+Hides the edges of pages. They stay in the file.
+
+```
+oddpdfs crop FILE...
+```
+
+| Option | |
+|---|---|
+| `--area X,Y,WIDTH,HEIGHT` | what stays, such as 20mm,20mm,170mm,257mm |
+| `--white` | cut off white edges |
+| `--whole` | show whole pages again |
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs crop scan.pdf --white -o scan-cropped.pdf
+oddpdfs crop slides.pdf --area 10%,10%,80%,80% --pages 2- -o slides-cropped.pdf
+oddpdfs crop slides-cropped.pdf --whole -o slides.pdf
+```
+
+## stamp
+
+Puts a word in a frame on a page, such as Paid.
+
+```
+oddpdfs stamp FILE...
+```
+
+| Option | |
+|---|---|
+| `--text TEXT` | the word, such as Paid |
+| `--below TEXT` | a smaller line under it |
+| `--date` | the date of today under it |
+| `--page PAGE` | the page, such as 3 or last. The first one if you don't say |
+| `--at X,Y` | the middle of the stamp, from the top left: 72,100, 20mm,30mm, or 50%,90% |
+| `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
+| `--author NAME` | who it is from. The name in the settings if you don't say |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs stamp invoice.pdf --text Paid --date --color green -o paid.pdf
+oddpdfs stamp *.pdf --text Draft --at 80%,8% -o drafts/
+```
+
+## add-chapter
+
+Adds a chapter that leads to a page.
+
+```
+oddpdfs add-chapter FILE TITLE
+```
+
+| Option | |
+|---|---|
+| `--page PAGE` | the page, such as 3 or last. The first one if you don't say |
+| `--in NUMBER` | a part of this chapter. oddpdfs contents lists the numbers |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs add-chapter book.pdf "The end" --page 40 -o book-new.pdf
+oddpdfs add-chapter book.pdf Notes --page 12 --in 2 -o book-new.pdf
+```
+
+## change-chapter
+
+Renames a chapter, moves it, or lets it lead to another page.
+
+```
+oddpdfs change-chapter FILE NUMBER
+```
+
+| Option | |
+|---|---|
+| `--title TITLE` | its new name |
+| `--page PAGE` | the page that it leads to, such as 3 or last |
+| `--to up\|down\|in\|out` | up or down in the list, into the one above, or out of the one it is in |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs change-chapter book.pdf 2.1 --title Water -o book-new.pdf
+oddpdfs change-chapter book.pdf 3 --to up -o book-new.pdf
+```
+
+## delete-chapters
+
+Deletes chapters from the list. The pages stay.
+
+```
+oddpdfs delete-chapters FILE NUMBER...
+```
+
+| Option | |
+|---|---|
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs delete-chapters book.pdf 2.1 4 -o book-new.pdf
+```
+
+## add-link
+
+Puts a link on a page.
+
+```
+oddpdfs add-link FILE
+```
+
+| Option | |
+|---|---|
+| `--area AREA` | where, as PAGE:X,Y,WIDTH,HEIGHT, such as 1:20mm,30mm,50mm,8mm |
+| `--address ADDRESS` | a web or email address |
+| `--to PAGE` | a page of this file, such as 3 or last |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs add-link flyer.pdf --area 1:20mm,250mm,60mm,10mm --address example.com -o flyer-link.pdf
+oddpdfs add-link book.pdf --area 2:72,100,200,20 --to 5 -o book-link.pdf
+```
+
+## delete-links
+
+Removes links. What is written there stays.
+
+```
+oddpdfs delete-links FILE [NUMBER...]
+```
+
+| Option | |
+|---|---|
+| `--all` | all of them |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs delete-links report.pdf 1 3 -o report-new.pdf
+oddpdfs delete-links report.pdf --all -o report-new.pdf
+```
+
+## add-field
+
+Makes a field that can be filled in.
+
+```
+oddpdfs add-field FILE NAME
+```
+
+| Option | |
+|---|---|
+| `--kind text\|long\|checkbox\|dropdown` | long has several lines. A text field if you don't say |
+| `--area AREA` | where, as PAGE:X,Y,WIDTH,HEIGHT, such as 1:20mm,30mm,50mm,8mm |
+| `--choices LIST` | what a dropdown offers, with commas between |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs add-field form.pdf Town --area 1:20mm,60mm,70mm,8mm -o form-new.pdf
+oddpdfs add-field form.pdf Size --kind dropdown --choices Small,Large --area 1:20mm,75mm,40mm,8mm -o form-new.pdf
+```
+
+## change-field
+
+Renames a field, moves it, or changes what a dropdown offers.
+
+```
+oddpdfs change-field FILE NAME
+```
+
+| Option | |
+|---|---|
+| `--name NAME` | its new name |
+| `--area AREA` | where, as PAGE:X,Y,WIDTH,HEIGHT, such as 1:20mm,30mm,50mm,8mm |
+| `--choices LIST` | what a dropdown offers, with commas between |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs change-field form.pdf Town --name City -o form-new.pdf
+```
+
+## delete-fields
+
+Deletes fields of a form.
+
+```
+oddpdfs delete-fields FILE NAME...
+```
+
+| Option | |
+|---|---|
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs delete-fields form.pdf Town Size -o form-new.pdf
+```
+
+## about
+
+Changes the title, the author, and what else a file says about itself.
+
+```
+oddpdfs about FILE...
+```
+
+| Option | |
+|---|---|
+| `--title TEXT` | the title |
+| `--author NAME` | who made it |
+| `--subject TEXT` | what it is about |
+| `--keywords TEXT` | words to find it with |
+| `--remove title\|author\|subject\|keywords...` | take this away |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs about report.pdf --title "Report 2026" --author "Jane Doe" -o report-new.pdf
+oddpdfs about *.pdf --remove author -o without-author/
 ```
 
 ## sign
@@ -1133,9 +1513,10 @@ One object on each line. These names stay as they are. New ones may come.
 | info | `file`, `bytes`, `pages`, `paper`, `width`, `height`, `title`, `author`, `subject`, `madeWith`, `created`, `changed`, `hasPassword`, `notAllowed`, `signatures`, `fields`, `notes`, `scannedPages` |
 | text | `file`, `page`, `text` |
 | find | `file`, `page`, `text`, `line`, `areas` |
-| contents | `file`, `level`, `title`, `page`, `address` |
-| links | `file`, `page`, `toPage`, `address`, `area` |
+| contents | `file`, `level`, `title`, `page`, `address`, `number` |
+| links | `file`, `page`, `toPage`, `address`, `area`, `number` |
 | fields | `file`, `name`, `kind`, `value`, `choices`, `page`, `readOnly`, `area` |
+| page-pictures | `file`, `number`, `page`, `width`, `height`, `area` |
 | notes | `file`, `number`, `page`, `kind`, `text`, `author`, `color`, `changed`, `area` |
 | signatures | `number`, `kind`, `color` |
 | languages | `language`, `name` |

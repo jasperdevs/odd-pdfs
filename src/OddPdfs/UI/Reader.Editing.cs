@@ -1,0 +1,418 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OddPdfs.Engine;
+using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+using OddPdfs.Services;
+using OddSnap.Helpers;
+using OddSnap.Services;
+using OddSnap.UI;
+using Color = System.Windows.Media.Color;
+using Pen = System.Windows.Media.Pen;
+using Point = System.Windows.Point;
+
+namespace OddPdfs.UI;
+
+/// <summary>What a new field of a form is for.</summary>
+internal enum FieldType { Text, LongText, CheckBox, Dropdown }
+
+/// <summary>Changes what is on the pages already: their text and pictures, the fields of a form, links, and what is shown of a page.</summary>
+internal sealed partial class Reader
+{
+    // The lines and pictures of a page take a moment to find, so they are found once, and not while the mouse moves.
+
+    private sealed record Editable(IReadOnlyList<TextLine> Lines, IReadOnlyList<PagePicture> Pictures);
+
+    private readonly Dictionary<int, Editable> _editable = [];
+    private readonly HashSet<int> _isFinding = [];
+    private int _editableVersion = -1;
+
+    private Editable? EditableOf(int page)
+    {
+        int version = _file.Renderer.Version;
+        if (_editableVersion != version)
+        {
+            _editable.Clear();
+            _isFinding.Clear();
+            _editableVersion = version;
+        }
+
+        if (_editable.TryGetValue(page, out var known))
+            return known;
+        if (!_isFinding.Add(page))
+            return null;
+        var document = _file.Document;
+        _ = Task.Run(() =>
+        {
+            var found = new Editable([], []);
+            try
+            {
+                found = new Editable(document.GetTextLines(page), PagePictures.List(document.File, document.PageList[page], document.View.GetShape(page)));
+            }
+            catch (Exception ex) when (ex is PdfFormatException or ObjectDisposedException or IOException or ArgumentException)
+            {
+                AppDiagnostics.LogWarning("lines", ex.Message);
+            }
+
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_editableVersion != version)
+                    return;
+                _editable[page] = found;
+                ShowCursor();
+                Redraw();
+            });
+        });
+        return null;
+    }
+
+    /// <summary>Whether what can be changed on a page is known. For tests.</summary>
+    internal bool KnowsLinesOf(int page) => EditableOf(page) is not null;
+
+    private TextLine? LineToChange(int page, PointD at) => EditableOf(page)?.Lines.LastOrDefault(line => line.Problem != TextProblem.Hidden && line.Area.Grow(1).Contains(at));
+
+    private void ChangeLine(int page, TextLine line)
+    {
+        if (line.Problem != TextProblem.None)
+        {
+            _file.Say(OpenFile.Explain(line.Problem, ""));
+            return;
+        }
+
+        if (!_file.MayStart(Rights.Change))
+            return;
+        double size = Math.Max(4, line.Size);
+        var look = _file.Document.View.LookOf(page, line.Area);
+        Open(new Typing(new System.Windows.Controls.TextBox { TextWrapping = TextWrapping.NoWrap }, page, new RectD(line.Area.Left - 3, line.Area.Top - 1, line.Area.Right + 6, line.Area.Bottom + 1), null, null, line), line.Text, size, Of(look.Color));
+        // It looks as it will be on the page.
+        var box = _typing!.Box;
+        box.Background = Paint(Of(look.Paper));
+        box.CaretBrush = Paint(Of(look.Color));
+        box.FontWeight = look.IsBold ? FontWeights.Bold : FontWeights.Normal;
+        if (look.IsFixed || look.HasSerifs)
+            box.FontFamily = new System.Windows.Media.FontFamily(look.IsFixed ? "Courier New, Liberation Mono, Courier" : "Times New Roman, Liberation Serif, Times");
+        static Color Of(uint color) => Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color);
+        AutomationProperties.SetName(box, Ui.T("Text of this line"));
+    }
+
+    // What is chosen to be moved: a picture of a page, or a field of a form
+
+    /// <param name="What">A <see cref="PagePicture"/> or a <see cref="FieldPlace"/>.</param>
+    internal sealed record Piece(int Page, RectD Area, object What);
+
+    private RectD _pieceArea;
+    private FieldType _newField;
+    private PdfRef? _madeField;
+
+    public Piece? Chosen { get; private set; }
+
+    /// <summary>Something else is chosen, so the line with the choices has to show others.</summary>
+    public event Action? ChoiceChanged;
+
+    /// <summary>The next field that is drawn is one of these.</summary>
+    public FieldType NewField
+    {
+        get => _newField;
+        set
+        {
+            _newField = value;
+            Choose(null);
+            ChoiceChanged?.Invoke();
+        }
+    }
+
+    public void Choose(Piece? piece)
+    {
+        if (Chosen == piece)
+            return;
+        Chosen = piece;
+        _pieceArea = piece?.Area ?? default;
+        Redraw();
+        ChoiceChanged?.Invoke();
+    }
+
+    /// <summary>A scan, or what lies behind everything else. Nobody means that when they click somewhere.</summary>
+    private bool IsWholePage(int page, RectD area) => area.Width * area.Height > 0.85 * _sizes[page].Width * _sizes[page].Height;
+
+    private Piece? PieceAt(int page, PointD at)
+    {
+        if (_tool == Tool.Edit)
+            return EditableOf(page)?.Pictures.LastOrDefault(picture => picture.Area.Contains(at) && !IsWholePage(page, picture.Area)) is { } picture ? new Piece(page, picture.Area, picture) : null;
+        return _tool == Tool.Field && _file.Fields.LastOrDefault(field => field.Page == page && field.Area.Contains(at)) is { } field ? new Piece(page, field.Area, field) : null;
+    }
+
+    private void PressedToEdit(int page, PointD at, Point p)
+    {
+        if (Chosen is { } chosen && CornerOf(chosen.Page, _pieceArea, p) is >= 0 and var corner)
+        {
+            _corner = corner;
+            Begin(Drag.ResizePiece);
+            return;
+        }
+
+        if (_tool == Tool.Edit && LineToChange(page, at) is { } line)
+        {
+            Choose(null);
+            ChangeLine(page, line);
+            return;
+        }
+
+        var piece = PieceAt(page, at);
+        Choose(piece);
+        if (piece is not null)
+            Begin(Drag.MovePiece);
+        else if (_tool == Tool.Field && IsOnPage(page, at))
+            Begin(Drag.Box);
+        else if (_tool == Tool.Edit && EditableOf(page) is { } editable && editable.Pictures.Any(picture => picture.Area.Contains(at) && IsWholePage(page, picture.Area)) && editable.Lines.All(line => line.Problem == TextProblem.Hidden))
+            _file.Say(OpenFile.Explain(TextProblem.Hidden, ""));
+    }
+
+    private int CornerOf(int page, RectD area, Point p) => Array.FindIndex(Corners(ToView(area, PlaceInView(page), _scale)), corner => (corner - p).Length <= HandleSize);
+
+    private void MovePiece(Piece piece, Point p)
+    {
+        var now = On(piece.Page, p);
+        var (width, height) = _sizes[piece.Page];
+        if (_drag == Drag.ResizePiece)
+            _pieceArea = Resized(piece.Area, piece.What is PagePicture && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), Inside(piece.Page, now));
+        else if (_hasMoved)
+            _pieceArea = Moved(piece.Area, now.X - _from.X, now.Y - _from.Y, width, height);
+        Redraw();
+
+        static RectD Moved(RectD area, double x, double y, double width, double height)
+        {
+            // What was partly outside of the page may stay so, but nothing gets lost there.
+            x = Math.Clamp(x, Math.Min(0, -area.Left), Math.Max(0, width - area.Right));
+            y = Math.Clamp(y, Math.Min(0, -area.Top), Math.Max(0, height - area.Bottom));
+            return new RectD(area.Left + x, area.Top + y, area.Right + x, area.Bottom + y);
+        }
+    }
+
+    private void PutPiece(Piece piece, RectD area)
+    {
+        if (area == piece.Area)
+            return;
+        var shape = _file.Document.View.GetShape(piece.Page);
+        bool isDone = piece.What switch
+        {
+            PagePicture picture => _file.Edit("Move", (edit, pages) => PagePictures.Place(edit, pages[piece.Page], shape, picture, area)),
+            FieldPlace field => _file.Edit("Move", (edit, _) => Fields.Place(edit, field, shape, area)),
+            _ => false
+        };
+        if (!isDone)
+        {
+            _pieceArea = piece.Area;
+            Redraw();
+            return;
+        }
+
+        if (piece.What is FieldPlace moved)
+            ChooseField(moved.Reference);
+        else
+            ChoosePicture(piece.Page, area);
+    }
+
+    /// <summary>Everything is found anew after a change, so it is chosen again once it is.</summary>
+    private void ChooseField(PdfRef reference)
+    {
+        _madeField = reference;
+        ChooseMade();
+    }
+
+    private void ChooseMade()
+    {
+        // Asked first, because that also begins to read them.
+        var fields = _file.Fields;
+        if (_madeField is not { } reference || !_file.KnowsFields || fields.FirstOrDefault(field => field.Reference == reference) is not { } field)
+            return;
+        _madeField = null;
+        if (_tool == Tool.Field)
+            Choose(new Piece(field.Page, field.Area, field));
+    }
+
+    private void ChoosePicture(int page, RectD area)
+    {
+        var there = PagePictures.List(_file.Document.File, _file.Document.PageList[page], _file.Document.View.GetShape(page))
+            .FirstOrDefault(picture => Math.Abs(picture.Area.Left - area.Left) + Math.Abs(picture.Area.Top - area.Top) + Math.Abs(picture.Area.Right - area.Right) + Math.Abs(picture.Area.Bottom - area.Bottom) < 2);
+        Choose(there is null ? null : new Piece(page, there.Area, there));
+    }
+
+    public void DeletePiece()
+    {
+        if (Chosen is not { } piece)
+            return;
+        Choose(null);
+        var shape = _file.Document.View.GetShape(piece.Page);
+        if (piece.What is PagePicture picture)
+            _file.Edit("Take out picture", (edit, pages) => PagePictures.TakeOut(edit, pages[piece.Page], shape, picture));
+        else if (piece.What is FieldPlace field)
+            _file.Edit("Delete field", (edit, pages) => Fields.Delete(edit, pages[piece.Page], field));
+    }
+
+    /// <summary>Puts another picture where the chosen one is.</summary>
+    public void ReplacePicture(byte[] data)
+    {
+        if (Chosen is not { What: PagePicture picture } piece)
+            return;
+        var shape = _file.Document.View.GetShape(piece.Page);
+        if (_file.Edit("Replace picture", (edit, pages) => PagePictures.Replace(edit, pages[piece.Page], shape, picture, Pictures.Add(edit, data)!.Value.Reference)))
+            Choose(null);
+    }
+
+    private void NudgePiece(Piece piece, Key key, double by)
+    {
+        var (x, y) = key switch { Key.Up => (0d, -by), Key.Down => (0d, by), Key.Left => (-by, 0d), _ => (by, 0d) };
+        var a = piece.Area;
+        PutPiece(piece, new RectD(a.Left + x, a.Top + y, a.Right + x, a.Bottom + y));
+    }
+
+    private void MakeField(int page, RectD area)
+    {
+        var (width, height) = _sizes[page];
+        // A click is enough. Then it has a usual size.
+        if (area.Width < 6 || area.Height < 6)
+        {
+            var (wide, high) = _newField switch { FieldType.CheckBox => (14d, 14d), FieldType.LongText => (240, 72), _ => (180, 20) };
+            double left = Math.Clamp(area.Left, 0, Math.Max(0, width - wide)), top = Math.Clamp(area.Top - (_newField == FieldType.LongText ? 0 : high / 2), 0, Math.Max(0, height - high));
+            area = new RectD(left, top, Math.Min(width, left + wide), Math.Min(height, top + high));
+        }
+
+        var kind = _newField switch { FieldType.CheckBox => FieldKind.CheckBox, FieldType.Dropdown => FieldKind.Combo, _ => FieldKind.Text };
+        string name = Ui.T(kind switch { FieldKind.CheckBox => "Checkbox", FieldKind.Combo => "Dropdown", _ => "Text field" });
+        var shape = _file.Document.View.GetShape(page);
+        PdfRef? made = null;
+        if (_file.Edit("Add a field", (edit, pages) => made = Fields.Create(edit, pages[page], shape, kind, area, name, _newField == FieldType.LongText, kind == FieldKind.Combo ? [Ui.T("Choice {0}", 1), Ui.T("Choice {0}", 2)] : null).Field) && made is not null)
+            ChooseField(made.Value);
+    }
+
+    public void DescribeField(string name, IReadOnlyList<string>? options)
+    {
+        if (Chosen is not { What: FieldPlace field })
+            return;
+        if (_file.Edit("Change field", (edit, _) => Fields.Describe(edit, field, name, options)))
+            ChooseField(field.Reference);
+    }
+
+    // Links
+
+    /// <summary>Someone drew where a link should be, or clicked one that is there.</summary>
+    public event Action<int, RectD, PageLink?>? LinkWanted;
+
+    private void PressedToLink(int page, PointD at)
+    {
+        if (LinksOf(page).LastOrDefault(link => link.Area.Contains(at)) is { } link)
+            LinkWanted?.Invoke(page, link.Area, link);
+        else if (IsOnPage(page, at))
+            Begin(Drag.Box);
+    }
+
+    // What is shown of a page
+
+    private (int Page, RectD Area)? _crop;
+
+    /// <summary>What would stay of the page, or null as long as nobody drew that.</summary>
+    public (int Page, RectD Area)? CropArea
+    {
+        get => _crop;
+        set
+        {
+            _crop = value;
+            Redraw();
+            ChoiceChanged?.Invoke();
+        }
+    }
+
+    private void PressedToCrop(int page, PointD at, Point p)
+    {
+        if (_crop is { } crop)
+        {
+            if (CornerOf(crop.Page, crop.Area, p) is >= 0 and var corner)
+            {
+                _corner = corner;
+                (_dragPage, _cropFrom) = (crop.Page, crop.Area);
+                Begin(Drag.ResizeCrop);
+                return;
+            }
+
+            if (crop.Page == page && crop.Area.Contains(at))
+            {
+                _cropFrom = crop.Area;
+                Begin(Drag.MoveCrop);
+                return;
+            }
+        }
+
+        if (IsOnPage(page, at))
+            Begin(Drag.Box);
+    }
+
+    private RectD _cropFrom;
+
+    private void MoveCrop(Point p)
+    {
+        if (_crop is not { } crop)
+            return;
+        var now = On(crop.Page, p);
+        var (width, height) = _sizes[crop.Page];
+        if (_drag == Drag.ResizeCrop)
+        {
+            _crop = (crop.Page, Resized(_cropFrom, false, Inside(crop.Page, now)));
+        }
+        else if (_hasMoved)
+        {
+            double x = Math.Clamp(now.X - _from.X, -_cropFrom.Left, width - _cropFrom.Right), y = Math.Clamp(now.Y - _from.Y, -_cropFrom.Top, height - _cropFrom.Bottom);
+            _crop = (crop.Page, new RectD(_cropFrom.Left + x, _cropFrom.Top + y, _cropFrom.Right + x, _cropFrom.Bottom + y));
+        }
+
+        Redraw();
+    }
+
+    // Drawing
+
+    private void DrawEditing(DrawingContext drawing, int page, Rect place)
+    {
+        var accent = AccentColor;
+        if (_tool == Tool.Edit && EditableOf(page) is { } editable)
+        {
+            var quiet = new Pen(Paint(Color.FromArgb(70, accent.R, accent.G, accent.B)), 1);
+            foreach (var picture in editable.Pictures)
+                if (!IsWholePage(page, picture.Area))
+                    drawing.DrawRectangle(null, quiet, ToView(picture.Area, place, _scale));
+            if (_drag == Drag.None && _pointer is { } p && PageAt(p) is var (over, at) && over == page && _typing is null)
+            {
+                if (LineToChange(page, at) is { } line)
+                {
+                    bool can = line.Problem == TextProblem.None;
+                    drawing.DrawRectangle(can ? Paint(Color.FromArgb(26, accent.R, accent.G, accent.B)) : null, new Pen(Paint(can ? accent : Color.FromArgb(120, 128, 128, 128)), 1), Rect.Inflate(ToView(line.Area, place, _scale), 2, 2));
+                }
+                else if (PieceAt(page, at) is { } piece)
+                    drawing.DrawRectangle(null, new Pen(Paint(accent), 1), ToView(piece.Area, place, _scale));
+            }
+        }
+
+        if (_tool == Tool.Link)
+        {
+            var (inside, edge) = (Paint(Color.FromArgb(30, accent.R, accent.G, accent.B)), new Pen(Paint(accent), 1));
+            foreach (var link in LinksOf(page))
+                drawing.DrawRectangle(inside, edge, ToView(link.Area, place, _scale));
+        }
+
+        if (Chosen is { } chosen && chosen.Page == page)
+            DrawFrame(drawing, ToView(_pieceArea, place, _scale), true);
+        if (_tool == Tool.Crop && _crop is { } crop && crop.Page == page)
+        {
+            var stays = ToView(crop.Area, place, _scale);
+            var dark = Paint(Color.FromArgb(130, 0, 0, 0));
+            foreach (var part in (Rect[])[new(place.Left, place.Top, place.Width, Math.Max(0, stays.Top - place.Top)), new(place.Left, stays.Bottom, place.Width, Math.Max(0, place.Bottom - stays.Bottom)),
+                new(place.Left, stays.Top, Math.Max(0, stays.Left - place.Left), stays.Height), new(stays.Right, stays.Top, Math.Max(0, place.Right - stays.Right), stays.Height)])
+                drawing.DrawRectangle(dark, null, part);
+            DrawFrame(drawing, stays, true);
+        }
+    }
+}

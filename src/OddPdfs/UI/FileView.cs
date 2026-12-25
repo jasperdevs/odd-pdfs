@@ -103,8 +103,19 @@ internal sealed partial class FileView : Grid
             Panel.Pages.Current = Reader.CurrentPage;
             StateChanged?.Invoke();
         };
-        Reader.ToolChanged += () => { _options.Show(Reader.Tool); StateChanged?.Invoke(); };
+        Reader.ToolChanged += () =>
+        {
+            // The line with the choices takes some room. The pages go along with it, so that they stay where someone looks.
+            double before = Room();
+            _options.Show(Reader.Tool);
+            _middle.UpdateLayout();
+            Reader.Shift(Room() - before);
+            StateChanged?.Invoke();
+
+            double Room() => _options.Visibility == Visibility.Visible ? _options.ActualHeight : 0;
+        };
         Reader.NoteSelected += () => _options.Show(Reader.Tool);
+        HookEditing();
         Reader.LinkFollowed += Follow;
         Reader.NoteWanted += WriteNote;
         Reader.MenuWanted += ShowMenu;
@@ -307,6 +318,7 @@ internal sealed partial class FileView : Grid
             Add("Mark for black-out", () => { Reader.MarkSelection(null); Reader.Tool = Tool.BlackOut; });
             string text = Reader.SelectedText;
             Add("Find in the file", () => { ShowSearch(text); });
+            Add("Read aloud from here", ReadAloud);
             menu.Items.Add(new Separator());
         }
 
@@ -321,8 +333,10 @@ internal sealed partial class FileView : Grid
         }
 
         Add("Add a note here", () => WriteNote(page, at, null));
+        Add("Change text and pictures", () => Use(Tool.Edit));
         Add("Select all", Reader.SelectAll, "Ctrl+A");
         Add("Copy page as picture", () => _ = CopyPageAsync(page));
+        Add("Copy a part as a picture", () => Use(Tool.Snap));
         LocalizationService.ApplyTo(menu);
         menu.IsOpen = true;
     }

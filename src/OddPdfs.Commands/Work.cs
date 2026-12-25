@@ -158,14 +158,14 @@ internal sealed class Work(Run run, Host host)
     }
 
     /// <summary>The same for one file, where the other words are no files. What goes wrong ends the command.</summary>
-    public Task OneAsync(string file, string name, Rights rights, Action<PdfDocument, PdfFile.Edit, IReadOnlyList<PdfRef>> change)
+    public Task OneAsync(string file, string name, Rights rights, Action<PdfDocument, PdfFile.Edit, IReadOnlyList<PdfRef>> change, bool onlyNotes = true)
     {
         string output = OutputOption();
         using var document = Open(file);
         long before = document.Path is { } path ? new FileInfo(path).Length : host.Piped?.Length ?? 0;
-        Ask(file, document, rights, onlyNotes: true);
+        Ask(file, document, rights, onlyNotes);
         var pages = document.PageList;
-        document.Change(name, edit => change(document, edit, pages), onlyNotes: true);
+        document.Change(name, edit => change(document, edit, pages), onlyNotes);
         Save(document, Target(output, file, many: false), before);
         return Task.CompletedTask;
     }

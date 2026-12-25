@@ -48,6 +48,12 @@ public sealed class Settings
     public double PenWidth { get; set; } = 2;
     public double TextSize { get; set; } = 12;
 
+    /// <summary>What reads out loud, and how fast. Empty is the voice of the system.</summary>
+    public string Voice { get; set; } = "";
+    public double ReadingSpeed { get; set; } = 1;
+    public bool StampsDate { get; set; }
+    public bool StampsName { get; set; }
+
     /// <summary>Whether oddpdfs works in every new terminal. Null until somebody decides: then an installed copy does it, and a portable one doesn't.</summary>
     public bool? UseInTerminal { get; set; }
     public List<RecentFile> Recent { get; set; } = [];
@@ -92,6 +98,8 @@ internal static class SettingsFile
         read.DefaultZoom = Within(read.DefaultZoom, -1, 800, 0);
         read.PenWidth = Within(read.PenWidth, 0.5, 24, usual.PenWidth);
         read.TextSize = Within(read.TextSize, 4, 144, usual.TextSize);
+        read.ReadingSpeed = Within(read.ReadingSpeed, 0.5, 3, 1);
+        read.Voice ??= "";
         read.Author ??= "";
         read.Language ??= usual.Language;
         read.LastNewsSeen ??= "";

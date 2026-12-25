@@ -18,6 +18,7 @@ using Color = System.Windows.Media.Color;
 using ComboBox = System.Windows.Controls.ComboBox;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
 using TextBlock = System.Windows.Controls.TextBlock;
+using TextBox = Wpf.Ui.Controls.TextBox;
 using ToolTip = System.Windows.Controls.ToolTip;
 using VerticalAlignment = System.Windows.VerticalAlignment;
 
@@ -38,6 +39,7 @@ internal sealed class ToolOptions : Border
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
         Visibility = Visibility.Collapsed;
         view.File.MarksChanged += () => { if (view.Reader.Tool == Tool.BlackOut) Show(Tool.BlackOut); };
+        view.Reader.ChoiceChanged += () => { if (view.Reader.Tool is Tool.Edit or Tool.Field or Tool.Crop) Show(view.Reader.Tool); };
     }
 
     private static string T(string text) => Ui.T(text);
@@ -88,6 +90,29 @@ internal sealed class ToolOptions : Border
                 break;
             case Tool.BlackOut:
                 AddBlackOut(row);
+                break;
+            case Tool.Edit:
+                if (_view.Reader.Chosen is null)
+                {
+                    row.Children.Add(Hint("Click a line to change its text. Click a picture to move, replace, or remove it."));
+                    break;
+                }
+
+                row.Children.Add(new ToolButton(Icons.Picture, "Replace picture", null, _view.ReplacePicture, showText: true));
+                row.Children.Add(new ToolButton(Icons.Save, "Save picture", null, _view.SavePicture, showText: true) { Margin = new Thickness(4, 0, 0, 0) });
+                row.Children.Add(new ToolButton(Icons.Delete, "Remove picture", null, _view.Reader.DeletePiece, showText: true) { Margin = new Thickness(4, 0, 0, 0) });
+                break;
+            case Tool.Field:
+                AddFields(row);
+                break;
+            case Tool.Link:
+                row.Children.Add(Hint("Draw where the link should be, or click one to change it."));
+                break;
+            case Tool.Snap:
+                row.Children.Add(Hint("Draw around what you want to copy as a picture."));
+                break;
+            case Tool.Crop:
+                AddCrop(row);
                 break;
             default:
                 Visibility = Visibility.Collapsed;
@@ -177,6 +202,78 @@ internal sealed class ToolOptions : Border
         row.Children.Add(apply);
         row.Children.Add(new ToolButton(null, "Remove all marks", clicked: _view.File.ClearMarks) { Margin = new Thickness(8, 0, 0, 0) });
         row.Children.Add(Hint("Click a mark to take it away again."));
+    }
+
+    private void AddFields(WrapPanel row)
+    {
+        var reader = _view.Reader;
+        if (reader.Chosen is not { What: FieldPlace field })
+        {
+            foreach (var (type, icon, name) in ((FieldType, string, string)[])[(FieldType.Text, Icons.TextBox, "Text field"), (FieldType.LongText, Icons.LongTextBox, "Several lines"), (FieldType.CheckBox, Icons.CheckBox, "Checkbox"), (FieldType.Dropdown, Icons.Dropdown, "Dropdown")])
+                row.Children.Add(new ToolButton(icon, name, null, () => reader.NewField = type, showText: true) { IsOn = reader.NewField == type, Margin = new Thickness(0, 0, 4, 0) });
+            row.Children.Add(Hint("Draw where it should be, or click one to change it."));
+            return;
+        }
+
+        TextBox Entry(string label, string text, double width)
+        {
+            var words = Ui.Text(T(label), quiet: true);
+            words.VerticalAlignment = VerticalAlignment.Center;
+            words.Margin = new Thickness(row.Children.Count > 0 ? 12 : 0, 0, 8, 0);
+            var box = new TextBox { Text = text, Width = width, FontSize = Sizes.Text, ClearButtonEnabled = false };
+            AutomationProperties.SetName(box, T(label));
+            row.Children.Add(words);
+            row.Children.Add(box);
+            return box;
+        }
+
+        var name_ = Entry("Name", field.Name, 180);
+        var choices = field.Kind is FieldKind.Combo or FieldKind.List ? Entry("Choices", string.Join(", ", field.Options.Select(option => option.Shown)), 260) : null;
+        bool isKept = false;
+        void Keep()
+        {
+            if (isKept)
+                return;
+            var options = choices?.Text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToList();
+            if (options is { Count: 0 } || options is not null && options.SequenceEqual(field.Options.Select(option => option.Shown)))
+                options = null;
+            if (name_.Text.Trim() is not { Length: > 0 } name || name == field.Name && options is null)
+                return;
+            isKept = true;
+            reader.DescribeField(name, options);
+        }
+
+        foreach (var box in new[] { name_, choices }.OfType<TextBox>())
+        {
+            box.LostKeyboardFocus += (_, _) => Keep();
+            box.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Enter)
+                    return;
+                e.Handled = true;
+                Keep();
+                reader.KeyTarget.Focus();
+            };
+        }
+
+        row.Children.Add(new ToolButton(Icons.Delete, "Delete field", null, reader.DeletePiece, showText: true) { Margin = new Thickness(12, 0, 0, 0) });
+    }
+
+    private void AddCrop(WrapPanel row)
+    {
+        if (_view.Reader.CropArea is null)
+        {
+            row.Children.Add(Hint("Draw around what should stay."));
+            row.Children.Add(new ToolButton(Icons.Crop, "Cut off white edges", null, () => _ = _view.CropWhiteAsync(), showText: true) { Margin = new Thickness(12, 0, 0, 0) });
+            if (_view.IsCropped)
+                row.Children.Add(new ToolButton(Icons.FullScreen, "Show whole pages again", null, _view.Uncrop, showText: true) { Margin = new Thickness(4, 0, 0, 0) });
+            return;
+        }
+
+        row.Children.Add(WindowParts.Answer("Crop this page", () => _view.Crop(all: false), does: true));
+        if (_view.File.PageCount > 1)
+            row.Children.Add(new ToolButton(null, "Crop all pages", null, () => _view.Crop(all: true)) { Margin = new Thickness(8, 0, 0, 0) });
+        row.Children.Add(Hint("The rest is hidden, and stays in the file. To remove it for good, use Black out."));
     }
 
     /// <summary>A color or a thickness to choose.</summary>

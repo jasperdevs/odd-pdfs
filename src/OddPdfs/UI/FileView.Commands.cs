@@ -100,7 +100,7 @@ internal sealed partial class FileView
     {
         int place = AfterSelection;
         // As large as the page it comes after.
-        var (width, height) = File.Document.View.GetSize(Math.Clamp(place - 1, 0, File.PageCount - 1));
+        var (width, height) = File.Document.AsItIs(view => view.GetSize(Math.Clamp(place - 1, 0, view.PageCount - 1)));
         Grid.SelectNext([place]);
         File.Edit("Blank page", (edit, pages) =>
         {
@@ -244,6 +244,7 @@ internal sealed partial class FileView
                 T("Text and pictures under them are taken out of the file, not just covered. Pages with a black-out become pictures, and their other words can still be searched. Hidden information about the file is removed too.")
                 + "\n\n" + T("You can undo it until you save. Your original stays as it is if you save a copy."), "Cancel", "Black out") != 1)
             return false;
+        File.StraightenView();
         var marks = File.CollectMarks();
         File.Prepare();
         IReadOnlyList<int>? left;

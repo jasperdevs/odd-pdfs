@@ -134,6 +134,9 @@ internal static unsafe partial class Pdfium
     [LibraryImport(Library)] public static partial int FPDFText_GetCharBox(nint text, int index, double* left, double* right, double* bottom, double* top);
     [LibraryImport(Library)] public static partial int FPDFText_GetLooseCharBox(nint text, int index, RectF* rect);
     [LibraryImport(Library)] public static partial double FPDFText_GetFontSize(nint text, int index);
+    [LibraryImport(Library)] public static partial CULong FPDFText_GetFontInfo(nint text, int index, void* buffer, CULong length, int* flags);
+    [LibraryImport(Library)] public static partial int FPDFText_GetFontWeight(nint text, int index);
+    [LibraryImport(Library)] public static partial int FPDFText_GetFillColor(nint text, int index, uint* red, uint* green, uint* blue, uint* alpha);
 
     [LibraryImport(Library)] public static partial int FPDFLink_Enumerate(nint page, int* position, nint* link);
     [LibraryImport(Library)] public static partial int FPDFLink_GetAnnotRect(nint link, RectF* rect);

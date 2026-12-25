@@ -300,18 +300,25 @@ public static class Notes
         return Add(edit, page, "Stamp", shape.ToFile(place), color, 1, "", author, new PdfDict { ["Subj"] = PdfString.Text(name) }, look, null, PdfArray.Numbers(0, 0, pathWidth, pathHeight), Upright(shape, pathWidth, pathHeight));
     }
 
+    private const string StampFont = "Helvetica-Bold";
+
+    private static double StampWidth(string line, double size) => StandardFont.CanWrite(line) ? line.Sum(letter => Viewing.PdfView.StandardWidth(StampFont, letter)) * size : Fields.Shaper?.Measure(line, size) ?? 0;
+
+    /// <summary>How large <see cref="StampWords"/> makes it.</summary>
+    public static (double Width, double Height) StampSize(string text, string below, double size) =>
+        (Math.Max(StampWidth(text, size), StampWidth(below, size * 0.42)) + size * 1.1, size * (below.Length > 0 ? 1.95 : 1.5));
+
     /// <summary>A word in a frame, as a rubber stamp leaves it, such as "Paid".</summary>
     /// <param name="below">A second line in small letters, such as a date and a name.</param>
     /// <param name="size">Of the letters of the first line, in points.</param>
     public static PdfRef StampWords(PdfFile.Edit edit, PdfRef page, PageShape shape, PointD middle, string text, string below, Ink color, double size = 26, string author = "")
     {
-        const string font = "Helvetica-Bold";
-        double Measure(string line, double at) => StandardFont.CanWrite(line) ? line.Sum(letter => Viewing.PdfView.StandardWidth(font, letter)) * at : Fields.Shaper?.Measure(line, at) ?? 0;
-        double small = size * 0.42, width = Math.Max(Measure(text, size), Measure(below, small)) + size * 1.1, height = size * (below.Length > 0 ? 1.95 : 1.5), line = size / 11;
+        double small = size * 0.42, line = size / 11;
+        var (width, height) = StampSize(text, below, size);
         var look = new StringBuilder($"{color.Stroke} {color.Fill} {N(line)} w\n{Shapes.Rounded(line, line, width - line * 2, height - line * 2, size * 0.22)} S\n");
         void Say(string what, double at, double y)
         {
-            double x = (width - Measure(what, at)) / 2;
+            double x = (width - StampWidth(what, at)) / 2;
             if (StandardFont.CanWrite(what))
                 look.Append(CultureInfo.InvariantCulture, $"BT /Bold {N(at)} Tf {N(x)} {N(y)} Td {Fields.Literal(StandardFont.Encode(what))} Tj ET\n");
             else if (Fields.Shaper?.Outline(what, at) is { } path)
@@ -324,7 +331,7 @@ public static class Notes
         var place = new RectD(middle.X - width / 2, middle.Y - height / 2, middle.X + width / 2, middle.Y + height / 2);
         double x = Math.Clamp(place.Left, 0, Math.Max(0, shape.Width - width)) - place.Left, y = Math.Clamp(place.Top, 0, Math.Max(0, shape.Height - height)) - place.Top;
         place = new RectD(place.Left + x, place.Top + y, place.Right + x, place.Bottom + y);
-        var fonts = new PdfDict { ["Font"] = new PdfDict { ["Bold"] = new PdfDict { ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type1"), ["BaseFont"] = new PdfName(font), ["Encoding"] = new PdfName("WinAnsiEncoding") } } };
+        var fonts = new PdfDict { ["Font"] = new PdfDict { ["Bold"] = new PdfDict { ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type1"), ["BaseFont"] = new PdfName(StampFont), ["Encoding"] = new PdfName("WinAnsiEncoding") } } };
         return Add(edit, page, "Stamp", shape.ToFile(place), color, 1, below.Length > 0 ? text + "\n" + below : text, author, new PdfDict { ["Subj"] = PdfString.Text(text) }, look.ToString(), fonts, PdfArray.Numbers(0, 0, width, height), Upright(shape, width, height));
     }
 

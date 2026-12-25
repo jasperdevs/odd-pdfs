@@ -198,7 +198,7 @@ public sealed class PdfDocument : IDisposable
                     {
                         clean = Clean(View, _source.Length);
                         file = PdfFile.Load(clean);
-                        view = new PdfView(clean, null, file);
+                        view = new PdfView(clean, null, file) { Turn = _turn };
                         pages = Pages.List(file);
                         if (pages.Count != view.PageCount)
                             throw new PdfFormatException("The file is too broken to change.");
@@ -452,10 +452,47 @@ public sealed class PdfDocument : IDisposable
         _now++;
     }
 
+    private int _turn;
+
+    private PdfView Look(int turn) => new(_file?.IsChanged == true ? new JoinedSource(_source, PdfWriter.WriteChanges(_file)) : _source, _password, _file) { Turn = turn };
+
+    /// <summary>All pages are shown turned by this, in degrees. That is only a way to look at them, and is not saved.</summary>
+    public int Turn
+    {
+        get => _turn;
+        set
+        {
+            value = (value % 360 + 360) % 360;
+            if (value == _turn)
+                return;
+            lock (_gate)
+            {
+                var view = Look(value);
+                View.Dispose();
+                (_turn, View, _sizes) = (value, view, null);
+            }
+
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Does something with the pages as they are in the file, and not as they are turned for looking at them.</summary>
+    public T AsItIs<T>(Func<PdfView, T> work)
+    {
+        if (_turn == 0)
+            return work(View);
+        PdfView plain;
+        lock (_gate)
+            plain = Look(0);
+
+        using (plain)
+            return work(plain);
+    }
+
     /// <summary>Makes the view that of the file as it is now.</summary>
     private void Show(Action<PdfView, PdfView>? check = null)
     {
-        var view = new PdfView(_file!.IsChanged ? new JoinedSource(_source, PdfWriter.WriteChanges(_file)) : _source, _password, _file);
+        var view = Look(_turn);
         try
         {
             check?.Invoke(View, view);
@@ -550,10 +587,103 @@ public sealed class PdfDocument : IDisposable
         return done;
     }
 
+    /// <summary>
+    /// Writes something else in every place where a text stands. Places that can't be changed stay as they are, and all
+    /// others are one change.
+    /// </summary>
+    /// <returns>How many places there were, and what stayed.</returns>
+    public (int Count, IReadOnlyList<(int Page, TextProblem Problem)> Left) ReplaceText(string name, string find, string with, IEnumerable<int> pages, bool wholeWords = false, bool exact = false, IProgress<double>? progress = null, CancellationToken stop = default)
+    {
+        var left = new List<(int, TextProblem)>();
+        int count = 0;
+        var wanted = pages.Distinct().ToList();
+        // Finding the lines takes longer than finding the text, and most pages don't have it.
+        wanted = [.. wanted.Where(page => { stop.ThrowIfCancellationRequested(); return View.GetText(page).Find(find, wholeWords, exact).Count > 0; })];
+        lock (_gate)
+        {
+            HoldOn();
+            var (file, before) = (File, File.Current);
+            var (list, view) = (PageList, View);
+            try
+            {
+                for (int i = 0; i < wanted.Count; i++)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    progress?.Report((double)i / wanted.Count);
+                    int page = wanted[i];
+                    var shape = view.GetShape(page);
+                    var changed = new List<(RectD, RectD, string)>();
+                    int found = 0;
+                    var sofar = file.Current;
+                    foreach (var line in TextLines.List(file, list[page], shape))
+                    {
+                        var places = new PageText(line.Text, new RectD[line.Text.Length]).Find(find, wholeWords, exact);
+                        if (places.Count == 0)
+                            continue;
+                        string text = line.Text;
+                        foreach (var (start, length) in places.OrderByDescending(place => place.Start))
+                            text = text[..start] + with + text[(start + length)..];
+                        if (text == line.Text)
+                            continue;
+                        var good = file.Current;
+                        try
+                        {
+                            if (line.Problem != TextProblem.None)
+                                throw new TextProblemException(line.Problem);
+                            var edit = file.Begin();
+                            var done = TextLines.Change(edit, list[page], shape, line, text);
+                            edit.Commit();
+                            changed.Add((line.Area.Union(done.Area).Grow(line.Size * 0.4 + 1), done.Area, text));
+                            found += places.Count;
+                        }
+                        catch (TextProblemException ex)
+                        {
+                            file.GoTo(good);
+                            left.Add((page, ex.Problem));
+                        }
+                    }
+
+                    if (changed.Count == 0)
+                        continue;
+                    using (var after = Look(_turn))
+                        if (!TextCheck.IsFine(view, after, page, changed))
+                        {
+                            file.GoTo(sofar);
+                            left.Add((page, TextProblem.Unsafe));
+                            continue;
+                        }
+
+                    count += found;
+                }
+
+                if (count == 0)
+                {
+                    file.GoTo(before);
+                    return (0, left);
+                }
+
+                Show();
+            }
+            catch
+            {
+                file.GoTo(before);
+                throw;
+            }
+
+            Remember(new Moment(name, file.Current, Lock, false, false));
+        }
+
+        Changed?.Invoke();
+        return (count, left);
+    }
+
     /// <summary>Blacks out these areas for good.</summary>
     /// <returns>The pages where the same can still be read: elsewhere in the text, in a form, or in text that was put there.</returns>
     public IReadOnlyList<int> BlackOut(string name, IReadOnlyDictionary<int, IReadOnlyList<RectD>> areas, IProgress<double>? progress = null)
     {
+        // The page is made anew as it is shown, and would be turned twice.
+        if (_turn != 0)
+            throw new InvalidOperationException("The pages are only turned for looking at them.");
         var pages = PageList;
         var view = View;
         var texts = new List<string>();
@@ -753,7 +883,7 @@ public sealed class PdfDocument : IDisposable
         View.Dispose();
         _source.Dispose();
         (_source, _password, _own, _isHeld) = (new FileSource(Path!), password, null, false);
-        View = new PdfView(_source, _password);
+        View = new PdfView(_source, _password) { Turn = _turn };
         SignatureCount = View.SignatureCount;
         _file = null;
         _moments.Clear();

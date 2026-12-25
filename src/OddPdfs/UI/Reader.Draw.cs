@@ -47,6 +47,41 @@ internal sealed partial class Reader
         Redraw();
     }
 
+    private (int Page, IReadOnlyList<RectD> Areas) _spoken = (-1, []);
+
+    /// <summary>The sentence that is read out loud now. Page -1 is none.</summary>
+    public void ShowSpoken(int page, IReadOnlyList<RectD> areas)
+    {
+        _spoken = (page, areas);
+        if (page >= 0 && areas.Count > 0)
+            Reveal(page, areas.Aggregate((a, b) => a.Union(b)));
+        Redraw();
+    }
+
+    /// <summary>Where reading out loud begins: at the selected text, or at what is at the top of the window.</summary>
+    public (int Page, int Place) WhereToRead()
+    {
+        if (HasSelection && _selectFrom is { } a && _selectTo is { } b)
+            return a.Page < b.Page || a.Page == b.Page && a.Place < b.Place ? a : b;
+        var (page, at) = PageAt(new Point(_scroller.ViewportWidth / 2, 8));
+        return page < _current ? (_current, 0) : (page, at.Y <= 0 ? 0 : _file.Renderer.TextOf(page).PlaceAt(new PointD(0, at.Y)) ?? 0);
+    }
+
+    /// <summary>Where a new chapter leads: to the selected text, or to the page that is read. Its first words are a name for it.</summary>
+    public (int Page, double Y, string Words) PlaceForChapter()
+    {
+        if (HasSelection && _selectFrom is { } a && _selectTo is { } b)
+        {
+            int page = Math.Min(a.Page, b.Page);
+            var (start, length) = SelectedOn(page);
+            var lines = _file.Renderer.TextOf(page).LinesOf(start, length);
+            string words = System.Text.RegularExpressions.Regex.Replace(SelectedText, @"\s+", " ").Trim();
+            return (page, lines.Count > 0 ? Math.Max(0, lines[0].Top - 6) : 0, words.Length > 80 ? words[..80].TrimEnd() : words);
+        }
+
+        return (_current, 0, "");
+    }
+
     /// <summary>What the pages lie on.</summary>
     internal static Color Desk => Theme.Contrast is not null ? Theme.BgPrimary : Theme.IsDark ? Color.FromRgb(24, 24, 25) : Color.FromRgb(233, 233, 236);
 
@@ -76,7 +111,7 @@ internal sealed partial class Reader
 
     private void Draw(DrawingContext drawing, Size size)
     {
-        drawing.DrawRectangle(Paint(Desk), null, new Rect(size));
+        drawing.DrawRectangle(Paint(_isShow ? Colors.Black : Desk), null, new Rect(size));
         if (_sizes.Length == 0)
             return;
         bool dark = IsDark;
@@ -114,7 +149,7 @@ internal sealed partial class Reader
     {
         void Fill(RectD area, Brush brush) => drawing.DrawRectangle(brush, null, ToView(area, place, _scale));
 
-        if (_tool is Tool.Select or Tool.Text && _file.Fields is { Count: > 0 } fields)
+        if (_tool is Tool.Select or Tool.Text or Tool.Field && _file.Fields is { Count: > 0 } fields)
         {
             var brush = Paint(Fillable);
             foreach (var field in fields)
@@ -128,6 +163,14 @@ internal sealed partial class Reader
             for (int i = 0; i < hits.Count; i++)
                 foreach (var area in hits[i])
                     Fill(area, _hit == (page, i) ? now : brush);
+        }
+
+        if (_spoken.Page == page)
+        {
+            var accent = AccentColor;
+            var brush = Paint(Color.FromArgb(60, accent.R, accent.G, accent.B));
+            foreach (var area in _spoken.Areas)
+                Fill(area.Grow(1), brush);
         }
 
         if (SelectedOn(page) is { Length: > 0 } range && _file.Renderer.TextIfRead(page) is { } text)
@@ -147,6 +190,7 @@ internal sealed partial class Reader
                 drawing.DrawRectangle(brush, pen, ToView(mark, place, _scale));
         }
 
+        DrawEditing(drawing, page, place);
         if (_note is { } note && note.Page == page)
             DrawFrame(drawing, ToView(_noteArea, place, _scale), CanResize(note));
     }

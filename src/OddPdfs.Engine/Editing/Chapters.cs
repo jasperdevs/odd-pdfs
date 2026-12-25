@@ -118,6 +118,22 @@ public static class Chapters
         return path;
     }
 
+    /// <summary>Behind the last chapter of the first level that begins before it, so that the list stays in order.</summary>
+    /// <param name="outline">The chapters as they are now.</param>
+    public static IReadOnlyList<int> AddInOrder(PdfFile.Edit edit, IReadOnlyList<Viewing.OutlineItem> outline, string title, PdfRef page, int number, PageShape shape, double y)
+    {
+        int before = -1;
+        for (int i = 0; i < outline.Count; i++)
+            if (outline[i].Page >= 0 && (outline[i].Page < number || outline[i].Page == number && (outline[i].Y ?? 0) <= y))
+                before = i;
+        var made = Add(edit, title, page, shape, y, before >= 0 ? [before] : null);
+        // Before all others there is nothing to put it behind, so it goes up from the end.
+        if (before < 0)
+            while (Move(edit, made, ChapterMove.Up) is { } higher)
+                made = higher;
+        return made;
+    }
+
     public static void Rename(PdfFile.Edit edit, IReadOnlyList<int> path, string title)
     {
         var (parent, index) = Find(Read(edit), path);

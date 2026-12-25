@@ -1,0 +1,261 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OddPdfs.Engine;
+using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+using OddPdfs.Services;
+using OddSnap.Helpers;
+using OddSnap.Services;
+using OddSnap.UI;
+
+namespace OddPdfs.UI;
+
+/// <summary>What the tools for changing pages do once someone has chosen where.</summary>
+internal sealed partial class FileView
+{
+    private ReadingBar _reading = null!;
+    private ShowWindow? _show;
+
+    private void HookEditing()
+    {
+        _reading = new ReadingBar(this);
+        _middle.Children.Insert(0, _reading.Docked(Dock.Bottom));
+        Panel.ReplaceAllWanted += (find, with, whole, exact) => _ = ReplaceAllAsync(find, with, whole, exact);
+        Reader.LinkWanted += ChangeLink;
+        Reader.SnapWanted += (page, area) => _ = SnapAsync(page, area);
+    }
+
+    /// <summary>For the tools of the menus, which work on the pages and not on the small pictures of them.</summary>
+    public void Use(Tool tool)
+    {
+        if (IsOrganizing)
+            Organize(false);
+        Reader.Tool = tool;
+        Reader.KeyTarget.Focus();
+    }
+
+    // Text
+
+    public async Task ReplaceAllAsync(string find, string with, bool whole, bool exact)
+    {
+        if (find.Length == 0 || !File.MayStart(Rights.Change))
+            return;
+        Reader.EndTyping();
+        File.Prepare();
+        try
+        {
+            string name = T("Replace all");
+            int pages = File.PageCount;
+            var result = await Busy(T("Changing the text..."), (progress, stop) => (object)File.Document.ReplaceText(name, find, with, Enumerable.Range(0, pages), whole, exact, progress, stop), canStop: true);
+            if (result is not (int count, IReadOnlyList<(int Page, TextProblem Problem)> left))
+                return;
+            if (count > 0)
+                Say(Ui.Count(count, "1 place changed", "{0} places changed"));
+            if (left.Count > 0)
+                Question.Tell(Owner, count > 0 ? "Some places stay as they were" : "The text stays as it was", string.Join("\n\n", left.GroupBy(one => one.Problem).Select(why =>
+                    OpenFile.Explain(why.Key, "") + " " + Ui.T("Pages: {0}", PageRanges.Write([.. why.Select(one => one.Page).Distinct().Order()])))));
+            else if (count == 0)
+                Say(T("Nothing found"));
+        }
+        catch (Exception ex) when (ex is PdfFormatException or IOException or OutOfMemoryException or InvalidOperationException or ArgumentException or ArithmeticException)
+        {
+            AppDiagnostics.LogError("replace-all", ex);
+            Question.Tell(Owner, "That did not work", Ui.Explain(ex));
+        }
+    }
+
+    // Pictures of the page
+
+    public void ReplacePicture()
+    {
+        if (!File.MayStart(Rights.Change) || FilePicking.Open(Owner, "Replace picture", many: false, documents: false).FirstOrDefault() is not { } path)
+            return;
+        if (Signing.ReadPicture(Owner, path) is { } picture)
+            Reader.ReplacePicture(picture.Data);
+    }
+
+    public void SavePicture()
+    {
+        if (Reader.Chosen is not { What: PagePicture picture } piece || !File.May(Rights.Copy))
+            return;
+        if (FilePicking.Save(Owner, Path.GetFileNameWithoutExtension(File.Title) + " " + T("Picture") + ".png", ".png") is not { } to)
+            return;
+        try
+        {
+            byte[] data = File.Document.AsItIs(view => Pictures.ToPng(view.DrawPart(piece.Page, piece.Area, Math.Clamp(picture.Width / Math.Max(1, piece.Area.Width), 1, 8))));
+            SafeFile.Write(to, stream => stream.Write(data), replace: true);
+            Say(T("Saved"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PdfFormatException or OutOfMemoryException)
+        {
+            Question.Tell(Owner, "That did not work", Ui.Explain(ex));
+        }
+    }
+
+    private async Task SnapAsync(int page, RectD area)
+    {
+        if (!File.May(Rights.Copy))
+            return;
+        try
+        {
+            const int dpi = 200;
+            var view = File.Document.View;
+            var picture = await Task.Run(() => view.DrawPart(page, area, dpi / 72d));
+            var image = BitmapSource.Create(picture.Width, picture.Height, dpi, dpi, PixelFormats.Bgr32, null, picture.Pixels, picture.Width * 4);
+            image.Freeze();
+            await Copying.SetPicture(image);
+            Say(T("Copied as a picture"));
+            Reader.Tool = Tool.Select;
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.LogWarning("copy.part", ex.Message, ex);
+        }
+    }
+
+    // Links
+
+    private void ChangeLink(int page, RectD area, PageLink? link)
+    {
+        if (!File.MayStart(Rights.Change) || LinkDialog.Ask(Owner, link, File.PageCount, page) is not { } wanted)
+            return;
+        var view = File.Document.View;
+        var shape = view.GetShape(page);
+        if (wanted.IsRemoved)
+        {
+            bool isGone = false;
+            File.Edit("Remove link", (edit, pages) => isGone = Links.Remove(edit, pages[page], shape, area));
+            // PDFium also finds addresses that are only written there.
+            if (!isGone)
+                Say(T("This is an address in the text. It works as a link because of how it is written."));
+            return;
+        }
+
+        if (wanted.Address is { } address)
+            File.Edit("Link", (edit, pages) => Links.Add(edit, pages[page], shape, area, address));
+        else if (wanted.Page is { } target)
+            File.Edit("Link", (edit, pages) => Links.Add(edit, pages[page], shape, area, pages[target], view.GetShape(target)));
+    }
+
+    // Cropping
+
+    public bool IsCropped
+    {
+        get
+        {
+            try
+            {
+                return Engine.Editing.Crop.IsSet(File.Document.File, File.Document.PageList[Reader.CurrentPage]);
+            }
+            catch (PdfFormatException)
+            {
+                return false;
+            }
+        }
+    }
+
+    public void Crop(bool all)
+    {
+        if (Reader.CropArea is not { } crop)
+            return;
+        var view = File.Document.View;
+        var sizes = File.Document.Sizes;
+        var (width, height) = sizes[crop.Page];
+        if (File.Edit("Crop", (edit, pages) =>
+        {
+            foreach (int page in all ? Enumerable.Range(0, pages.Count) : [crop.Page])
+            {
+                // On a page with another size it is the same part of it.
+                double x = sizes[page].Width / width, y = sizes[page].Height / height;
+                Engine.Editing.Crop.Set(edit, pages[page], view.GetShape(page), new RectD(crop.Area.Left * x, crop.Area.Top * y, crop.Area.Right * x, crop.Area.Bottom * y));
+            }
+        }))
+            Reader.Tool = Tool.Select;
+    }
+
+    public async Task CropWhiteAsync()
+    {
+        int only = Reader.CurrentPage;
+        int answer = File.PageCount == 1 ? 2 : Question.Ask(Owner, "Cut off white edges", T("Everything that is on the pages stays visible, with a little room around it."), "Cancel", "This page", "All pages");
+        if (answer == 0 || !File.MayStart(Rights.Change))
+            return;
+        bool all = answer == 2;
+        var view = File.Document.View;
+        int count = File.PageCount;
+        var areas = await Busy(T("Looking for the edges..."), (progress, stop) =>
+        {
+            var found = new Dictionary<int, RectD>();
+            foreach (int page in all ? Enumerable.Range(0, count) : [only])
+            {
+                stop.ThrowIfCancellationRequested();
+                if (Engine.Editing.Crop.Find(view, page) is { } area)
+                    found[page] = area;
+                progress.Report((page + 1d) / count);
+            }
+
+            return found;
+        }, canStop: true);
+        if (areas is not { Count: > 0 })
+            return;
+        var shapes = areas.Keys.ToDictionary(page => page, view.GetShape);
+        if (File.Edit("Crop", (edit, pages) =>
+        {
+            foreach (var (page, area) in areas)
+                Engine.Editing.Crop.Set(edit, pages[page], shapes[page], area);
+        }))
+            Reader.Tool = Tool.Select;
+    }
+
+    public void Uncrop() => File.Edit("Show whole pages again", (edit, pages) =>
+    {
+        foreach (var page in pages)
+            if (Engine.Editing.Crop.IsSet(edit.File, page))
+                Engine.Editing.Crop.Clear(edit, page);
+    });
+
+    // Chapters
+
+    public void AddChapter() => Panel.AddChapter();
+
+    // Showing and reading
+
+    public void ShowFullScreen()
+    {
+        if (_show is not null)
+        {
+            _show.Close();
+            return;
+        }
+
+        if (IsOrganizing)
+            Organize(false);
+        _reading.Stop();
+        _show = ShowWindow.Open(this);
+        _show.Closed += (_, _) => _show = null;
+    }
+
+    internal ShowWindow? Show => _show;
+
+    public void ReadAloud()
+    {
+        if (IsOrganizing)
+            Organize(false);
+        _ = _reading.StartAsync();
+    }
+
+    internal bool IsReading => _reading.IsOpen;
+    public void StopReading() => _reading.Stop();
+
+    public void TurnView(int degrees)
+    {
+        Reader.EndTyping();
+        Reader.FinishStrokes();
+        File.TurnView(degrees);
+    }
+}

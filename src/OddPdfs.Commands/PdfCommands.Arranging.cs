@@ -65,7 +65,7 @@ public static partial class PdfCommands
         },
         new("pictures FILE...", "Saves pages as pictures.", run => MakePictures(run, host))
         {
-            Options = [new("--kind png|jpeg", "png keeps every detail, jpeg makes smaller files"), new("--dpi NUMBER", "how sharp, from 36 to 1200. 150 if you don't say"), Work.Pages, .. Work.Makes],
+            Options = [new("--kind png|jpeg", "png keeps every detail, jpeg makes smaller files"), new("--dpi NUMBER", "how sharp, from 36 to 1200. 150 if you don't say"), new("--area X,Y,WIDTH,HEIGHT", "only this part of each page, such as 20mm,20mm,80mm,50mm"), Work.Pages, .. Work.Makes],
             Examples = ["pictures slides.pdf -o pictures", "pictures slides.pdf --pages 1 -o cover.png", "pictures *.pdf --kind jpeg --dpi 96 -o previews"],
         },
     ];
@@ -315,7 +315,7 @@ public static partial class PdfCommands
                 {
                     run.Stop.ThrowIfCancellationRequested();
                     run.Progress(i, pages.Count, file);
-                    byte[] data = PageAsPicture(view, pages[i], dpi, jpeg);
+                    byte[] data = PageAsPicture(view, pages[i], dpi, jpeg, run.Value("--area") is { } area ? Places.Area("--area", $"{pages[i] + 1}:{area}", view).Area : null);
                     work.Save(data, work.Target(output, file, many: !isOne, name: $"{name} {(pages[i] + 1).ToString(digits, CultureInfo.InvariantCulture)}{(jpeg ? ".jpg" : ".png")}"));
                 }
             });
@@ -325,12 +325,12 @@ public static partial class PdfCommands
     }
 
     /// <summary>What the window saves as well.</summary>
-    internal static byte[] PageAsPicture(PdfView view, int page, double dpi, bool jpeg)
+    internal static byte[] PageAsPicture(PdfView view, int page, double dpi, bool jpeg, RectD? area = null)
     {
         var (width, height) = view.GetSize(page);
         // What no program could open any more.
         double scale = Math.Min(dpi / 72, Math.Sqrt(120e6 / Math.Max(1, width * height)));
-        var picture = view.DrawPage(page, scale);
+        var picture = area is { } part ? view.DrawPart(page, part, scale) : view.DrawPage(page, scale);
         return jpeg ? Pictures.ToJpeg(picture) : Pictures.ToPng(picture);
     }
 }

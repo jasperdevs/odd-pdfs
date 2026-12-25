@@ -92,29 +92,39 @@ internal static class Signing
     /// <summary>Any picture, which stays as it is.</summary>
     public static void AddPicture(FileView view)
     {
-        if (!view.File.May(Rights.Annotate) || FilePicking.Open(view.File.Window, "Add a picture", many: false, documents: false).FirstOrDefault() is not { } path)
+        if (!view.File.May(Rights.Annotate) || FilePicking.Open(view.File.Window, "Add a picture", many: false, documents: false).FirstOrDefault() is not { } path || ReadPicture(view.File.Window, path) is not { } picture)
             return;
+        if (view.IsOrganizing)
+            view.Organize(false);
+        var (data, read) = picture;
+        var image = Bitmap(read);
+        double ratio = (double)read.Height / read.Width;
+        view.Reader.Take(new Placeable("Picture", ratio, ratio > 1 ? 200 / ratio : 200, (drawing, area) => drawing.DrawImage(image, area), (edit, page, shape, area) =>
+            Notes.Stamp(edit, page, shape, area, Pictures.Add(edit, data)!.Value.Reference, Ui.T("Picture"), SettingsStore.Now.Author)));
+    }
+
+    /// <summary>A picture the way it is seen, or null after saying why it can't be used.</summary>
+    public static (byte[] Data, Pictures.Raw Read)? ReadPicture(Window? window, string path)
+    {
         try
         {
             byte[] data = System.IO.File.ReadAllBytes(path);
             if (Pictures.Read(data) is not { } read)
             {
-                Question.Tell(view.File.Window, "This picture can't be used", Ui.T("Its kind is not known here."));
-                return;
+                Question.Tell(window, "This picture can't be used", Ui.T("Its kind is not known here."));
+                return null;
             }
 
             // A camera notes how it was held. The picture itself lies on its side then.
             int turn = Pictures.TurnOf(data);
             if (turn != 0)
                 data = Pictures.ToPng(read = Pictures.Turn(read, turn));
-            var image = Bitmap(read);
-            double ratio = (double)read.Height / read.Width;
-            view.Reader.Take(new Placeable("Picture", ratio, ratio > 1 ? 200 / ratio : 200, (drawing, area) => drawing.DrawImage(image, area), (edit, page, shape, area) =>
-                Notes.Stamp(edit, page, shape, area, Pictures.Add(edit, data)!.Value.Reference, Ui.T("Picture"), SettingsStore.Now.Author)));
+            return (data, read);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Question.Tell(view.File.Window, "This picture can't be used", Ui.Explain(ex));
+            Question.Tell(window, "This picture can't be used", Ui.Explain(ex));
+            return null;
         }
     }
 
@@ -277,7 +287,7 @@ internal sealed class SignatureDialog : Dialog
         for (int i = 0; i < Inks.Length; i++)
         {
             string ink = Inks[i];
-            _inks.Children.Add(new Swatch(ink, T(names[i]), ink == _ink, () => { _ink = ink; Update(); }));
+            _inks.Children.Add(new ColorButton(ink, T(names[i]), ink == _ink, () => { _ink = ink; Update(); }));
         }
 
         for (int i = 0; i < _fonts.Count; i++)
@@ -354,24 +364,24 @@ internal sealed class SignatureDialog : Dialog
         window.Choose(way);
         return window;
     }
-
-    private sealed class Swatch : ToolButton
-    {
-        public Swatch(string color, string name, bool isChosen, Action clicked)
-            : base(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Theme.Brush(Ui.ToColor(color)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(1), BorderBrush = Theme.Brush(Color.FromArgb(90, 128, 128, 128)) }, name, clicked)
-        {
-            Width = Height = Sizes.ControlHeight;
-            ToolTip = name;
-            BorderThickness = new Thickness(2);
-            if (isChosen)
-                SetResourceReference(BorderBrushProperty, "AccentFillColorDefaultBrush");
-            else
-                BorderBrush = Brushes.Transparent;
-            AutomationProperties.SetHelpText(this, isChosen ? T("On") : "");
-        }
-    }
 }
 
+/// <summary>A color to choose.</summary>
+internal sealed class ColorButton : ToolButton
+{
+    public ColorButton(string color, string name, bool isChosen, Action clicked)
+        : base(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Theme.Brush(Ui.ToColor(color)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(1), BorderBrush = Theme.Brush(Color.FromArgb(90, 128, 128, 128)) }, name, clicked)
+    {
+        Width = Height = Sizes.ControlHeight;
+        ToolTip = name;
+        BorderThickness = new Thickness(2);
+        if (isChosen)
+            SetResourceReference(BorderBrushProperty, "AccentFillColorDefaultBrush");
+        else
+            BorderBrush = Brushes.Transparent;
+        AutomationProperties.SetHelpText(this, isChosen ? Ui.T("On") : "");
+    }
+}
 /// <summary>A piece of paper to sign on.</summary>
 internal sealed class DrawPad : System.Windows.Controls.Panel
 {

@@ -133,8 +133,128 @@ public sealed class CommandTests : IDisposable
         var said = await _desk.Works("pictures", a, "--dpi", "72", "-o", In("pictures"));
         Assert.Equal(2, said.Lines.Length);
         Assert.Equal((400, 300), Pictures.Read(File.ReadAllBytes(said.Lines[0])) is { } read ? (read.Width, read.Height) : default);
+        await _desk.Works("pictures", a, "--pages", "1", "--dpi", "72", "--area", "10,20,50,30", "-o", In("part.png"));
+        Assert.Equal((50, 30), Pictures.Read(File.ReadAllBytes(In("part.png"))) is { } part ? (part.Width, part.Height) : default);
         await _desk.Works("pictures", a, "--pages", "1", "--kind", "jpeg", "-o", In("cover.jpg"));
         Assert.Equal([0xFF, 0xD8], File.ReadAllBytes(In("cover.jpg"))[..2]);
+    }
+
+    // Making
+
+    [Fact]
+    public async Task Text_is_changed_everywhere_or_not_at_all()
+    {
+        string a = _desk.Pages("a.pdf", "The red house", "A blue door", "red and red");
+        await _desk.Works("change-text", a, "--find", "red", "--with", "green", "-o", In("new.pdf"));
+        Assert.Equal(["The green house", "A blue door", "green and green"], _desk.Texts("new.pdf"));
+        await _desk.Works("change-text", a, "--find", "RED", "--remove", "--pages", "3", "-o", In("none.pdf"));
+        Assert.Equal(["The red house", "A blue door", "and"], _desk.Texts("none.pdf").Select(text => text.Trim()));
+        var said = await _desk.Do(["change-text", a, "--find", "yellow", "--with", "x", "-o", In("not.pdf")]);
+        Assert.Equal(1, said.Code);
+        Assert.False(File.Exists(In("not.pdf")));
+        Assert.Equal(2, (await _desk.Do(["change-text", a, "--find", "red", "-o", In("not.pdf")])).Code);
+    }
+
+    [Fact]
+    public async Task Pictures_of_pages_are_listed_moved_and_removed()
+    {
+        await _desk.Works("merge", _desk.Pages("a.pdf", "one"), _desk.Put("c.png", Drawing()), "-o", In("both.pdf"));
+        var picture = (await _desk.Works("page-pictures", In("both.pdf"), "--json")).Json.Single();
+        Assert.Equal((1, 2, 60, 30), (picture.GetProperty("number").GetInt32(), picture.GetProperty("page").GetInt32(), picture.GetProperty("width").GetInt32(), picture.GetProperty("height").GetInt32()));
+        await _desk.Works("change-picture", In("both.pdf"), "1", "--at", "5,6", "--width", "20", "-o", In("moved.pdf"));
+        var area = (await _desk.Works("page-pictures", In("moved.pdf"), "--json")).Json.Single().GetProperty("area");
+        Assert.Equal((5, 6, 20, 10), (area.GetProperty("left").GetDouble(), area.GetProperty("top").GetDouble(), area.GetProperty("width").GetDouble(), area.GetProperty("height").GetDouble()));
+        await _desk.Works("change-picture", In("both.pdf"), "1", "--with", _desk.Put("d.png", Drawing(80, 40)), "-o", In("other.pdf"));
+        Assert.Equal(80, (await _desk.Works("page-pictures", In("other.pdf"), "--json")).Json.Single().GetProperty("width").GetInt32());
+        await _desk.Works("change-picture", In("both.pdf"), "1", "--remove", "-o", In("gone.pdf"));
+        Assert.Empty((await _desk.Do(["page-pictures", In("gone.pdf")])).Lines);
+    }
+
+    [Fact]
+    public async Task Pages_are_cropped_and_made_whole_again()
+    {
+        string a = _desk.Pages("a.pdf", "one", "two");
+        (double, double) Size(string name, int page)
+        {
+            using var document = PdfDocument.Open(In(name));
+            var (width, height) = document.View.GetSize(page);
+            return (Math.Round(width), Math.Round(height));
+        }
+
+        await _desk.Works("crop", a, "--area", "10,20,200,100", "--pages", "2", "-o", In("new.pdf"));
+        Assert.Equal((200, 100), Size("new.pdf", 1));
+        Assert.Equal((400, 300), Size("new.pdf", 0));
+        await _desk.Works("crop", In("new.pdf"), "--whole", "-o", In("whole.pdf"));
+        Assert.Equal((400, 300), Size("whole.pdf", 1));
+        await _desk.Works("crop", a, "--white", "-o", In("white.pdf"));
+        Assert.True(Size("white.pdf", 0).Item1 < 200);
+        Assert.Equal(2, (await _desk.Do(["crop", a, "-o", In("x.pdf")])).Code);
+    }
+
+    [Fact]
+    public async Task A_stamp_is_a_note_on_the_page()
+    {
+        string a = _desk.Pages("a.pdf", "one", "two");
+        await _desk.Works("stamp", a, "--text", "Paid", "--date", "--page", "2", "--color", "green", "-o", In("new.pdf"));
+        Assert.Equal(2, (await _desk.Works("notes", In("new.pdf"), "--json")).Json.Single().GetProperty("page").GetInt32());
+    }
+
+    [Fact]
+    public async Task Chapters_are_added_changed_and_deleted()
+    {
+        string a = _desk.Pages("a.pdf", "one", "two", "three");
+        async Task<string> Now(string name) => string.Join("|", (await _desk.Do(["contents", In(name)])).Lines.Select(line => line.Trim()));
+        await _desk.Works("add-chapter", a, "Third", "--page", "3", "-o", In("1.pdf"));
+        await _desk.Works("add-chapter", In("1.pdf"), "First", "-o", In("2.pdf"));
+        Assert.Equal("1  First  1|2  Third  3", await Now("2.pdf"));
+        await _desk.Works("add-chapter", In("2.pdf"), "Inside", "--page", "2", "--in", "1", "-o", In("3.pdf"));
+        Assert.Equal("1  First  1|1.1  Inside  2|2  Third  3", await Now("3.pdf"));
+        await _desk.Works("change-chapter", In("3.pdf"), "1.1", "--title", "Second", "--to", "out", "-o", In("4.pdf"));
+        Assert.Equal("1  First  1|2  Second  2|3  Third  3", await Now("4.pdf"));
+        await _desk.Works("delete-chapters", In("4.pdf"), "1", "3", "-o", In("5.pdf"));
+        Assert.Equal("1  Second  2", await Now("5.pdf"));
+        Assert.NotEqual(0, (await _desk.Do(["change-chapter", In("4.pdf"), "7", "--title", "x", "-o", In("x.pdf")])).Code);
+    }
+
+    [Fact]
+    public async Task Links_are_added_and_deleted()
+    {
+        string a = _desk.Pages("a.pdf", "one", "two");
+        await _desk.Works("add-link", a, "--area", "1:10,200,50,20", "--address", "example.com", "-o", In("1.pdf"));
+        await _desk.Works("add-link", In("1.pdf"), "--area", "1:10,240,50,20", "--to", "last", "-o", In("2.pdf"));
+        var links = (await _desk.Works("links", In("2.pdf"), "--json")).Json;
+        Assert.Equal(["https://example.com", null], links.Select(link => link.GetProperty("address").GetString()?.TrimEnd('/')));
+        Assert.Equal(2, links[1].GetProperty("toPage").GetInt32());
+        await _desk.Works("delete-links", In("2.pdf"), "1", "-o", In("3.pdf"));
+        Assert.Single((await _desk.Works("links", In("3.pdf"))).Lines);
+        await _desk.Works("delete-links", In("2.pdf"), "--all", "-o", In("4.pdf"));
+        Assert.Empty((await _desk.Do(["links", In("4.pdf")])).Lines);
+    }
+
+    [Fact]
+    public async Task Fields_are_made_changed_filled_in_and_deleted()
+    {
+        string a = _desk.Pages("a.pdf", "one", "two");
+        await _desk.Works("add-field", a, "Town", "--area", "1:20,100,200,20", "-o", In("1.pdf"));
+        await _desk.Works("add-field", In("1.pdf"), "Size", "--kind", "dropdown", "--choices", "Small, Large", "--area", "2:20,100,200,20", "-o", In("2.pdf"));
+        await _desk.Works("change-field", In("2.pdf"), "Town", "--name", "City", "-o", In("3.pdf"));
+        await _desk.Works("fill", In("3.pdf"), "City=Rome", "Size=Large", "-o", In("4.pdf"));
+        var fields = (await _desk.Works("fields", In("4.pdf"), "--json")).Json;
+        Assert.Equal([("City", "Rome"), ("Size", "Large")], fields.Select(field => (field.GetProperty("name").GetString(), field.GetProperty("value").GetString())));
+        await _desk.Works("delete-fields", In("4.pdf"), "City", "-o", In("5.pdf"));
+        Assert.Single((await _desk.Works("fields", In("5.pdf"), "--json")).Json);
+        Assert.Equal(2, (await _desk.Do(["add-field", a, "X", "--kind", "dropdown", "--area", "1:20,100,200,20", "-o", In("x.pdf")])).Code);
+    }
+
+    [Fact]
+    public async Task What_a_file_says_about_itself_is_changed()
+    {
+        string a = _desk.Pages("a.pdf", "one");
+        await _desk.Works("about", a, "--title", "Grüner Garten", "--author", "Jane Doe", "-o", In("new.pdf"));
+        var said = (await _desk.Works("info", In("new.pdf"), "--json")).Json.Single();
+        Assert.Equal(("Grüner Garten", "Jane Doe"), (said.GetProperty("title").GetString(), said.GetProperty("author").GetString()));
+        await _desk.Works("about", In("new.pdf"), "--remove", "author", "-o", In("without.pdf"));
+        Assert.False((await _desk.Works("info", In("without.pdf"), "--json")).Json.Single().TryGetProperty("author", out var author) && author.GetString() is not null);
     }
 
     // Changing

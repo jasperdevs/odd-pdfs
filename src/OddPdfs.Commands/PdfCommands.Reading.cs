@@ -216,17 +216,19 @@ public static partial class PdfCommands
         {
             using var document = work.Open(file);
             var chapters = document.View.GetOutline();
-            void Show(IReadOnlyList<OutlineItem> items, int level)
+            void Show(IReadOnlyList<OutlineItem> items, int level, string before)
             {
-                foreach (var item in items)
+                for (int i = 0; i < items.Count; i++)
                 {
-                    run.Result(new ChapterResult(Work.NameOf(file), level, item.Title, item.Page >= 0 ? item.Page + 1 : null, item.Address), ResultJson.Default.ChapterResult,
-                        chapter => new string(' ', (chapter.Level - 1) * 2) + chapter.Title + (chapter.Page is { } page ? $"  {page}" : chapter.Address is { } address ? $"  {address}" : ""));
-                    Show(item.Children, level + 1);
+                    var item = items[i];
+                    string number = before + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    run.Result(new ChapterResult(Work.NameOf(file), level, item.Title, item.Page >= 0 ? item.Page + 1 : null, item.Address, number), ResultJson.Default.ChapterResult,
+                        chapter => new string(' ', (chapter.Level - 1) * 2) + chapter.Number + "  " + chapter.Title + (chapter.Page is { } page ? $"  {page}" : chapter.Address is { } address ? $"  {address}" : ""));
+                    Show(item.Children, level + 1, number + ".");
                 }
             }
 
-            Show(chapters, 1);
+            Show(chapters, 1, "");
             if (chapters.Count == 0)
                 run.Note($"{file} has no chapters.");
         });
@@ -239,10 +241,10 @@ public static partial class PdfCommands
         work.Each(file =>
         {
             using var document = work.Open(file);
-            foreach (int page in Places.Pages(run, document.View.PageCount))
-                foreach (var link in document.View.GetLinks(page))
-                    run.Result(new LinkResult(Work.NameOf(file), page + 1, link.Address is null ? link.Page + 1 : null, link.Address, Rounded(link.Area)), ResultJson.Default.LinkResult,
-                        found => $"page {found.Page}: {found.Address ?? $"page {found.ToPage}"}");
+            var pages = Places.Pages(run, document.View.PageCount).ToHashSet();
+            foreach (var (number, page, link) in LinksOf(document).Where(one => pages.Contains(one.Page)))
+                run.Result(new LinkResult(Work.NameOf(file), page + 1, link.Address is null ? link.Page + 1 : null, link.Address, Rounded(link.Area), number), ResultJson.Default.LinkResult,
+                    found => $"{found.Number,3}  page {found.Page}: {found.Address ?? $"page {found.ToPage}"}");
         });
         return Task.CompletedTask;
     }

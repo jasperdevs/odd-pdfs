@@ -31,7 +31,7 @@ internal sealed record Placeable(string Name, double Ratio, double Width, Action
 
 internal sealed partial class Reader
 {
-    private enum Drag { None, Pan, SelectText, MarkText, Pen, Box, MoveNote, ResizeNote }
+    private enum Drag { None, Pan, SelectText, MarkText, Pen, Box, MoveNote, ResizeNote, MovePiece, ResizePiece, MoveCrop, ResizeCrop }
 
     private Tool _tool = Tool.Select;
     private Drag _drag;
@@ -65,6 +65,8 @@ internal sealed partial class Reader
             FinishStrokes();
             EndTyping();
             _tool = value;
+            Choose(null);
+            _crop = null;
             if (value != Tool.Select)
             {
                 SelectNote(null);
@@ -273,8 +275,7 @@ internal sealed partial class Reader
     {
         if (_note is not { } note || !CanResize(note))
             return -1;
-        var corners = Corners(ToView(_noteArea, PlaceInView(note.Page), _scale));
-        return Array.FindIndex(corners, corner => (corner - p).Length <= HandleSize);
+        return CornerOf(note.Page, _noteArea, p);
     }
 
     // What happens on the pages
@@ -345,6 +346,18 @@ internal sealed partial class Reader
                 else
                     Begin(Drag.Box);
                 break;
+            case Tool.Edit or Tool.Field:
+                PressedToEdit(page, at, p);
+                break;
+            case Tool.Link:
+                PressedToLink(page, at);
+                break;
+            case Tool.Crop:
+                PressedToCrop(page, at, p);
+                break;
+            case Tool.Snap when IsOnPage(page, at):
+                Begin(Drag.Box);
+                break;
             case Tool.Text when IsOnPage(page, at):
                 TypeAt(page, at);
                 break;
@@ -361,7 +374,7 @@ internal sealed partial class Reader
     {
         _drag = drag;
         _surface.CaptureMouse();
-        if (drag is Drag.SelectText or Drag.MarkText or Drag.Box or Drag.MoveNote)
+        if (drag is Drag.SelectText or Drag.MarkText or Drag.Box or Drag.MoveNote or Drag.MovePiece)
             _autoScroll.Start();
     }
 
@@ -445,7 +458,7 @@ internal sealed partial class Reader
         if (_drag == Drag.None)
         {
             ShowCursor();
-            if (_tool == Tool.Place)
+            if (_tool is Tool.Place or Tool.Edit)
                 Redraw();
             return;
         }
@@ -486,8 +499,14 @@ internal sealed partial class Reader
                 _noteArea = new RectD(note.Area.Left + x, note.Area.Top + y, note.Area.Right + x, note.Area.Bottom + y);
                 Redraw();
                 break;
+            case Drag.MovePiece or Drag.ResizePiece when Chosen is { } piece:
+                MovePiece(piece, p);
+                break;
+            case Drag.MoveCrop or Drag.ResizeCrop:
+                MoveCrop(p);
+                break;
             case Drag.ResizeNote when _note is { } note:
-                _noteArea = Resized(note, Inside(note.Page, On(note.Page, p)));
+                _noteArea = Resized(note.Area, note.Kind is NoteKind.Picture or NoteKind.Ink, Inside(note.Page, On(note.Page, p)));
                 Redraw();
                 break;
         }
@@ -513,15 +532,14 @@ internal sealed partial class Reader
         return new PointD(from.X + Math.CopySign(side, x), from.Y + Math.CopySign(side, y));
     }
 
-    private RectD Resized(Note note, PointD to)
+    private RectD Resized(RectD a, bool keepsRatio, PointD to)
     {
         const double least = 8;
-        var a = note.Area;
         // The corner across from it stays where it is.
         bool left = _corner is 0 or 3, top = _corner is 0 or 1;
         double x = left ? a.Right : a.Left, y = top ? a.Bottom : a.Top;
         double width = Math.Max(least, left ? x - to.X : to.X - x), height = Math.Max(least, top ? y - to.Y : to.Y - y);
-        if (note.Kind is NoteKind.Picture or NoteKind.Ink)
+        if (keepsRatio)
         {
             double ratio = a.Height / Math.Max(0.01, a.Width);
             width = Math.Max(least, Math.Max(width, height / Math.Max(0.01, ratio)));
@@ -558,6 +576,12 @@ internal sealed partial class Reader
             case Drag.Box:
                 PutShape();
                 break;
+            case Drag.MovePiece or Drag.ResizePiece when Chosen is { } piece:
+                PutPiece(piece, _pieceArea);
+                break;
+            case Drag.MoveCrop or Drag.ResizeCrop:
+                ChoiceChanged?.Invoke();
+                break;
             case Drag.MoveNote or Drag.ResizeNote when _note is { } note && _noteArea != note.Area:
                 var area = _noteArea;
                 var shape = _file.Document.View.GetShape(note.Page);
@@ -581,7 +605,7 @@ internal sealed partial class Reader
     private void PointerLeft()
     {
         _pointer = null;
-        if (_tool == Tool.Place)
+        if (_tool is Tool.Place or Tool.Edit)
             Redraw();
     }
 
@@ -595,6 +619,8 @@ internal sealed partial class Reader
         _stroke.Clear();
         if (_note is { } note)
             _noteArea = note.Area;
+        if (Chosen is { } piece)
+            _pieceArea = piece.Area;
         Redraw();
     }
 
@@ -654,6 +680,26 @@ internal sealed partial class Reader
             return;
         }
 
+        if (_tool == Tool.Field)
+        {
+            MakeField(page, area);
+            return;
+        }
+
+        if (_tool is Tool.Link or Tool.Crop or Tool.Snap)
+        {
+            Redraw();
+            if (area.Width < 4 || area.Height < 4)
+                return;
+            if (_tool == Tool.Link)
+                LinkWanted?.Invoke(page, area, null);
+            else if (_tool == Tool.Snap)
+                SnapWanted?.Invoke(page, area);
+            else if (area is { Width: >= 10, Height: >= 10 })
+                CropArea = (page, area);
+            return;
+        }
+
         if (Math.Max(area.Width, area.Height) < 3)
             return;
         var kind = _tool switch { Tool.Oval => NoteKind.Oval, Tool.Line => NoteKind.Line, Tool.Arrow => NoteKind.Arrow, _ => NoteKind.Rectangle };
@@ -662,6 +708,9 @@ internal sealed partial class Reader
         var (from, to, now) = (_from, _to, SettingsStore.Now);
         _file.Edit(name, (edit, pages) => Notes.Shape(edit, pages[page], shape, kind, from, to, Ui.ToInk(now.PenColor), now.PenWidth, now.Author), Rights.Annotate, onlyNotes: true);
     }
+
+    /// <summary>Someone drew around what should be copied as a picture.</summary>
+    public event Action<int, RectD>? SnapWanted;
 
     private void PutDown(int page, PointD at, Placeable what)
     {
@@ -769,6 +818,12 @@ internal sealed partial class Reader
             case Key.Escape when _note is not null:
                 SelectNote(null);
                 break;
+            case Key.Escape when Chosen is not null:
+                Choose(null);
+                break;
+            case Key.Escape when _crop is not null:
+                CropArea = null;
+                break;
             case Key.Escape when HasSelection:
                 ClearSelection();
                 break;
@@ -777,6 +832,12 @@ internal sealed partial class Reader
                 break;
             case Key.Delete or Key.Back when _note is not null:
                 DeleteNote();
+                break;
+            case Key.Delete or Key.Back when Chosen is not null:
+                DeletePiece();
+                break;
+            case Key.Up or Key.Down or Key.Left or Key.Right when Chosen is { } piece && !control:
+                NudgePiece(piece, e.Key, shift ? 10 : 1);
                 break;
             case Key.Enter when _note is { Kind: NoteKind.Text } note:
                 TypeInto(note);
@@ -854,15 +915,28 @@ internal sealed partial class Reader
         _file.Edit("Move", (edit, _) => Notes.Place(edit, note.Reference, shape, area), Rights.Annotate, onlyNotes: true);
     }
 
+    /// <summary>It is in the way while pages are shown to others.</summary>
+    public bool IsPointerHidden
+    {
+        get => _isPointerHidden;
+        set
+        {
+            _isPointerHidden = value;
+            ShowCursor();
+        }
+    }
+
+    private bool _isPointerHidden;
+
     private void ShowCursor()
     {
-        _surface.Cursor = Wanted();
+        _surface.Cursor = IsPointerHidden ? Cursors.None : Wanted();
 
         Cursor Wanted()
         {
             if (_tool == Tool.Hand)
                 return Cursors.Hand;
-            if (_tool is Tool.Pen or Tool.Rectangle or Tool.Oval or Tool.Line or Tool.Arrow or Tool.BlackOut or Tool.Note)
+            if (_tool is Tool.Pen or Tool.Rectangle or Tool.Oval or Tool.Line or Tool.Arrow or Tool.BlackOut or Tool.Note or Tool.Snap)
                 return Cursors.Cross;
             if (_tool is Tool.Text or Tool.Highlight or Tool.Underline or Tool.StrikeOut)
                 return Cursors.IBeam;
@@ -870,6 +944,22 @@ internal sealed partial class Reader
                 return Cursors.SizeAll;
             if (_pointer is not { } p || _sizes.Length == 0)
                 return Cursors.Arrow;
+            if (_tool is Tool.Edit or Tool.Field or Tool.Link or Tool.Crop)
+            {
+                var (over, on) = PageAt(p);
+                int held = Chosen is { } piece ? CornerOf(piece.Page, _pieceArea, p) : _crop is { } crop ? CornerOf(crop.Page, crop.Area, p) : -1;
+                if (held >= 0)
+                    return held is 0 or 2 ? Cursors.SizeNWSE : Cursors.SizeNESW;
+                if (!IsOnPage(over, on))
+                    return Cursors.Arrow;
+                if (_tool == Tool.Edit)
+                    return LineToChange(over, on) is { } line ? line.Problem == TextProblem.None ? Cursors.IBeam : Cursors.Arrow : PieceAt(over, on) is not null ? Cursors.SizeAll : Cursors.Arrow;
+                if (_tool == Tool.Link)
+                    return LinksOf(over).Any(link => link.Area.Contains(on)) ? Cursors.Hand : Cursors.Cross;
+                return PieceAt(over, on) is not null || _crop is { } shown && shown.Page == over && shown.Area.Contains(on) ? Cursors.SizeAll : Cursors.Cross;
+            }
+
+
             if (CornerAt(p) is >= 0 and var corner)
                 return corner is 0 or 2 ? Cursors.SizeNWSE : Cursors.SizeNESW;
             var (page, at) = PageAt(p);

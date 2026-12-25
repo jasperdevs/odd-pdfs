@@ -185,7 +185,9 @@ internal static class AppThread
     {
         var top = Avalonia.Controls.TopLevel.GetTopLevel(((ViewSurface)window.Surface!).View)!;
         top.KeyPressQwerty(key, modifiers);
-        top.KeyReleaseQwerty(key, modifiers);
+        // Some keys close the window as soon as they are down.
+        if (top.PlatformImpl is not null)
+            top.KeyReleaseQwerty(key, modifiers);
         Settle();
     }
 

@@ -227,13 +227,13 @@ internal sealed class PicturesDialog : Dialog
         bool jpeg = _kind.SelectedIndex == 1;
         double dpi = Dpis[Math.Max(0, _dpi.SelectedIndex)];
         string name = Path.GetFileNameWithoutExtension(_view.File.Title), digits = new('0', _view.File.PageCount.ToString().Length);
-        var view = _view.File.Document.View;
+        var document = _view.File.Document;
         _isWorking = true;
         _save.IsEnabled = _pages.IsEnabled = _kind.IsEnabled = _dpi.IsEnabled = false;
         IProgress<int> progress = new Progress<int>(done => Say(Ui.T("{0} of {1}", done, pages.Count), working: true));
         try
         {
-            int count = await Task.Run(() =>
+            int count = await Task.Run(() => document.AsItIs(view =>
             {
                 int done = 0;
                 foreach (int page in pages)
@@ -247,7 +247,7 @@ internal sealed class PicturesDialog : Dialog
                 }
 
                 return done;
-            });
+            }));
             _isWorking = false;
             Close();
             _view.Say(Ui.Count(count, "1 picture saved", "{0} pictures saved"));
@@ -298,9 +298,20 @@ internal sealed class AboutFileDialog : Dialog
         Add("Size", document.Path is { } file && File.Exists(file) ? Ui.SizeOf(new FileInfo(file).Length) : null);
         Add("Pages", document.View.PageCount.ToString("N0", System.Globalization.CultureInfo.CurrentCulture));
         Add("Page size", PaperOf(width, height));
-        Add("Title", About("Title"));
-        Add("Author", About("Author"));
-        Add("Subject", About("Subject"));
+        var entries = new Dictionary<string, TextBox>();
+        foreach (string tag in (string[])["Title", "Author", "Subject", "Keywords"])
+        {
+            int row = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = Ui.Text(T(tag), quiet: true);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            var box = entries[tag] = Entry(document.View.GetAbout(tag));
+            box.Named(T(tag));
+            box.Margin = new Thickness(0, 0, 0, 6);
+            grid.Children.Add(label.At(row: row));
+            grid.Children.Add(box.At(column: 1, row: row));
+        }
+
         Add("Made with", About("Creator"));
         Add("Created", DateOf(About("CreationDate")));
         Add("Changed", DateOf(About("ModDate")));
@@ -310,9 +321,19 @@ internal sealed class AboutFileDialog : Dialog
         if (document.SignatureCount > 0)
             Add("Digital signature", T(document.KeepsSignatures ? "Yes. OddPDFs can't check who it is from." : "Yes, but the file was changed since."));
         Body.Children.Add(grid);
-        var close = WindowParts.Answer("Close", Close, cancels: true);
-        close.IsDefault = true;
-        Build(null, close);
+        var before = entries.ToDictionary(entry => entry.Key, entry => entry.Value.Text);
+        var save = WindowParts.Answer("Save", () =>
+        {
+            var changed = entries.Where(entry => entry.Value.Text != before[entry.Key]).ToDictionary(entry => entry.Key, entry => entry.Value.Text.Trim());
+            Close();
+            if (view.File.Edit("About this file", (edit, _) => AboutFile.Set(edit, changed)))
+                view.Say(T("Changed. Save the file to keep it."));
+        }, does: true);
+        save.IsDefault = true;
+        save.IsEnabled = false;
+        foreach (var entry in entries)
+            entry.Value.TextChanged += (_, _) => save.IsEnabled = entries.Any(one => one.Value.Text != before[one.Key]);
+        Build(null, WindowParts.Answer("Close", Close, cancels: true), save);
     }
 
     public static void Open(FileView view) => new AboutFileDialog(view).ShowDialog();

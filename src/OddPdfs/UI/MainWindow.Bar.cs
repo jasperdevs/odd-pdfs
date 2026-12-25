@@ -34,7 +34,7 @@ internal sealed partial class MainWindow
     private readonly TextBlock _pageCount = Ui.Text("", quiet: true);
     private readonly Dictionary<Tool, ToolButton> _tools = [];
     private readonly StackPanel _toolRow = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-    private ToolButton _panel = null!, _save = null!, _print = null!, _undo = null!, _redo = null!, _shapes = null!, _sign = null!, _percent = null!, _smaller = null!, _larger = null!, _organize = null!, _search = null!, _toolMenu = null!, _more = null!;
+    private ToolButton _panel = null!, _save = null!, _print = null!, _undo = null!, _redo = null!, _shapes = null!, _sign = null!, _add = null!, _percent = null!, _smaller = null!, _larger = null!, _organize = null!, _search = null!, _toolMenu = null!, _more = null!;
     private StackPanel _zoomRow = null!, _pageRow = null!;
 
     private void BuildBar()
@@ -48,6 +48,8 @@ internal sealed partial class MainWindow
         var left = WindowParts.Row(2, _panel, open, _save, _print, Gap(), _undo, _redo);
 
         AddTool(Tool.Select, Icons.Select, "Select");
+        AddTool(Tool.Hand, Icons.Hand, "Move the pages with the mouse");
+        AddTool(Tool.Edit, Icons.EditText, "Change text and pictures");
         AddTool(Tool.Highlight, Icons.Highlight, "Highlight");
         AddTool(Tool.Pen, Icons.Pen, "Draw");
         AddTool(Tool.Text, Icons.Text, "Write text");
@@ -57,6 +59,9 @@ internal sealed partial class MainWindow
         _sign = new ToolButton(Icons.Sign, "Sign", null, () => { if (Current is { } view) Signing.ShowMenu(view, _sign); }) { Margin = new Thickness(0, 0, 2, 0) };
         _toolRow.Children.Add(_sign);
         AddTool(Tool.BlackOut, Icons.BlackOut, "Black out");
+        _add = new ToolButton(Icons.Add, "Add", null, opens: true) { ToolTip = T("Add a picture, a stamp, a link, form fields, and more") };
+        _add.Click += () => ShowAdd(_add);
+        _toolRow.Children.Add(_add);
         _toolMenu = new ToolButton(Icons.Pen, "Tools", null, opens: true) { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center };
         _toolMenu.Click += ShowToolMenu;
 
@@ -126,8 +131,8 @@ internal sealed partial class MainWindow
     {
         double width = ActualWidth / Math.Max(0.5, UiScale.Current) - (TitleBar.SideReachesTop ? Current?.PanelRoom ?? 0 : 0);
         static Visibility If(bool shows) => shows ? Visibility.Visible : Visibility.Collapsed;
-        _toolRow.Visibility = If(width >= 880);
-        _toolMenu.Visibility = If(width < 880);
+        _toolRow.Visibility = If(width >= 980);
+        _toolMenu.Visibility = If(width < 980);
         _undo.Visibility = _redo.Visibility = If(width >= 640);
         _print.Visibility = If(width >= 700);
         _smaller.Visibility = _larger.Visibility = If(width >= 760);
@@ -167,7 +172,8 @@ internal sealed partial class MainWindow
         foreach (var (tool, button) in _tools)
             button.IsOn = !view.IsOrganizing && (tool == view.Reader.Tool || tool == Tool.Highlight && view.Reader.Tool is Tool.Underline or Tool.StrikeOut && tool == Tool.Highlight);
         _shapes.IsOn = !view.IsOrganizing && view.Reader.Tool is Tool.Rectangle or Tool.Oval or Tool.Line or Tool.Arrow;
-        _toolMenu.IsOn = view.Reader.Tool != Tool.Select;
+        _add.IsOn = !view.IsOrganizing && view.Reader.Tool is Tool.Link or Tool.Field or Tool.Place;
+        _toolMenu.IsOn = view.Reader.Tool is not (Tool.Select or Tool.Hand);
         _percent.Label = Math.Round(view.Reader.Percent).ToString(System.Globalization.CultureInfo.CurrentCulture) + "%";
         ShowPage();
 
@@ -211,11 +217,8 @@ internal sealed partial class MainWindow
         foreach (int percent in (int[])[50, 75, 100, 125, 150, 200, 400])
             menu.Items.Add(Checked(FileView.Entry(percent + "%", () => view.Reader.Zoom = percent, percent == 100 ? "Ctrl+1" : null), now == percent));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Checked(FileView.Entry("Two pages side by side", () =>
-        {
-            SettingsStore.Now.TwoPages = view.Reader.TwoPages = !view.Reader.TwoPages;
-            SettingsStore.Save();
-        }), view.Reader.TwoPages));
+        menu.Items.Add(Checked(FileView.Entry("Two pages side by side", () => ToggleTwoPages(view)), view.Reader.TwoPages));
+        menu.Items.Add(FileView.Entry("Full screen", view.ShowFullScreen, "F11"));
         Open(menu);
     }
 
@@ -234,6 +237,7 @@ internal sealed partial class MainWindow
         }
 
         menu.Items.Add(FileView.Entry("Sign", () => Signing.ShowMenu(view, _toolMenu)));
+        menu.Items.Add(Submenu("Add", AddEntries(view)));
         Open(menu);
     }
 
@@ -248,6 +252,7 @@ internal sealed partial class MainWindow
                 if (!await CloseAsync(other))
                     return;
         }, isEnabled: _views.Count > 1));
+        menu.Items.Add(FileView.Entry("Move to a new window", () => MoveToNewWindow(view), isEnabled: _views.Count > 1 && !view.IsBusy));
         if (view.File.Document.Path is { } path)
         {
             menu.Items.Add(new Separator());
@@ -258,6 +263,34 @@ internal sealed partial class MainWindow
         Open(menu);
     }
 
+    /// <summary>Entries of a menu, with a line where there is null.</summary>
+    private static MenuItem Submenu(string name, IEnumerable<MenuItem?> entries)
+    {
+        var item = new MenuItem { Header = T(name) };
+        foreach (var entry in entries)
+            item.Items.Add(entry is null ? new Separator() : entry);
+        return item;
+    }
+
+    private static MenuItem?[] AddEntries(FileView view) =>
+    [
+        FileView.Entry("Picture...", () => Signing.AddPicture(view)),
+        FileView.Entry("Stamp...", () => StampDialog.Open(view)),
+        FileView.Entry("Link", () => view.Use(Tool.Link)),
+        FileView.Entry("Form fields", () => view.Use(Tool.Field)),
+        FileView.Entry("Chapter...", view.AddChapter, "Ctrl+B"),
+    ];
+
+    private void ShowAdd(UIElement from)
+    {
+        if (Current is not { } view)
+            return;
+        var menu = Menu(from);
+        foreach (var entry in AddEntries(view))
+            menu.Items.Add(entry is null ? new Separator() : entry);
+        Open(menu);
+    }
+
     private void ShowMore()
     {
         if (Current is not { } view)
@@ -265,28 +298,51 @@ internal sealed partial class MainWindow
         var menu = Menu(_more);
         void Add(string name, Action act, string? key = null) => menu.Items.Add(FileView.Entry(name, act, key));
         Add("Save as...", () => _ = view.SaveAsync(asNew: true), "Ctrl+Shift+S");
+        menu.Items.Add(Submenu("Export",
+        [
+            FileView.Entry("Save pages as pictures...", () => PicturesDialog.Open(view)),
+            FileView.Entry("Copy a part as a picture", () => view.Use(Tool.Snap)),
+        ]));
         Add("Print...", () => Printing.Open(view), "Ctrl+P");
         Add("Make smaller...", () => SmallerDialog.Open(view));
         Add("Password...", () => LockDialog.Open(view));
         menu.Items.Add(new Separator());
-        Add("Arrange pages", () => view.Organize(true));
-        Add("Turn this page", () => view.TurnCurrent(90), "Ctrl+R");
-        Add("Split...", () => SplitDialog.Open(view));
-        Add("Merge with other files...", () => MergeDialog.Open(this, view));
-        Add("Save pages as pictures...", () => PicturesDialog.Open(view));
-        menu.Items.Add(new Separator());
+        menu.Items.Add(Submenu("Pages",
+        [
+            FileView.Entry("Arrange pages", () => view.Organize(true)),
+            FileView.Entry("Turn this page", () => view.TurnCurrent(90), "Ctrl+R"),
+            FileView.Entry("Crop pages", () => view.Use(Tool.Crop)),
+            null,
+            FileView.Entry("Merge with other files...", () => MergeDialog.Open(this, view)),
+            FileView.Entry("Split...", () => SplitDialog.Open(view)),
+        ]));
         Add("Make scanned pages searchable...", () => ScanDialog.Open(view));
-        Add("Add a picture...", () => Signing.AddPicture(view));
         Add("Make notes and forms fixed", view.Flatten);
         menu.Items.Add(new Separator());
-        menu.Items.Add(Checked(FileView.Entry("Dark pages", () =>
-        {
-            SettingsStore.Now.DarkPages = SettingsStore.Now.DarkPages == DarkPages.Off ? DarkPages.On : DarkPages.Off;
-            SettingsStore.SaveAndTell();
-        }), SettingsStore.Now.DarkPages != DarkPages.Off));
+        menu.Items.Add(Submenu("View",
+        [
+            FileView.Entry("Full screen", view.ShowFullScreen, "F11"),
+            FileView.Entry("Read aloud", view.ReadAloud, "Ctrl+Shift+Y"),
+            null,
+            FileView.Entry("Turn the view right", () => view.TurnView(90), "Ctrl+Shift++"),
+            FileView.Entry("Turn the view left", () => view.TurnView(-90), "Ctrl+Shift+-"),
+            Checked(FileView.Entry("Two pages side by side", () => ToggleTwoPages(view)), view.Reader.TwoPages),
+            Checked(FileView.Entry("Move the pages with the mouse", () => view.Use(view.Reader.Tool == Tool.Hand ? Tool.Select : Tool.Hand), "H"), view.Reader.Tool == Tool.Hand),
+            Checked(FileView.Entry("Dark pages", () =>
+            {
+                SettingsStore.Now.DarkPages = SettingsStore.Now.DarkPages == DarkPages.Off ? DarkPages.On : DarkPages.Off;
+                SettingsStore.SaveAndTell();
+            }), SettingsStore.Now.DarkPages != DarkPages.Off),
+        ]));
         Add("About this file", () => AboutFileDialog.Open(view), "Ctrl+D");
         Add("Settings", ShowSettings);
         Open(menu);
+    }
+
+    private static void ToggleTwoPages(FileView view)
+    {
+        SettingsStore.Now.TwoPages = view.Reader.TwoPages = !view.Reader.TwoPages;
+        SettingsStore.Save();
     }
 
     public void ShowSettings() => SettingsWindow.Open(this);

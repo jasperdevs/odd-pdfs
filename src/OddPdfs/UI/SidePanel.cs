@@ -34,7 +34,9 @@ internal sealed class SidePanel : Grid
     private readonly StackPanel _outline = new() { Margin = new Thickness(8, 0, 8, 12) }, _found = new() { Margin = new Thickness(8, 4, 8, 12) }, _notes = new() { Margin = new Thickness(8, 0, 8, 12) };
     private readonly TextBox _wanted = new() { ClearButtonEnabled = false, FontSize = Sizes.Text };
     private readonly TextBlock _count = Ui.Text("", Sizes.SmallText, quiet: true);
-    private readonly ToolButton _whole, _exact, _blackOut;
+    private readonly ToolButton _whole, _exact, _blackOut, _replace;
+    private readonly TextBox _instead = new() { ClearButtonEnabled = false, FontSize = Sizes.Text };
+    private readonly StackPanel _replacing = new() { Margin = new Thickness(0, 4, 0, 4), Visibility = Visibility.Collapsed };
     private readonly System.Windows.Threading.DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private CancellationTokenSource? _searching;
     private Dictionary<int, List<IReadOnlyList<RectD>>> _hits = [];
@@ -60,7 +62,7 @@ internal sealed class SidePanel : Grid
         }
 
         Tab(PanelPart.Pages, Icons.Pages, "Pages");
-        Tab(PanelPart.Outline, Icons.Outline, "Outline");
+        Tab(PanelPart.Outline, Icons.Outline, "Chapters");
         Tab(PanelPart.Search, Icons.Search, "Search");
         Tab(PanelPart.Notes, Icons.Note, "Notes");
         Children.Add(tabs);
@@ -68,17 +70,30 @@ internal sealed class SidePanel : Grid
         _whole = new ToolButton(null, "Whole words", clicked: () => Toggle(_whole!)) { Margin = new Thickness(0, 0, 4, 4) };
         _exact = new ToolButton(null, "Match case", clicked: () => Toggle(_exact!)) { Margin = new Thickness(0, 0, 4, 4) };
         _blackOut = new ToolButton(null, "Mark all for black-out", clicked: MarkAll) { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 4, 4) };
+        _replace = new ToolButton(null, "Replace", clicked: ToggleReplacing) { Margin = new Thickness(0, 0, 4, 4) };
+        _instead.PlaceholderText = Ui.T("What to write instead");
+        _instead.Named(Ui.T("What to write instead"));
+        _instead.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter)
+                return;
+            e.Handled = true;
+            ReplaceOne();
+        };
+        _replacing.Children.Add(_instead);
+        _replacing.Children.Add(new WrapPanel { Margin = new Thickness(0, 6, 0, 0), Children = { new ToolButton(null, "Replace this one", clicked: ReplaceOne) { Margin = new Thickness(0, 0, 4, 0) }, new ToolButton(null, "Replace all", clicked: () => ReplaceAllWanted?.Invoke(_wanted.Text.Trim(), _instead.Text, _whole.IsOn, _exact.IsOn)) } });
         _wanted.PlaceholderText = Ui.T("Find in the file");
         _wanted.Named(Ui.T("Find in the file"));
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);
         var arrows = WindowParts.Row(4, new ToolButton(Icons.Up, "Previous", "Shift+F3", () => Go(-1)), new ToolButton(Icons.Down, "Next", "F3", () => Go(1)));
         var line = new DockPanel { Margin = new Thickness(0, 6, 0, 4), Children = { arrows.Docked(Dock.Right), _count } };
         _count.VerticalAlignment = VerticalAlignment.Center;
-        var head = new StackPanel { Margin = new Thickness(12, 0, 12, 0), Children = { _wanted, line, new WrapPanel { Children = { _whole, _exact, _blackOut } } } };
+        var head = new StackPanel { Margin = new Thickness(12, 0, 12, 0), Children = { _wanted, line, new WrapPanel { Children = { _whole, _exact, _replace, _blackOut } }, _replacing } };
         var search = new DockPanel { Children = { head.Docked(Dock.Top), Scrolling(_found) } };
 
         Add(PanelPart.Pages, Pages);
-        Add(PanelPart.Outline, Scrolling(_outline));
+        var chapter = new ToolButton(Icons.Chapter, "Add a chapter", "Ctrl+B", () => AddChapter(), showText: true) { Margin = new Thickness(8, 0, 8, 8), HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
+        Add(PanelPart.Outline, new DockPanel { Children = { chapter.Docked(Dock.Top), Scrolling(_outline) } });
         Add(PanelPart.Search, search);
         Add(PanelPart.Notes, Scrolling(_notes));
 
@@ -184,13 +199,19 @@ internal sealed class SidePanel : Grid
         }
 
         if (items.Count == 0)
-            _outline.Children.Add(Empty("This file has no outline."));
-        foreach (var item in items)
-            _outline.Children.Add(Chapter(item, 0, opened: items.Count == 1));
+            _outline.Children.Add(Empty("This file has no chapters yet. A chapter leads to a place in the file."));
+        for (int i = 0; i < items.Count; i++)
+            _outline.Children.Add(Chapter(items[i], [i], opened: items.Count == 1));
     }
 
-    private FrameworkElement Chapter(OutlineItem item, int depth, bool opened = false)
+    /// <summary>The chapters that are open, by their path. They stay so after a change.</summary>
+    private readonly HashSet<string> _opened = [];
+
+    /// <param name="path">See <see cref="Chapters"/>.</param>
+    private FrameworkElement Chapter(OutlineItem item, int[] path, bool opened = false)
     {
+        int depth = path.Length - 1;
+        string key = string.Join('.', path);
         var title = Ui.Text(item.Title.Length > 0 ? item.Title : "–");
         var row = new DockPanel();
         if (item.Page >= 0)
@@ -213,8 +234,12 @@ internal sealed class SidePanel : Grid
                 bool open = below.Visibility != Visibility.Visible;
                 // Made when they are looked at: some files have thousands.
                 if (open && below.Children.Count == 0)
-                    foreach (var child in item.Children)
-                        below.Children.Add(Chapter(child, depth + 1));
+                    for (int i = 0; i < item.Children.Count; i++)
+                        below.Children.Add(Chapter(item.Children[i], [.. path, i]));
+                if (open)
+                    _opened.Add(key);
+                else
+                    _opened.Remove(key);
                 below.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
                 toggle!.IconOutline = open ? Icons.Down : Icons.Right;
             }
@@ -223,7 +248,7 @@ internal sealed class SidePanel : Grid
             line.Children.Add(toggle);
             all.Children.Add(line);
             all.Children.Add(below);
-            if (opened)
+            if (opened || _opened.Contains(key))
                 Open();
         }
         else
@@ -233,9 +258,92 @@ internal sealed class SidePanel : Grid
 
         row.Children.Add(title);
         var button = new RowButton(row, item.Title, () => Follow(item));
+        button.MouseRightButtonUp += (_, e) => { e.Handled = true; ShowChapterMenu(button, item, path); };
+        button.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.F2 or Key.Delete or Key.Apps))
+                return;
+            e.Handled = true;
+            if (e.Key == Key.Apps)
+                ShowChapterMenu(button, item, path);
+            else if (e.Key == Key.F2)
+                Rename(item, path);
+            else
+                DeleteChapter(path);
+        };
         line.Children.Add(button.At(column: 1));
         return all;
     }
+
+    private void ShowChapterMenu(UIElement from, OutlineItem item, int[] path)
+    {
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = from };
+        void Add(string name, Action act, string? key = null) => menu.Items.Add(FileView.Entry(name, act, key));
+        Add("Rename...", () => Rename(item, path), "F2");
+        Add("Add a chapter in it...", () => AddChapter(path));
+        Add("Let it lead to where I am", () => AimHere(path));
+        menu.Items.Add(new Separator());
+        Add("Move up", () => Move(path, ChapterMove.Up));
+        Add("Move down", () => Move(path, ChapterMove.Down));
+        Add("Move into the one above", () => Move(path, ChapterMove.In));
+        Add("Move out", () => Move(path, ChapterMove.Out));
+        menu.Items.Add(new Separator());
+        Add("Delete chapter", () => DeleteChapter(path), "Del");
+        LocalizationService.ApplyTo(menu);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>A new chapter for the place where someone is.</summary>
+    /// <param name="inside">The chapter that it is a part of.</param>
+    public void AddChapter(int[]? inside = null)
+    {
+        if (!_file.MayStart(Rights.Change))
+            return;
+        var (page, y, words) = _reader.PlaceForChapter();
+        if (TextDialog.Ask(_file.Window, "New chapter", "Name", words.Length > 0 ? words : Ui.T("Page {0}", page + 1)) is not { Length: > 0 } name)
+            return;
+        var shape = _file.Document.View.GetShape(page);
+        var outline = _file.Document.View.GetOutline();
+        if (inside is not null)
+            _opened.Add(string.Join('.', inside));
+        Edit("Add a chapter", (edit, pages) =>
+        {
+            if (inside is null)
+                Chapters.AddInOrder(edit, outline, name, pages[page], page, shape, y);
+            else
+                Chapters.Add(edit, name, pages[page], shape, y, inside, isInside: true);
+        });
+        Show(PanelPart.Outline);
+    }
+
+    private void Edit(string name, Action<PdfFile.Edit, IReadOnlyList<PdfRef>> change) => _file.Edit(name, change);
+
+    private void Rename(OutlineItem item, int[] path)
+    {
+        if (_file.MayStart(Rights.Change) && TextDialog.Ask(_file.Window, "Rename chapter", "Name", item.Title) is { Length: > 0 } name && name != item.Title)
+            Edit("Rename chapter", (edit, _) => Chapters.Rename(edit, path, name));
+    }
+
+    private void AimHere(int[] path)
+    {
+        var (page, y, _) = _reader.PlaceForChapter();
+        var shape = _file.Document.View.GetShape(page);
+        Edit("Move chapter", (edit, pages) => Chapters.Aim(edit, path, pages[page], shape, y));
+    }
+
+    private void Move(int[] path, ChapterMove where)
+    {
+        _opened.Clear();
+        Edit("Move chapter", (edit, _) =>
+        {
+            var to = Chapters.Move(edit, path, where);
+            for (int i = 1; to is not null && i < to.Count; i++)
+                _opened.Add(string.Join('.', to.Take(i)));
+        });
+    }
+
+    // Undo brings it back, so nothing is asked.
+    private void DeleteChapter(int[] path) => Edit("Delete chapter", (edit, _) => Chapters.Delete(edit, path));
 
     private void Follow(OutlineItem item)
     {
@@ -261,6 +369,60 @@ internal sealed class SidePanel : Grid
         _wanted.SelectAll();
     }
 
+    /// <summary>Find, instead, whole words, match case.</summary>
+    public event Action<string, string, bool, bool>? ReplaceAllWanted;
+
+    /// <summary>For Ctrl+Shift+H, and for the button.</summary>
+    public void ShowReplacing()
+    {
+        Show(PanelPart.Search);
+        if (!_replace.IsOn)
+            ToggleReplacing();
+        (_wanted.Text.Length > 0 ? _instead : _wanted).Focus();
+    }
+
+    private void ToggleReplacing()
+    {
+        _replace.IsOn = !_replace.IsOn;
+        _replacing.Visibility = _replace.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        if (_replace.IsOn)
+            _instead.Focus();
+    }
+
+    private void ReplaceOne()
+    {
+        if (_typing.IsEnabled)
+            Search();
+        if (_order.Count == 0)
+            return;
+        if (_at < 0)
+        {
+            Go(1);
+            return;
+        }
+
+        var (page, index) = _order[_at];
+        var middle = _hits[page][index][0].Middle;
+        string wanted = _wanted.Text.Trim(), instead = _instead.Text;
+        var line = _file.Document.GetTextLines(page).Where(line => line.Area.Grow(1).Contains(middle)).MinBy(line => line.Area.Width * line.Area.Height);
+        var places = line is null ? [] : new PageText(line.Text, new RectD[line.Text.Length]).Find(wanted, _whole.IsOn, _exact.IsOn);
+        // Which of them it is, when a line has it more than once.
+        int which = line is null ? -1 : _hits[page].Take(index).Count(hit => line.Area.Grow(1).Contains(hit[0].Middle));
+        if (line is null || which >= places.Count)
+        {
+            Question.Tell(_file.Window, "The text stays as it was", Ui.T("This place goes over two lines, or is not a part of the page. Use the tool for changing text."));
+            return;
+        }
+
+        var (start, length) = places[which];
+        // The next one is at the same place of the list, unless the new text has it too.
+        _goOnAt = (page, index + new PageText(instead, new RectD[instead.Length]).Find(wanted, _whole.IsOn, _exact.IsOn).Count);
+        if (!_file.ChangeText([(page, line, line.Text[..start] + instead + line.Text[(start + length)..])]))
+            _goOnAt = null;
+    }
+
+    private (int Page, int Index)? _goOnAt;
+
     private void Search(bool stay = false)
     {
         _typing.Stop();
@@ -285,8 +447,11 @@ internal sealed class SidePanel : Grid
     private async Task SearchAsync(string wanted, bool whole, bool exact, bool stay, CancellationToken stop)
     {
         _count.Text = Ui.T("Searching...");
-        int count = _file.PageCount, start = _reader.CurrentPage, done = 0;
-        bool hasGone = stay;
+        int count = _file.PageCount, done = 0;
+        // After one was replaced, it goes on with the next.
+        var first = _goOnAt ?? (_reader.CurrentPage, 0);
+        bool hasGone = stay && _goOnAt is null;
+        _goOnAt = null;
         while (done < count)
         {
             int from = done;
@@ -332,7 +497,7 @@ internal sealed class SidePanel : Grid
             {
                 _reader.ShowHits(_hits);
                 // The first one from where someone is.
-                if (!hasGone && _order.FindIndex(hit => hit.Page >= start) is >= 0 and var next)
+                if (!hasGone && _order.FindIndex(hit => hit.CompareTo(first) >= 0) is >= 0 and var next)
                 {
                     hasGone = true;
                     GoTo(next);

@@ -83,7 +83,7 @@ internal sealed class OpenFile : IDisposable
         get
         {
             if (_fields is not null || !Document.View.HasForm || _isAskingForFields)
-                return _fields ?? [];
+                return _fields ?? _fieldsBefore;
             _isAskingForFields = true;
             var dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
             int version = Renderer.Version;
@@ -107,9 +107,15 @@ internal sealed class OpenFile : IDisposable
                     FieldsRead?.Invoke();
                 });
             });
-            return [];
+            return _fieldsBefore;
         }
     }
+
+    /// <summary>They are shown until the new ones are read, so that nothing flashes after every change.</summary>
+    private IReadOnlyList<FieldPlace> _fieldsBefore = [];
+
+    /// <summary>Whether <see cref="Fields"/> are those of the file as it is now.</summary>
+    public bool KnowsFields => _fields is not null || !Document.View.HasForm;
 
     public event Action? FieldsRead;
 
@@ -143,6 +149,84 @@ internal sealed class OpenFile : IDisposable
             return false;
         }
     }
+
+    /// <summary>Writes something else in lines of the pages, and says what someone should know about it.</summary>
+    /// <returns>Whether it was done.</returns>
+    public bool ChangeText(IReadOnlyList<(int Page, TextLine Line, string Text)> changes)
+    {
+        if (changes.Count == 0 || !MayStart(Rights.Change))
+            return false;
+        try
+        {
+            _pages = Document.PageList;
+            var done = Document.ChangeText(Ui.T("Change text"), changes);
+            if (done.Any(change => change.IsTooLong))
+                Say(Ui.T("The new text is longer than the room it has. The other lines stay where they are."));
+            else if (done.Any(change => change.UsesOtherFont))
+                Say(Ui.T("Some letters are not in the font of this file. A similar font shows them."));
+            return true;
+        }
+        catch (TextProblemException ex)
+        {
+            Question.Tell(Window, "The text stays as it was", Explain(ex.Problem, ex.Letter));
+            return false;
+        }
+        catch (Exception ex) when (ex is PdfFormatException or IOException or InvalidOperationException or ArgumentException or ArithmeticException or OutOfMemoryException)
+        {
+            AppDiagnostics.LogError("change-text", ex);
+            Question.Tell(Window, "That did not work", Ui.Explain(ex));
+            return false;
+        }
+    }
+
+    /// <summary>Why the text of a line can't be another one.</summary>
+    internal static string Explain(TextProblem problem, string letter) => problem switch
+    {
+        TextProblem.Hidden => Ui.T("This page is a picture, for example a scan. Its text can't be changed."),
+        TextProblem.UnknownLetters => Ui.T("This file does not say which letters these are, so this line can't be changed."),
+        TextProblem.Script => Ui.T("Lines in this script can't be changed yet."),
+        TextProblem.Shared => Ui.T("This text is on several pages at once, so it can't be changed here."),
+        TextProblem.Special => Ui.T("This line is drawn in a special way, so it can't be changed."),
+        TextProblem.MissingLetter when letter.Length == 0 => Ui.T("No font here has all letters of the new text."),
+        TextProblem.MissingLetter => Ui.T("No font here has the letter {0}.", letter),
+        _ => Ui.T("Something else on the page would look different then."),
+    };
+
+    /// <summary>Turns all pages for looking at them. The file stays as it is.</summary>
+    public void TurnView(int degrees)
+    {
+        var before = Marks.Keys.Select(page => Document.PageList.ToList().IndexOf(page)).Where(page => page >= 0).Distinct().ToDictionary(page => page, page => Document.View.GetShape(page));
+        _pages = Document.PageList;
+        _isTurning = true;
+        try
+        {
+            Document.Turn += degrees;
+        }
+        finally
+        {
+            _isTurning = false;
+        }
+
+        foreach (var (page, shape) in before)
+        {
+            var now = Document.View.GetShape(page);
+            var list = Marks[Document.PageList[page]];
+            for (int i = 0; i < list.Count; i++)
+                list[i] = now.ToView(shape.ToFile(list[i]));
+        }
+
+        if (before.Count > 0)
+            MarksChanged?.Invoke();
+    }
+
+    /// <summary>Pages that are made anew are made the way they are in the file.</summary>
+    public void StraightenView()
+    {
+        if (Document.Turn != 0)
+            TurnView(-Document.Turn);
+    }
+
+    private bool _isTurning;
 
     public bool MayStart(Rights needs, bool onlyNotes = false)
     {
@@ -216,9 +300,11 @@ internal sealed class OpenFile : IDisposable
         }
 
         _notes.Clear();
+        _fieldsBefore = isSame && !_isTurning ? _fields ?? _fieldsBefore : [];
         _fields = null;
-        Renderer.Changed(moved);
-        Changed?.Invoke(isSame ? null : moved ?? []);
+        // Turned pages have other pictures and sizes, as if all of them were new.
+        Renderer.Changed(_isTurning ? [] : moved);
+        Changed?.Invoke(isSame && !_isTurning ? null : moved ?? []);
     }
 
     // Black-out

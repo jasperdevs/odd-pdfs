@@ -84,6 +84,7 @@ internal sealed partial class MainWindow : Window
             Select(current is null ? -1 : _views.IndexOf(current));
         };
         _tabs.MenuWanted += ShowTabMenu;
+        _tabs.PulledOut += index => { if (_views.Count > 1 && !_views[index].IsBusy) MoveToNewWindow(_views[index]); };
 
         AllowDrop = true;
         DragOver += (_, e) =>
@@ -117,8 +118,47 @@ internal sealed partial class MainWindow : Window
             Theme.Changed -= LookChanged;
             SettingsStore.Changed -= LookChanged;
         };
+        KeepCount();
         FitHead();
         Update();
+    }
+
+    // More than one window
+
+    private static readonly List<MainWindow> _all = [];
+
+    /// <summary>All of them. The last one is the one that was used last.</summary>
+    public static IReadOnlyList<MainWindow> All => _all;
+
+    /// <summary>Shown when a file gets a window of its own.</summary>
+    internal static event Action<MainWindow>? Made;
+
+    private void KeepCount()
+    {
+        _all.Add(this);
+        Activated += (_, _) =>
+        {
+            _all.Remove(this);
+            _all.Add(this);
+        };
+        Closed += (_, _) => _all.Remove(this);
+    }
+
+    /// <summary>A file gets a window of its own, for example to see two of them side by side.</summary>
+    public MainWindow MoveToNewWindow(FileView view)
+    {
+        view.Reader.EndTyping();
+        view.Reader.FinishStrokes();
+        var other = new MainWindow(opensFiles: true) { _waitsForFiles = false, WindowStartupLocation = WindowStartupLocation.Manual, WindowState = WindowState.Normal };
+        var area = SystemParameters.WorkArea;
+        other.Left = Math.Clamp(Left + 48, area.Left, Math.Max(area.Left, area.Right - other.Width));
+        other.Top = Math.Clamp(Top + 48, area.Top, Math.Max(area.Top, area.Bottom - other.Height));
+        TakeOut(view);
+        Made?.Invoke(other);
+        other.Show();
+        other.Take(view);
+        other.Activate();
+        return other;
     }
 
     private static string T(string text) => Ui.T(text);
@@ -209,9 +249,11 @@ internal sealed partial class MainWindow : Window
                 try
                 {
                     path = Path.GetFullPath(given);
-                    if (_views.Find(view => view.File.Document.Path is { } open && SettingsStore.IsSame(open, path)) is { } there)
+                    if (All.Reverse().Select(window => (Window: window, View: window._views.Find(view => view.File.Document.Path is { } open && SettingsStore.IsSame(open, path)))).FirstOrDefault(found => found.View is not null) is { View: { } there } where)
                     {
-                        Select(_views.IndexOf(there));
+                        where.Window.Select(where.Window._views.IndexOf(there));
+                        if (where.Window != this)
+                            where.Window.Activate();
                         continue;
                     }
 
@@ -311,21 +353,52 @@ internal sealed partial class MainWindow : Window
 
     public FileView Add(PdfDocument document, string name)
     {
-        var file = new OpenFile(document, name) { Window = this };
-        var view = new FileView(file);
-        view.StateChanged += () => { if (view == Current) Update(); else ShowTabs(); };
-        view.DocumentMade += (made, title) => Add(made, title);
-        view.PanelMoved += () => { if (view == Current) FitHead(); };
-        view.Head = TitleBar.SideReachesTop ? _head.ActualHeight : 0;
+        var view = new FileView(new OpenFile(document, name));
         view.Reader.TwoPages = SettingsStore.Now.TwoPages;
-        view.IsActive = false;
         LocalizationService.ApplyTo(view);
-        _files.Children.Add(view);
-        _views.Insert(Current is null ? _views.Count : _views.IndexOf(Current) + 1, view);
-        Select(_views.IndexOf(view));
+        Take(view);
         // The first change needs all that is in the file. It is read once the pages are there, while nobody waits.
         _ = Task.Delay(1500).ContinueWith(_ => document.GetReady(), TaskScheduler.Default);
         return view;
+    }
+
+    /// <summary>What this window hears of a file, until the file goes to another one.</summary>
+    private readonly Dictionary<FileView, (Action Changed, Action<PdfDocument, string> Made, Action Moved)> _heard = [];
+
+    private void Take(FileView view)
+    {
+        view.File.Window = this;
+        var heard = _heard[view] = (() => { if (view == Current) Update(); else ShowTabs(); }, (made, title) => Add(made, title), () => { if (view == Current) FitHead(); });
+        view.StateChanged += heard.Changed;
+        view.DocumentMade += heard.Made;
+        view.PanelMoved += heard.Moved;
+        view.Head = TitleBar.SideReachesTop ? _head.ActualHeight : 0;
+        view.IsActive = false;
+        _files.Children.Add(view);
+        _views.Insert(Current is null ? _views.Count : _views.IndexOf(Current) + 1, view);
+        Select(_views.IndexOf(view));
+    }
+
+    private void TakeOut(FileView view)
+    {
+        int index = _views.IndexOf(view);
+        if (_heard.Remove(view, out var heard))
+        {
+            view.StateChanged -= heard.Changed;
+            view.DocumentMade -= heard.Made;
+            view.PanelMoved -= heard.Moved;
+        }
+
+        _views.Remove(view);
+        _files.Children.Remove(view);
+        if (view == Current)
+        {
+            Current = null;
+            Select(Math.Min(index, _views.Count - 1));
+        }
+
+        view.IsActive = false;
+        Update();
     }
 
     public void Select(int index)
@@ -381,18 +454,11 @@ internal sealed partial class MainWindow : Window
 
         Remember(view);
         SettingsStore.Save();
-        int index = _views.IndexOf(view);
-        _views.Remove(view);
-        _files.Children.Remove(view);
-        if (view == Current)
-        {
-            Current = null;
-            Select(Math.Min(index, _views.Count - 1));
-        }
-
-        view.IsActive = false;
+        if (view.File.Document.Path is { } closed)
+            _closed.Add(closed);
+        view.StopReading();
+        TakeOut(view);
         view.File.Dispose();
-        Update();
         return true;
     }
 
@@ -468,6 +534,7 @@ internal sealed partial class MainWindow : Window
         Action? act = (e.Key, control, shift) switch
         {
             (Key.O, true, false) => ChooseFiles,
+            (Key.T, true, true) => ReopenLast,
             (Key.Tab, true, _) when _views.Count > 1 => () => Select((_views.IndexOf(Current!) + (shift ? _views.Count - 1 : 1)) % _views.Count),
             (Key.F1, false, false) => () => Ui.OpenAddress(AppIdentity.Website),
             _ when view is null => null,
@@ -481,7 +548,17 @@ internal sealed partial class MainWindow : Window
             (Key.Y, true, false) or (Key.Z, true, true) when !isTyping => view.File.Redo,
             (Key.OemOpenBrackets, true, false) => view.Reader.GoBack,
             (Key.OemCloseBrackets, true, false) => view.Reader.GoForward,
-            (Key.G, true, false) => () => { _page.Focus(); _page.SelectAll(); },
+            (Key.G, true, false) or (Key.N, true, true) => () => { _page.Focus(); _page.SelectAll(); },
+            (Key.OemPlus or Key.Add, true, true) => () => view.TurnView(90),
+            (Key.OemMinus or Key.Subtract, true, true) => () => view.TurnView(-90),
+            (Key.F11 or Key.F5, false, false) or (Key.L, true, false) => view.ShowFullScreen,
+            (Key.Y, true, true) => view.ReadAloud,
+            (Key.H, true, _) => () => { view.ShowSearch(); view.Panel.ShowReplacing(); },
+            (Key.B, true, false) when !isTyping => view.AddChapter,
+            (Key.E, true, false) when !isTyping => () => view.Use(view.Reader.Tool == Tool.Edit ? Tool.Select : Tool.Edit),
+            (Key.H, false, false) when IsReadingPages(view) => () => view.Reader.Tool = Tool.Hand,
+            (Key.V, false, false) when IsReadingPages(view) => () => view.Reader.Tool = Tool.Select,
+            (Key.Escape, false, false) when view.IsReading && !isTyping => view.StopReading,
             (Key.OemPlus or Key.Add, true, _) => () => view.Reader.Step(true),
             (Key.OemMinus or Key.Subtract, true, _) => () => view.Reader.Step(false),
             (Key.D0 or Key.NumPad0, true, false) => () => view.Reader.Zoom = Reader.FitPage,
@@ -496,5 +573,20 @@ internal sealed partial class MainWindow : Window
             return;
         e.Handled = true;
         act();
+    }
+
+    /// <summary>A letter alone is a shortcut only while nothing can be typed.</summary>
+    private static bool IsReadingPages(FileView view) => view.Reader.KeyTarget.IsKeyboardFocused && !view.IsOrganizing;
+
+    private readonly List<string> _closed = [];
+
+    /// <summary>Opens the file again that was closed last.</summary>
+    private void ReopenLast()
+    {
+        if (_closed.Count == 0)
+            return;
+        string path = _closed[^1];
+        _closed.RemoveAt(_closed.Count - 1);
+        _ = OpenAsync([path]);
     }
 }

@@ -27,7 +27,7 @@ namespace OddPdfs.UI;
 internal sealed partial class Reader
 {
     /// <summary>A box over the page that is typed in: a field of a form, or text of one's own.</summary>
-    private sealed record Typing(System.Windows.Controls.TextBox Box, int Page, RectD Area, FieldPlace? Field, Note? Note);
+    private sealed record Typing(System.Windows.Controls.TextBox Box, int Page, RectD Area, FieldPlace? Field, Note? Note, TextLine? Line = null);
 
     private Typing? _typing;
     private bool _isEnding;
@@ -69,6 +69,8 @@ internal sealed partial class Reader
         box.CaretIndex = box.Text.Length;
         if (typing.Field is not null)
             box.SelectAll();
+        else if (typing.Line is not null && _pointer is { } p)
+            box.CaretIndex = Math.Clamp((int)Math.Round((p.X - ToView(typing.Area, PlaceInView(typing.Page), _scale).X) / Math.Max(1, typing.Area.Width * _scale) * text.Length), 0, text.Length);
     }
 
     private void TypingKey(object sender, KeyEventArgs e)
@@ -113,6 +115,13 @@ internal sealed partial class Reader
             {
                 if (text != field.Value)
                     Fill(field, text);
+                return;
+            }
+
+            if (typing.Line is { } line)
+            {
+                if (text != line.Text)
+                    _file.ChangeText([(typing.Page, line, text)]);
                 return;
             }
 
@@ -211,7 +220,7 @@ internal sealed partial class Reader
                     Fill(field, field.On);
                 break;
             case FieldKind.List or FieldKind.Combo when !field.IsEditable:
-                Choose(field);
+                ChooseValue(field);
                 break;
             default:
                 if (!_file.MayStart(Rights.FillForms, onlyNotes: true))
@@ -228,7 +237,7 @@ internal sealed partial class Reader
         }
     }
 
-    private void Choose(FieldPlace field)
+    private void ChooseValue(FieldPlace field)
     {
         var menu = new ContextMenu();
         foreach (var (value, shown) in field.Options)

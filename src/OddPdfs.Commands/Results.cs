@@ -11,9 +11,10 @@ public sealed record FileInfoResult(string? File, long Bytes, int Pages, string?
 public sealed record PageTextResult(string? File, int Page, string Text);
 public sealed record AreaResult(double Left, double Top, double Width, double Height);
 public sealed record FoundResult(string? File, int Page, string Text, string Line, IReadOnlyList<AreaResult> Areas);
-public sealed record ChapterResult(string? File, int Level, string Title, int? Page, string? Address);
-public sealed record LinkResult(string? File, int Page, int? ToPage, string? Address, AreaResult Area);
+public sealed record ChapterResult(string? File, int Level, string Title, int? Page, string? Address, string Number);
+public sealed record LinkResult(string? File, int Page, int? ToPage, string? Address, AreaResult Area, int Number);
 public sealed record NoteResult(string? File, int Number, int Page, string Kind, string Text, string Author, string Color, DateTimeOffset? Changed, AreaResult Area);
+public sealed record PagePictureResult(string? File, int Number, int Page, int Width, int Height, AreaResult Area);
 public sealed record FieldResult(string? File, string Name, string Kind, string Value, IReadOnlyList<string>? Choices, int Page, bool ReadOnly, AreaResult Area);
 public sealed record SettingResult(string Name, string Value, string About, IReadOnlyList<string>? Choices);
 public sealed record RecentResult(string File, DateTimeOffset Opened, int Page);
@@ -32,6 +33,7 @@ public sealed record UpdateResult(string Version, string? Newer, bool CanUpdate)
 [JsonSerializable(typeof(LinkResult))]
 [JsonSerializable(typeof(NoteResult))]
 [JsonSerializable(typeof(FieldResult))]
+[JsonSerializable(typeof(PagePictureResult))]
 [JsonSerializable(typeof(SettingResult))]
 [JsonSerializable(typeof(RecentResult))]
 [JsonSerializable(typeof(SignatureResult))]

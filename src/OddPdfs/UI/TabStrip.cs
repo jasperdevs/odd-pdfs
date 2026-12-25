@@ -39,6 +39,9 @@ internal sealed class TabStrip : Grid
     public event Action<int>? CloseWanted;
     public event Action<int, int>? Moved;
     public event Action<int>? MenuWanted;
+
+    /// <summary>Someone dragged a tab far out of the row, for a window of its own.</summary>
+    public event Action<int>? PulledOut;
     public event Action? AddWanted;
 
     public TabStrip()
@@ -201,6 +204,8 @@ internal sealed class TabStrip : Grid
             _isPressed = false;
             ReleaseMouseCapture();
             e.Handled = true;
+            if (Math.Abs(e.GetPosition(_strip._row).Y - _strip._row.ActualHeight / 2) > 90)
+                _strip.PulledOut?.Invoke(Index);
         }
 
         protected override void OnKeyDown(KeyEventArgs e)

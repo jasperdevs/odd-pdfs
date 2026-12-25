@@ -17,7 +17,20 @@ namespace OddSnap;
 public partial class App : Application
 {
     private static string[] _arguments = [];
-    private OddPdfs.UI.MainWindow? _window;
+    /// <summary>The one that was used last.</summary>
+    private static OddPdfs.UI.MainWindow? Front => OddPdfs.UI.MainWindow.All.Count > 0 ? OddPdfs.UI.MainWindow.All[^1] : null;
+
+    private Velopack.UpdateInfo? _installs;
+
+    private void Watch(OddPdfs.UI.MainWindow window) => window.Closed += (_, _) =>
+    {
+        // It stays until the last one is closed.
+        if (OddPdfs.UI.MainWindow.All.Any(other => other != window))
+            return;
+        if (_installs is { } update)
+            Updates.InstallAfterExit(update);
+        Shutdown();
+    };
     private DispatcherTimer? _daily;
 
     [STAThread]
@@ -126,10 +139,11 @@ public partial class App : Application
             new SetupWindow().ShowDialog();
 
         SelfCheck.Mark("look");
-        _window = new OddPdfs.UI.MainWindow(opensFiles: _arguments.Length > 0 || settings.ReopenFiles && !ChecksItself && settings.OpenFiles.Count > 0);
+        var window = new OddPdfs.UI.MainWindow(opensFiles: _arguments.Length > 0 || settings.ReopenFiles && !ChecksItself && settings.OpenFiles.Count > 0);
         SelfCheck.Mark("window");
-        _window.Closed += (_, _) => Shutdown();
-        _window.Show();
+        Watch(window);
+        OddPdfs.UI.MainWindow.Made += Watch;
+        window.Show();
         SelfCheck.Mark("shown");
         WatchSystem(OpenFiles);
         _ = StartAsync(isNewHere);
@@ -139,15 +153,15 @@ public partial class App : Application
     {
         await Task.Delay(3000);
         var settings = SettingsStore.Now;
-        if (settings.OpenFiles.Count > 0 || _window is not { IsVisible: true } window)
+        if (settings.OpenFiles.Count > 0 || Front is not { IsVisible: true })
             return;
-        settings.OpenFiles = [.. window.Views.Select(view => view.File.Document.Path).OfType<string>()];
+        settings.OpenFiles = [.. OddPdfs.UI.MainWindow.All.SelectMany(window => window.Views).Select(view => view.File.Document.Path).OfType<string>()];
         SettingsStore.Save();
     }
 
     private async Task StartAsync(bool isNewHere)
     {
-        var window = _window!;
+        var window = Front!;
         var settings = SettingsStore.Now;
         var before = settings.ReopenFiles && !ChecksItself ? settings.OpenFiles.ToList() : [];
         int current = settings.CurrentFile;
@@ -188,7 +202,8 @@ public partial class App : Application
         try
         {
             if (await Updates.FindAsync() is { } found)
-                _window?.ShowUpdate(found.TargetFullRelease.Version.ToString());
+                foreach (var window in OddPdfs.UI.MainWindow.All)
+                    window.ShowUpdate(found.TargetFullRelease.Version.ToString());
         }
         catch (Exception ex)
         {
@@ -198,16 +213,17 @@ public partial class App : Application
 
     internal static void RestartForUpdate(Velopack.UpdateInfo update)
     {
-        if (Current is not App { _window: { } window })
+        if (Current is not App app)
             return;
         // Files that are not saved are asked about first. Only when the window is gone, it is put in place.
-        window.Closed += (_, _) => Updates.InstallAfterExit(update);
-        window.Close();
+        app._installs = update;
+        foreach (var window in OddPdfs.UI.MainWindow.All.ToList())
+            window.Close();
     }
 
     private void OpenFiles(string[] files)
     {
-        if (_window is not { } window)
+        if (Front is not { } window)
             return;
         if (files is [RunningWindow.Setting, var name, var value])
         {

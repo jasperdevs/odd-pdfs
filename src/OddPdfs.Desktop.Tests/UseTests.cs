@@ -194,6 +194,7 @@ public sealed class UseTests
             Type(window, "Long Street 5");
             view.Reader.EndTyping();
             Wait(100);
+            Until(() => view.File.Fields.Count >= 7 && view.File.KnowsFields, "the fields after a change");
             var box = view.File.Fields.First(field => field.Name == "beans");
             ClickPage(view, 5, box.Area.Middle.X, box.Area.Middle.Y);
             Wait(100);
@@ -307,7 +308,7 @@ public sealed class UseTests
         With(path, (window, view) =>
         {
             Go(view, 5);
-            Signing.Place(view, SignatureDialog.Typed("Ada Example", Letters.Handwriting[0].Family, "#1A1A1A")!);
+            Signing.Place(view, SignatureDialog.Typed("Ada Example", UI.Letters.Handwriting[0].Family, "#1A1A1A")!);
             Wait(50);
             ClickPage(view, 5, 180, 660);
             Wait(300);

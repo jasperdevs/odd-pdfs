@@ -85,15 +85,15 @@ internal static class Printing
     {
         try
         {
-            var pdf = view.File.Document.View;
+            var file = view.File.Document;
             string name = view.File.Title;
-            if (await view.Busy(Ui.T("Printing..."), (progress, stop) =>
+            if (await view.Busy(Ui.T("Printing..."), (progress, stop) => file.AsItIs(pdf =>
             {
                 using var document = Prepare(pdf, name, settings, pages, progress, stop);
                 document.Print();
                 stop.ThrowIfCancellationRequested();
                 return (object)true;
-            }, canStop: true) is not null)
+            }), canStop: true) is not null)
                 view.Say(Ui.T("Sent to the printer"));
         }
         catch (Exception ex)
