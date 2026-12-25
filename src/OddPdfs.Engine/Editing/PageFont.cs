@@ -51,7 +51,38 @@ internal sealed class PageFont
         return Read(value => value, new PdfDict { ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type1"), ["BaseFont"] = new PdfName(name), ["Encoding"] = new PdfName("WinAnsiEncoding") });
     }
 
-    public PdfDict ToDict() => new() { ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type1"), ["BaseFont"] = new PdfName(Name), ["Encoding"] = new PdfName("WinAnsiEncoding") };
+    private string? _drawing;
+
+    /// <summary>One letter that none of those fonts has either, drawn as a font of the system shows it. It is still text, so it can be found and copied.</summary>
+    /// <returns>Null when nothing here can draw it.</returns>
+    public static PageFont? Drawn(string letter)
+    {
+        if (Fields.Shaper is not { } shaper || shaper.Outline(letter, 1000) is not { } path || shaper.Measure(letter, 1000) is not (> 0 and < 10_000 and var width))
+            return null;
+        var font = new PageFont { Name = "Letter" + string.Concat(letter.Select(c => ((int)c).ToString("X4", CultureInfo.InvariantCulture))), IsKnown = true, _drawing = path };
+        font._widths[1] = width / 1000;
+        font._meaning[1] = letter;
+        font._used.Add(1);
+        font._codes[letter] = 1;
+        return font;
+    }
+
+    public PdfDict ToDict(PdfFile.Edit edit)
+    {
+        if (_drawing is null)
+            return ToDict();
+        string width = PdfWriter.Format(Math.Round(_widths[1] * 1000, 2)), text = string.Concat(_meaning[1].Select(c => ((int)c).ToString("X4", CultureInfo.InvariantCulture)));
+        var drawing = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes($"{width} 0 -1000 -1000 {PdfWriter.Format(Math.Round(_widths[1] * 1000 + 1000))} 2000 d1 {_drawing} f")));
+        var meaning = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes($"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Odd def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <{text}> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end")));
+        return new PdfDict
+        {
+            ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type3"), ["Name"] = new PdfName(Name), ["FontBBox"] = PdfArray.Numbers(0, 0, 0, 0), ["FontMatrix"] = PdfArray.Numbers(0.001, 0, 0, 0.001, 0, 0),
+            ["FirstChar"] = 1L, ["LastChar"] = 1L, ["Widths"] = PdfArray.Numbers(Math.Round(_widths[1] * 1000, 2)), ["Resources"] = new PdfDict(),
+            ["Encoding"] = new PdfDict { ["Type"] = new PdfName("Encoding"), ["Differences"] = PdfArray.Of(1L, new PdfName("a1")) }, ["CharProcs"] = new PdfDict { ["a1"] = drawing }, ["ToUnicode"] = meaning
+        };
+    }
+
+    private PdfDict ToDict() => new() { ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type1"), ["BaseFont"] = new PdfName(Name), ["Encoding"] = new PdfName("WinAnsiEncoding") };
 
     private void Load(Func<object?, object?> get, PdfDict dict)
     {
@@ -60,7 +91,15 @@ internal sealed class PageFont
         string kind = (get(dict.Get("Subtype")) as PdfName)?.Value ?? "", full = (get(dict.Get("BaseFont")) as PdfName)?.Value ?? "";
         bool isPart = full.Length > 7 && full[6] == '+';
         Name = isPart ? full[7..] : full;
-        if (kind is "Type3" or "")
+        // Letters that are drawings can only be used when the file says what they mean.
+        double unit = 1;
+        if (kind == "Type3")
+        {
+            if (!dict.ContainsKey("ToUnicode") || get(dict.Get("FontMatrix")) is not PdfArray { Count: 6 } matrix || Number(matrix[0]) is not (> 0 and var across) || Number(matrix[1]) != 0 || Number(matrix[2]) != 0 || Number(matrix[3]) <= 0)
+                return;
+            (unit, isPart) = (across * 1000, true);
+        }
+        else if (kind.Length == 0)
             return;
         var inner = kind == "Type0" ? Dict((get(dict.Get("DescendantFonts")) as PdfArray)?.FirstOrDefault()) : dict;
         if (inner is null)
@@ -98,7 +137,7 @@ internal sealed class PageFont
             string? start = encoding is PdfName { Value: var named } ? named : (get((encoding as PdfDict)?.Get("BaseEncoding")) as PdfName)?.Value;
             bool isStandard = IsStandardName(Name), isSymbol = Name is "Symbol" or "ZapfDingbats";
             // A font that comes with the file can have an order of its own, and nothing says which one.
-            bool isGuess = start is null && isEmbedded && said is null;
+            bool isGuess = start is null && isEmbedded && said is null || kind == "Type3";
             if (!isSymbol)
                 for (int code = 32; code < 256; code++)
                     if (Letters.Of(code, start ?? (kind == "TrueType" ? "WinAnsiEncoding" : "StandardEncoding")) is { } letter && !isGuess)
@@ -121,7 +160,7 @@ internal sealed class PageFont
             {
                 int first = (int)Number(dict.Get("FirstChar"));
                 for (int i = 0; i < widths.Count && i < 256; i++)
-                    _widths[first + i] = Number(widths[i]) / 1000;
+                    _widths[first + i] = Number(widths[i]) * unit / 1000;
                 _otherWidth = Number(about?.Get("MissingWidth")) / 1000;
             }
             else if (isStandard)
@@ -129,7 +168,7 @@ internal sealed class PageFont
                     _widths[code] = PdfView.StandardWidth(Name, text[0]);
             else
                 return;
-            _hasAll = !isPart && !isEmbedded || isStandard && !isEmbedded;
+            _hasAll = kind != "Type3" && (!isPart && !isEmbedded || isStandard && !isEmbedded);
             foreach (int code in _meaning.Keys)
                 if (_hasAll || said?.ContainsKey(code) == true || !isPart)
                     if (_widths.GetValueOrDefault(code) > 0)

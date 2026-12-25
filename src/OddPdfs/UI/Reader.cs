@@ -605,11 +605,12 @@ internal sealed partial class Reader : Grid
         Choose(null);
         _crop = null;
         var anchor = _scroller.ViewportHeight > 0 && _sizes.Length > 0 ? AnchorAt(new Point(_scroller.ViewportWidth / 2, 0)) : default;
-        bool isSame = moved is null;
+        var sizes = _sizes;
         ReadSizes();
-        if (!isSame && anchor != default)
+        // Other pages, or the same ones with another size, as after cropping.
+        if (anchor != default && (moved is not null || !sizes.AsSpan().SequenceEqual(_sizes)))
         {
-            int page = Array.IndexOf(moved!, anchor.Page);
+            int page = moved is null ? anchor.Page : Array.IndexOf(moved, anchor.Page);
             Rescale(ScaleFor(_zoom), anchor with { Page = page >= 0 ? page : Math.Min(anchor.Page, _sizes.Length - 1) });
         }
         else

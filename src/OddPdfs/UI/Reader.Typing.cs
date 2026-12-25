@@ -81,9 +81,9 @@ internal sealed partial class Reader
             return;
         if (e.Key == Key.Escape)
         {
-            // Text that somebody wrote is never thrown away. Undo is there for that. A field shows its old text again.
+            // Text of one's own is never thrown away. Undo is there for that. What was there before stays as it was.
             e.Handled = true;
-            EndTyping(keep: typing.Field is null);
+            EndTyping(keep: typing.Field is null && typing.Line is null);
             _surface.Focus();
         }
         else if (e.Key == Key.Tab && typing.Field is { } field)
@@ -123,8 +123,9 @@ internal sealed partial class Reader
 
             if (typing.Line is { } line)
             {
-                if (text != line.Text)
-                    _file.ChangeText([(typing.Page, line, text)]);
+                // What was typed is not lost when it can't be there. The box comes back with it.
+                if (text != line.Text && !_file.ChangeText([(typing.Page, line, text)], isTyped: true))
+                    Dispatcher.BeginInvoke(() => ChangeLine(typing.Page, line, text));
                 return;
             }
 

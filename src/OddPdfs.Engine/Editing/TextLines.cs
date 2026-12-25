@@ -44,6 +44,8 @@ public sealed record TextLine(string Text, RectD Area, double Size, double Angle
     internal IReadOnlyList<TextLines.Cell> After { get; init; } = [];
     /// <summary>Whether nothing else stands after it in the same line.</summary>
     internal bool EndsAtEdge { get; init; }
+    /// <summary>The lines under it, or through it.</summary>
+    internal IReadOnlyList<TextLines.Drawing> Rules { get; init; } = [];
     /// <summary>How much paper is before it.</summary>
     internal double Margin { get; init; }
     internal double Start => Cells[0].Start;
@@ -97,6 +99,11 @@ public static class TextLines
         public bool IsShared;
     }
 
+    /// <summary>Lines, shapes, and pictures on the page itself, or a place that cuts what comes after it.</summary>
+    /// <param name="Matrix">What its coordinates mean on the page.</param>
+    /// <param name="Box">Where it is, as the file counts.</param>
+    internal sealed record Drawing(long Start, long End, double[] Matrix, RectD Box, bool IsClip);
+
     /// <summary>A part of the page that may have other words for whoever can't see it.</summary>
     private sealed class Mark
     {
@@ -123,9 +130,10 @@ public static class TextLines
         return content.ToArray();
     }
 
-    private static List<Show> Read(Func<object?, object?> get, PdfDict page)
+    internal static (List<Show> Shows, List<Drawing> Drawings, Part Page) Read(Func<object?, object?> get, PdfDict page)
     {
         var shows = new List<Show>();
+        var drawings = new List<Drawing>();
         var fonts = new Dictionary<PdfDict, PageFont>(ReferenceEqualityComparer.Instance);
         PdfDict? Dict(object? value) => get(value) switch { PdfDict plain => plain, PdfStream stream => stream.Dict, _ => null };
         var top = new Part { Data = Content(get, page), Resources = Dict(Pages.Inherit(get, page, "Resources")) };
@@ -134,7 +142,7 @@ public static class TextLines
         foreach (var several in seen.Values.Where(parts => parts.Count > 1))
             foreach (var part in several)
                 part.IsShared = true;
-        return shows;
+        return (shows, drawings, top);
 
         void Look(Part part, State now, int depth)
         {
@@ -144,7 +152,9 @@ public static class TextLines
             var marks = new Stack<Mark>();
             double[] matrix = [1, 0, 0, 1, 0, 0], line = matrix;
             bool continues = false;
-            long start = 0;
+            long start = 0, shapeStart = -1;
+            bool cuts = false;
+            var shape = new List<PointD>();
             while (true)
             {
                 lexer.SkipSpace();
@@ -177,8 +187,54 @@ public static class TextLines
                     continues = false;
                 }
 
+                void Point(double x, double y)
+                {
+                    if (shapeStart < 0)
+                        (shapeStart, cuts) = (start, false);
+                    shape.Add(new PointD(x * now.Matrix[0] + y * now.Matrix[2] + now.Matrix[4], x * now.Matrix[1] + y * now.Matrix[3] + now.Matrix[5]));
+                }
+
+                void Drawn(bool isClip = false)
+                {
+                    if (part.Name is null && shapeStart >= 0 && shape.Count > 0 && drawings.Count < 200_000)
+                        drawings.Add(new Drawing(shapeStart, lexer.Position, now.Matrix, new RectD(shape.Min(p => p.X), shape.Min(p => p.Y), shape.Max(p => p.X), shape.Max(p => p.Y)), isClip));
+                    shape.Clear();
+                    shapeStart = -1;
+                }
+
                 switch (word)
                 {
+                    case "m" or "l":
+                        Point(N(2), N(1));
+                        break;
+                    case "c" or "v" or "y":
+                        for (int i = values.Count; i >= 2; i -= 2)
+                            Point(N(i), N(i - 1));
+                        break;
+                    case "re":
+                        Point(N(4), N(3));
+                        Point(N(4) + N(2), N(3) + N(1));
+                        Point(N(4), N(3) + N(1));
+                        Point(N(4) + N(2), N(3));
+                        break;
+                    case "W" or "W*":
+                        cuts = true;
+                        break;
+                    case "n":
+                        if (!cuts)
+                            shape.Clear();
+                        Drawn(isClip: true);
+                        break;
+                    case "S" or "s" or "f" or "F" or "f*" or "B" or "B*" or "b" or "b*":
+                        // Drawn and cutting at once is too much to take apart.
+                        Drawn(cuts);
+                        break;
+                    case "BI":
+                        Point(0, 0);
+                        Point(1, 1);
+                        Point(0, 1);
+                        Point(1, 0);
+                        break;
                     case "q":
                         before.Push(now);
                         break;
@@ -259,6 +315,14 @@ public static class TextLines
                         break;
                     case "ID":
                         PageContent.SkipInlinePicture(lexer);
+                        Drawn();
+                        break;
+                    case "Do" when depth == 0 && values is [.., PdfName picture] && get(Dict(part.Resources?.Get("XObject"))?.Get(picture.Value)) is PdfStream { Dict: var what } && !what.IsName("Subtype", "Form"):
+                        Point(0, 0);
+                        Point(1, 1);
+                        Point(0, 1);
+                        Point(1, 0);
+                        Drawn();
                         break;
                     case "Do" when depth < 8 && values is [.., PdfName name] && get(Dict(part.Resources?.Get("XObject"))?.Get(name.Value)) is PdfStream { Dict: var about } form && about.IsName("Subtype", "Form"):
                         var inner = new Part { Data = Filters.Decode(form, get).Data, Resources = Dict(about.Get("Resources")) ?? part.Resources, Name = name.Value, Stream = form, IsShared = depth > 0 };
@@ -267,6 +331,20 @@ public static class TextLines
                             if (!seen.TryGetValue(name.Value, out var same))
                                 seen[name.Value] = same = [];
                             same.Add(inner);
+                        }
+
+                        if (depth == 0 && get(about.Get("BBox")) is PdfArray { Count: 4 } box)
+                        {
+                            double B(int i) => PdfValues.Number(get(box[i]));
+                            var before2 = now;
+                            if (get(about.Get("Matrix")) is PdfArray { Count: 6 } placed)
+                                now = now with { Matrix = Multiply([.. placed.Select(value => PdfValues.Number(get(value)))], now.Matrix) };
+                            Point(B(0), B(1));
+                            Point(B(2), B(3));
+                            Point(B(0), B(3));
+                            Point(B(2), B(1));
+                            now = before2;
+                            Drawn();
                         }
 
                         Look(inner, get(about.Get("Matrix")) is PdfArray { Count: 6 } own ? now with { Matrix = Multiply([.. own.Select(value => PdfValues.Number(get(value)))], now.Matrix) } : now, depth + 1);
@@ -373,7 +451,8 @@ public static class TextLines
 
     private static List<TextLine> List(Func<object?, object?> get, PdfDict page, PageShape shape, out List<Placed> all)
     {
-        all = Place(Read(get, page));
+        var (shows, drawings, _) = Read(get, page);
+        all = Place(shows);
         var lines = new List<TextLine>();
         foreach (var direction in all.GroupBy(letter => letter.Angle))
         {
@@ -425,7 +504,60 @@ public static class TextLines
             }
         }
 
+        if (drawings.Count > 0)
+            for (int i = 0; i < lines.Count; i++)
+                if ((long)lines.Count * drawings.Count < 40_000_000)
+                    lines[i] = WithDrawings(lines[i], drawings, shape);
         return [.. lines.OrderBy(line => Math.Round(line.Area.Top)).ThenBy(line => line.Area.Left)];
+    }
+
+    /// <summary>Where something drawn is, as seen from a line: along it, and above the place that its letters stand on.</summary>
+    private static RectD Seen(TextLine line, RectD box)
+    {
+        var (ux, uy) = line.Cells.First(cell => cell.Show is not null).Show!.Direction;
+        double up = line.IsMirrored ? -1 : 1;
+        PointD Turn(double x, double y) => new(x * ux + y * uy, ((y * ux - x * uy) - line.Baseline) * up);
+        PointD[] corners = [Turn(box.Left, box.Top), Turn(box.Right, box.Bottom), Turn(box.Left, box.Bottom), Turn(box.Right, box.Top)];
+        return new RectD(corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y));
+    }
+
+    /// <summary>A line of a table ends the room of a text, and one under a word belongs to it.</summary>
+    private static TextLine WithDrawings(TextLine line, List<Drawing> drawings, PageShape shape)
+    {
+        var row = line.Area.Grow(line.Size);
+        row = Math.Abs(line.Angle % 180) < 1 ? row with { Left = 0, Right = shape.Width } : Math.Abs(Math.Abs(line.Angle) - 90) < 1 ? row with { Top = 0, Bottom = shape.Height } : new RectD(0, 0, shape.Width, shape.Height);
+        row = shape.ToFile(row);
+        var rules = new List<Drawing>();
+        double next = line.End + line.Room, size = line.Size;
+        foreach (var drawing in drawings)
+        {
+            if (drawing.IsClip || drawing.Box.Left > row.Right || drawing.Box.Right < row.Left || drawing.Box.Top > row.Bottom || drawing.Box.Bottom < row.Top)
+                continue;
+            var at = Seen(line, drawing.Box);
+            if (at.Top > size || at.Bottom < -0.4 * size)
+                continue;
+            if (at.Height < 0.15 * size && at.Width > 0.3 * size)
+            {
+                if (at.Top > -0.4 * size && at.Bottom < 0.5 * size && at.Left > line.Start - 0.3 * size && at.Right < line.End + 0.3 * size)
+                    rules.Add(drawing);
+            }
+            else if (at.Top < 0.1 * size && at.Bottom > 0.5 * size)
+                next = Math.Min(next, at.Left > line.End - 0.1 * size ? at.Left : at.Right > line.End - 0.1 * size && at.Left < line.Start + 0.1 * size ? at.Right : next);
+        }
+
+        // A color behind the whole page ends where the page does.
+        return next < line.End + line.Room - 1 ? line with { Rules = rules, Room = Math.Max(0, next - line.End), EndsAtEdge = false } : rules.Count > 0 ? line with { Rules = rules } : line;
+    }
+
+    /// <summary>Where a rule under the words goes from and to, once other letters are in the line.</summary>
+    /// <param name="change">Where the letters that go away begin and end, how far what comes after them goes, and what comes before them. And whether the new letters belong to the word before.</param>
+    private static (double From, double To) Follow(double from, double to, double size, (double Start, double End, double Shift, double Back, bool Joins) change)
+    {
+        var (start, end, shift, back, joins) = change;
+        double near = 0.06 * size + 0.3;
+        double left = from < start - near ? from - back : from > end - near || end - start < near ? from + shift - back : start - back;
+        double right = to > end + near || joins && to > end - near && from < start - near ? to + shift - back : to > start + near ? end + shift - back : to - back;
+        return (left, right);
     }
 
     private static TextLine? Make(List<Placed> letters, double next, PageShape shape, IEnumerable<Placed> others)
@@ -565,7 +697,8 @@ public static class TextLines
 
     /// <summary>Writes a line of its own below others, in the look of the end of the line that it goes on from.</summary>
     /// <param name="across">How high it stands, as <see cref="TextLine.Baseline"/> counts.</param>
-    internal static TextChange Add(PdfFile.Edit edit, PdfRef page, PageShape shape, TextLine like, double across, string text)
+    /// <param name="start">Where it begins, along the line.</param>
+    internal static TextChange Add(PdfFile.Edit edit, PdfRef page, PageShape shape, TextLine like, double across, string text, double start)
     {
         var show = like.Cells.Last(cell => cell.Show is not null).Show!;
         var pieces = Compose(show, text);
@@ -573,7 +706,7 @@ public static class TextLines
         static string N(double value) => PdfWriter.Format(value);
         var name = new PdfNameText(show.FontName);
         var content = new StringBuilder($"q BT {show.Fill} {N(show.Letter)} Tc {N(show.Space)} Tw {N(show.Stretch * 100)} Tz {show.Mode} Tr {name} {N(show.Size)} Tf ");
-        content.Append($"{N(show.Place[0])} {N(show.Place[1])} {N(show.Place[2])} {N(show.Place[3])} {N(like.Start * ux - across * uy)} {N(like.Start * uy + across * ux)} Tm ");
+        content.Append($"{N(show.Place[0])} {N(show.Place[1])} {N(show.Place[2])} {N(show.Place[3])} {N(start * ux - across * uy)} {N(start * uy + across * ux)} Tm ");
         var fonts = new PdfDict();
         foreach (var piece in pieces)
             if (piece.Codes.Length == 0)
@@ -583,12 +716,12 @@ public static class TextLines
             else
             {
                 string other = "Odd" + piece.Other.Name.Replace("-", "", StringComparison.Ordinal);
-                fonts[other] = piece.Other.ToDict();
+                fonts[other] = piece.Other.ToDict(edit);
                 content.Append($"/{other} {N(show.Size)} Tf <{Convert.ToHexString(piece.Codes)}> Tj {name} {N(show.Size)} Tf ");
             }
 
         PageContent.Append(edit, page, content.Append("ET Q").ToString(), "Font", fonts);
-        return new TextChange(Area(show, like.Start, like.Start + pieces.Sum(piece => piece.Width) * show.Scale, across, like.Size, shape), fonts.Count > 0, false);
+        return new TextChange(Area(show, start, start + pieces.Sum(piece => piece.Width) * show.Scale, across, like.Size, shape), fonts.Count > 0, false);
     }
 
     /// <summary>Whether the last letters of a line all look the same, and also like the beginning of the next one.</summary>
@@ -596,9 +729,9 @@ public static class TextLines
     internal static bool IsSameLook(TextLine line, int letters, TextLine? next)
     {
         var last = line.Cells.Last(cell => cell.Show is not null).Show!;
-        if (next is null && (last.Part.Name is not null || last.Rise != 0 || last.Mode != 0))
+        if (next is null && (last.Part.Name is not null || last.Mode != 0))
             return false;
-        static (string, string, double, int, double) Look(Show show) => (show.FontName, show.Fill, Math.Round(show.Height, 2), show.Mode, show.Rise);
+        static (string, string, double, int) Look(Show show) => (show.FontName, show.Fill, Math.Round(show.Height, 2), show.Mode);
         var want = Look(next is null ? last : next.Cells.First(cell => cell.Show is not null).Show!);
         for (int i = line.Cells.Count - 1; i >= 0 && letters > 0; letters -= line.Cells[i--].Text.Length)
             if (line.Cells[i].Show is { } show && !string.IsNullOrWhiteSpace(line.Cells[i].Text) && Look(show) != want)
@@ -607,7 +740,7 @@ public static class TextLines
     }
 
     /// <summary>Where a line of its own would be. See <see cref="Add"/>.</summary>
-    internal static RectD AreaBelow(TextLine like, double across, double end, PageShape shape) => Area(like.Cells.Last(cell => cell.Show is not null).Show!, like.Start, end, across, like.Size, shape);
+    internal static RectD AreaBelow(TextLine like, double across, double start, double end, PageShape shape) => Area(like.Cells.Last(cell => cell.Show is not null).Show!, start, end, across, like.Size, shape);
 
     /// <summary>How wide this is in the look of a line. Null when a letter is in no font.</summary>
     internal static double? WidthOf(TextLine like, string text)
@@ -707,6 +840,26 @@ public static class TextLines
             throw new TextProblemException(TextProblem.Special);
         var fonts = new PdfDict();
         var pieces = new List<(long Start, long End, byte[] Text)>();
+        var (ux, uy) = show.Direction;
+        double[] turn = [ux, -uy, uy, ux, 0, 0], unturn = [ux, uy, -uy, ux, 0, 0];
+        double[] Stretched((double From, double To) was, (double From, double To) now)
+        {
+            double by = (now.To - now.From) / Math.Max(1e-6, was.To - was.From);
+            return Multiply(Multiply(turn, [by, 0, 0, 1, now.From - was.From * by, 0]), unturn);
+        }
+
+        var change = (start, end, shift, back, added.Length > 0 && !char.IsWhiteSpace(added[0]));
+        if (part.Name is null)
+            foreach (var rule in now.Rules)
+            {
+                var at2 = Seen(now, rule.Box);
+                var to2 = Follow(at2.Left, at2.Right, now.Size, change);
+                if (Math.Abs(to2.From - at2.Left) + Math.Abs(to2.To - at2.Right) < 0.01)
+                    continue;
+                pieces.Add((rule.Start, rule.End, to2.To - to2.From < 0.3 ? " n "u8.ToArray()
+                    : [.. Encoding.Latin1.GetBytes("q " + TextRoom.Matrix(rule, Stretched((at2.Left, at2.Right), to2))), .. part.Data.AsSpan((int)rule.Start, (int)(rule.End - rule.Start)), .. " Q "u8]));
+            }
+
         double carry = 0;
         foreach (var one in all.Select(letter => letter.Show).Distinct().Where(one => ReferenceEquals(one.Part, part)).OrderBy(one => one.Start))
         {
@@ -716,22 +869,49 @@ public static class TextLines
             if (Math.Abs(carry) < 1e-9 && !isHost && !Enumerable.Range(0, one.Glyphs.Count).Any(i => gone.Contains((one, i)) || moved.Contains((one, i)) && Math.Abs(shift - back) > 1e-9 || led.Contains((one, i))))
                 continue;
             double insertAt = isHost ? (start - back - Along(one, 0)) / one.Scale : double.NaN;
-            pieces.Add((one.Start, one.End, Rewrite(one, gone, moved, (shift - back) / one.Scale, led, -back / one.Scale, isHost ? made : [], insertAt, isBefore, ref carry, fonts)));
+            pieces.Add((one.Start, one.End, Rewrite(one, gone, moved, (shift - back) / one.Scale, led, -back / one.Scale, isHost ? made : [], insertAt, isBefore, ref carry, fonts, edit)));
         }
 
+        Put(edit, dict, part, Join(part.Data, pieces), fonts);
+        MoveNotes(edit, dict, shape, now, change, Stretched);
+        double newStart = cells[0].Start - back, newEnd = tail + shift - back;
+        return new TextChange(Area(show, newStart, Math.Max(newStart + 0.1, newEnd), now.Baseline, now.Size, shape), fonts.Count > 0, shift > 0.5 && (shift - back > now.Room || back > before));
+    }
+
+    /// <summary>A link stays on its word, and so does what was highlighted.</summary>
+    private static void MoveNotes(PdfFile.Edit edit, PdfDict page, PageShape shape, TextLine line, (double Start, double End, double Shift, double Back, bool Joins) change, Func<(double, double), (double, double), double[]> stretched)
+    {
+        foreach (var item in edit.Array(page.Get("Annots")) ?? [])
+        {
+            if (item is not PdfRef note || edit.Dict(note) is not { } about || (edit.Get(about.Get("Subtype")) as PdfName)?.Value is not ("Link" or "Highlight" or "Underline" or "StrikeOut" or "Squiggly") || edit.Array(about.Get("Rect")) is not { Count: 4 } place)
+                continue;
+            var box = Fields.Rect(place);
+            var at = Seen(line, box);
+            if (at.Height > 2.2 * line.Size || Math.Abs((at.Top + at.Bottom) / 2 - 0.25 * line.Size) > 0.5 * line.Size || at.Left < line.Start - 0.5 * line.Size || at.Right > line.End + 0.5 * line.Size)
+                continue;
+            var to = Follow(at.Left, at.Right, line.Size, change);
+            if (to.To - to.From < 0.3 || Math.Abs(to.From - at.Left) + Math.Abs(to.To - at.Right) < 0.01)
+                continue;
+            double[] m = stretched((at.Left, at.Right), to);
+            PointD Moved(double x, double y) => new(x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]);
+            Notes.Place(edit, note, shape, shape.ToView(RectD.Around(Moved(box.Left, box.Top), Moved(box.Right, box.Bottom))));
+        }
+    }
+
+    /// <summary>The content of a page with other bytes in some places.</summary>
+    internal static byte[] Join(byte[] data, List<(long Start, long End, byte[] Text)> pieces)
+    {
         var content = new MemoryStream();
         long at = 0;
-        foreach (var (begin, stop, bytes) in pieces)
+        foreach (var (begin, stop, bytes) in pieces.OrderBy(piece => piece.Start))
         {
-            content.Write(part.Data, (int)at, (int)(begin - at));
+            content.Write(data, (int)at, (int)(begin - at));
             content.Write(bytes);
             at = stop;
         }
 
-        content.Write(part.Data, (int)at, part.Data.Length - (int)at);
-        Put(edit, dict, part, content.ToArray(), fonts);
-        double newStart = cells[0].Start - back, newEnd = tail + shift - back;
-        return new TextChange(Area(show, newStart, Math.Max(newStart + 0.1, newEnd), now.Baseline, now.Size, shape), fonts.Count > 0, shift > 0.5 && (shift - back > now.Room || back > before));
+        content.Write(data, (int)at, data.Length - (int)at);
+        return content.ToArray();
     }
 
     private static double Along(Show show, double x)
@@ -741,7 +921,7 @@ public static class TextLines
         return at.X * ux + at.Y * uy;
     }
 
-    private static void Put(PdfFile.Edit edit, PdfDict page, Part part, byte[] content, PdfDict fonts)
+    internal static void Put(PdfFile.Edit edit, PdfDict page, Part part, byte[] content, PdfDict fonts)
     {
         // The resources may be shared with other pages, so this page gets its own.
         PdfDict Own(PdfDict owner, object? now)
@@ -798,6 +978,7 @@ public static class TextLines
             text = string.Concat(text.Select(c => c is >= '\uFB00' and <= '\uFB06' && OwnCode(show.Font!, c.ToString()) is null ? c.ToString().Normalize(NormalizationForm.FormKC) : c.ToString()));
         var font = show.Font!;
         PageFont? other = null;
+        var drawn = new Dictionary<string, PageFont>(StringComparer.Ordinal);
         var pieces = new List<Piece>();
         foreach (var rune in text.EnumerateRunes())
         {
@@ -815,9 +996,8 @@ public static class TextLines
             }
 
             other ??= PageFont.Standard(font);
-            if (other.CodeOf(letter) is not { } borrowed)
-                throw new TextProblemException(TextProblem.MissingLetter, letter);
-            Add(other, other, borrowed);
+            var from = other.CodeOf(letter) is null ? drawn.GetValueOrDefault(letter) ?? (drawn[letter] = PageFont.Drawn(letter) ?? throw new TextProblemException(TextProblem.MissingLetter, letter)) : other;
+            Add(from, from, from.CodeOf(letter)!.Value);
         }
 
         return pieces;
@@ -834,7 +1014,7 @@ public static class TextLines
 
     /// <summary>The same command with other letters, or with letters in other places.</summary>
     /// <param name="carry">How far the pen is from where it was before, after the command that came before and after this one.</param>
-    private static byte[] Rewrite(Show show, HashSet<(Show, int)> gone, HashSet<(Show, int)> moved, double shift, HashSet<(Show, int)> led, double leads, List<Piece> added, double insertAt, bool isBefore, ref double carry, PdfDict fonts)
+    private static byte[] Rewrite(Show show, HashSet<(Show, int)> gone, HashSet<(Show, int)> moved, double shift, HashSet<(Show, int)> led, double leads, List<Piece> added, double insertAt, bool isBefore, ref double carry, PdfDict fonts, PdfFile.Edit edit)
     {
         var output = new MemoryStream();
         void Say(string text) => output.Write(Encoding.Latin1.GetBytes(text));
@@ -895,7 +1075,7 @@ public static class TextLines
                 {
                     Close();
                     string name = "Odd" + piece.Other.Name.Replace("-", "", StringComparison.Ordinal);
-                    fonts[name] = piece.Other.ToDict();
+                    fonts[name] = piece.Other.ToDict(edit);
                     Say($"/{name} {PdfWriter.Format(show.Size)} Tf <{Convert.ToHexString(piece.Codes)}> Tj {new PdfNameText(show.FontName)} {PdfWriter.Format(show.Size)} Tf ");
                     pen += piece.Width;
                 }

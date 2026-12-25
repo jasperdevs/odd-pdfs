@@ -594,8 +594,22 @@ public sealed class PdfDocument : IDisposable
 
     public IReadOnlyList<TextChange> ChangeText(string name, IReadOnlyList<(int Page, TextLine Line, string Text)> changes)
     {
-        var done = new TextChange[changes.Count];
         var changed = new Dictionary<int, List<TextFlow.Changed>>();
+        try
+        {
+            return ChangeText(name, changes, changed, canMove: true);
+        }
+        catch (TextProblemException ex) when (ex.Problem == TextProblem.Unsafe && changed.Values.Any(on => on.Exists(one => one.Moved is not null)))
+        {
+            // Something below does not look the same when it moves, so it stays where it is.
+            changed.Clear();
+            return ChangeText(name, changes, changed, canMove: false);
+        }
+    }
+
+    private TextChange[] ChangeText(string name, IReadOnlyList<(int Page, TextLine Line, string Text)> changes, Dictionary<int, List<TextFlow.Changed>> changed, bool canMove)
+    {
+        var done = new TextChange[changes.Count];
         var (pages, view) = (PageList, View);
         Change(name, edit =>
         {
@@ -604,7 +618,8 @@ public sealed class PdfDocument : IDisposable
             {
                 if (!changed.TryGetValue(page, out var on))
                     changed[page] = on = [];
-                done[i] = TextFlow.Change(edit, pages[page], view.GetShape(page), line, text, area => TextCheck.IsEmpty(view, page, area), on);
+                // With several changes on a page, the others would not find their lines where they were.
+                done[i] = TextFlow.Change(edit, pages[page], view.GetShape(page), line, text, area => TextCheck.IsEmpty(view, page, area), on, canMove && changes.Count(change => change.Page == page) == 1);
             }
         }, check: (before, after) =>
         {

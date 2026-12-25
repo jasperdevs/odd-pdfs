@@ -111,7 +111,7 @@ internal sealed class PageGrid : Grid
     public event Action? PasteWanted;
 
     /// <summary>Pages that are dragged beside the pictures, where they are on the screen, and whether they were let go there.</summary>
-    public event Action<IReadOnlyList<int>, Point, bool>? Carried;
+    public event Func<IReadOnlyList<int>, Point, bool, bool>? Carried;
     private bool _isOutside;
 
     public event Action? MenuWanted;
@@ -419,10 +419,13 @@ internal sealed class PageGrid : Grid
             return;
         bool wasOutside = _isOutside;
         _isOutside = p.X < 0 || p.Y < 0 || p.X > _sheet.ActualWidth || p.Y > _sheet.ActualHeight;
-        ShowDrop(_isOutside && p.Y < 0 ? null : PlaceAt(p));
+        ShowDrop(DropAt(p));
         if (_isOutside || wasOutside)
             Carried?.Invoke(Selected, _sheet.PointToScreen(p), false);
     }
+
+    /// <summary>Above the pages are the tabs of the other files, and nothing is put in another order there.</summary>
+    private int? DropAt(Point p) => p.Y < 0 ? null : PlaceAt(p);
 
     private void ShowDrop(int? at)
     {
@@ -435,13 +438,13 @@ internal sealed class PageGrid : Grid
     private void Released(Point p)
     {
         bool wasDragging = _isDragging;
-        int? at = _dropAt;
+        int? at = DropAt(p);
         int pressed = _pressed;
         bool isOutside = _isOutside;
         EndDragging();
         _sheet.ReleaseMouseCapture();
-        if (wasDragging && isOutside && Selected.Count > 0)
-            Carried?.Invoke(Selected, _sheet.PointToScreen(p), true);
+        if (wasDragging && isOutside && Selected.Count > 0 && Carried?.Invoke(Selected, _sheet.PointToScreen(p), true) == true)
+            return;
         if (wasDragging && at is { } place)
         {
             var pages = Selected;
@@ -468,10 +471,10 @@ internal sealed class PageGrid : Grid
     {
         const double near = 36;
         double by = _pointer.Y < near ? _pointer.Y - near : _pointer.Y > _scroller.ViewportHeight - near ? _pointer.Y - _scroller.ViewportHeight + near : 0;
-        if (by == 0)
+        if (by == 0 || _pointer.Y < -near)
             return;
         _scroller.ScrollToVerticalOffset(_scroller.VerticalOffset + Math.Clamp(by, -40, 40) / 2);
-        ShowDrop(PlaceAt(_pointer));
+        ShowDrop(DropAt(_pointer));
     }
 
     private void KeyPressed(KeyEventArgs e)

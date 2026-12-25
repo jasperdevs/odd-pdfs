@@ -99,14 +99,22 @@ internal sealed class MergeDialog : Dialog
 {
     private readonly MainWindow _window;
     private readonly List<string> _files = [];
+    /// <summary>A file that is open and not saved as it is now, and what stands for it in the list.</summary>
+    private readonly (FileView View, string Name)? _unsaved;
     private readonly StackPanel _list = new() { Background = System.Windows.Media.Brushes.Transparent };
     private readonly Wpf.Ui.Controls.Button _merge;
     private const double RowHeight = 36;
     private int _carried = -1;
 
-    private MergeDialog(MainWindow window, IEnumerable<string> files) : base(window, "Merge files", 520)
+    private MergeDialog(MainWindow window, IEnumerable<string> files, FileView? unsaved = null) : base(window, "Merge files", 520)
     {
         _window = window;
+        if (unsaved is not null)
+        {
+            _unsaved = (unsaved, unsaved.File.Document.Path ?? unsaved.File.Title);
+            files = files.Prepend(_unsaved.Value.Name);
+        }
+
         Body.Children.Add(Ui.Text(T("PDFs and pictures become one new PDF, in this order. The files themselves stay as they are.")));
         Body.Children.Add(new ScrollViewer { MaxHeight = 320, Margin = new Thickness(0, 12, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = _list });
         var add = new ToolButton(Icons.Add, "Add files", null, () => Add(FilePicking.Open(this, "Add files", many: true)), showText: true);
@@ -158,8 +166,9 @@ internal sealed class MergeDialog : Dialog
     {
         if (with?.File.Document is { } document && (document.Path is null || document.IsUnsaved))
         {
-            // It is not on the disk as it is here, so the others are added at its end.
-            with.AddFilesAtEnd();
+            // It is not on the disk as it is here, so its pages are taken from the window.
+            if (with.File.May(Rights.Arrange))
+                new MergeDialog(window, [], with).ShowDialog();
             return;
         }
 
@@ -171,7 +180,7 @@ internal sealed class MergeDialog : Dialog
     internal IReadOnlyList<string> Files => _files;
     internal StackPanel List => _list;
 
-    internal static MergeDialog ForTest(MainWindow window, IEnumerable<string> files) => new(window, files);
+    internal static MergeDialog ForTest(MainWindow window, IEnumerable<string> files, FileView? unsaved = null) => new(window, files, unsaved);
 
     private void Add(IEnumerable<string> files)
     {
@@ -185,7 +194,7 @@ internal sealed class MergeDialog : Dialog
         for (int i = 0; i < _files.Count; i++)
         {
             int number = i;
-            var name = Ui.Text(Path.GetFileName(_files[i]));
+            var name = Ui.Text(_files[i] == _unsaved?.Name ? Ui.T("{0}, as it is now", Path.GetFileName(_files[i])) : Path.GetFileName(_files[i]));
             name.TextWrapping = TextWrapping.NoWrap;
             name.TextTrimming = TextTrimming.CharacterEllipsis;
             name.VerticalAlignment = VerticalAlignment.Center;
@@ -213,7 +222,15 @@ internal sealed class MergeDialog : Dialog
     private void Merge()
     {
         Close();
-        _ = _window.JoinAsync([.. _files]);
+        _ = MergeAsync();
+    }
+
+    private async Task MergeAsync()
+    {
+        if (_unsaved is not { } unsaved || !_files.Contains(unsaved.Name))
+            await _window.JoinAsync([.. _files]);
+        else if (await unsaved.View.TakePagesAsync([.. Enumerable.Range(0, unsaved.View.File.PageCount)]) is { } pages)
+            await _window.JoinAsync([.. _files], (unsaved.Name, pages, unsaved.View.File.Document.Lock is not null));
     }
 }
 

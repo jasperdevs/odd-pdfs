@@ -349,13 +349,14 @@ internal sealed partial class MainWindow : Window
     }
 
     /// <summary>Makes one new PDF of several files.</summary>
-    public async Task JoinAsync(IReadOnlyList<string> paths)
+    /// <param name="open">One of them that is open and not saved as it is now. It is closed at the end.</param>
+    public async Task JoinAsync(IReadOnlyList<string> paths, (string Name, PdfDocument Document, bool IsLocked)? open = null)
     {
         _opening++;
         Update();
         try
         {
-            using var sources = await Task.Run(() => Sources.Open(paths, null, CancellationToken.None));
+            using var sources = await Task.Run(() => Sources.Open(paths, null, CancellationToken.None, open is { } one ? (one.Name, one.Document) : null));
             if (!sources.AskForPasswords(this) || sources.IsEmpty)
                 return;
             var document = await Task.Run(() =>
@@ -368,7 +369,7 @@ internal sealed partial class MainWindow : Window
             });
             var view = Add(document, sources.Count == 1 ? sources.FirstName + ".pdf" : T("Merged") + ".pdf");
             view.Reader.StartAt(0, 0, SettingsStore.Now.DefaultZoom);
-            if (sources.HasLocked)
+            if (sources.HasLocked || open?.IsLocked == true)
                 view.Say(T("The new file has no password. You can give it one."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PdfFormatException or OutOfMemoryException)
@@ -398,7 +399,7 @@ internal sealed partial class MainWindow : Window
     private readonly Dictionary<FileView, (Action Changed, Action<PdfDocument, string> Made, Action Moved)> _heard = [];
 
     /// <summary>Pages are dragged over the tabs, of this window or of another one.</summary>
-    private static void CarryPages(FileView from, IReadOnlyList<int> pages, System.Windows.Point at, bool isDone)
+    private static bool CarryPages(FileView from, IReadOnlyList<int> pages, System.Windows.Point at, bool isDone)
     {
         FileView? into = null;
         foreach (var window in All.Reverse())
@@ -413,6 +414,7 @@ internal sealed partial class MainWindow : Window
 
         if (isDone && into is not null)
             _ = from.CopyPagesToAsync(pages, into);
+        return into is not null;
     }
 
     private void Take(FileView view)
@@ -422,7 +424,7 @@ internal sealed partial class MainWindow : Window
         view.StateChanged += heard.Changed;
         view.DocumentMade += heard.Made;
         view.PanelMoved += heard.Moved;
-        view.PagesCarried += (pages, at, isDone) => { if (view.File.Window == this) CarryPages(view, pages, at, isDone); };
+        view.PagesCarried += (pages, at, isDone) => view.File.Window == this && CarryPages(view, pages, at, isDone);
         view.Head = TitleBar.SideReachesTop ? _head.ActualHeight : 0;
         view.IsActive = false;
         _files.Children.Add(view);

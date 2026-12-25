@@ -153,7 +153,8 @@ internal sealed class OpenFile : IDisposable
 
     /// <summary>Writes something else in lines of the pages, and says what someone should know about it.</summary>
     /// <returns>Whether it was done.</returns>
-    public bool ChangeText(IReadOnlyList<(int Page, TextLine Line, string Text)> changes)
+    /// <param name="isTyped">Whether somebody typed it into the line, and will see the box again.</param>
+    public bool ChangeText(IReadOnlyList<(int Page, TextLine Line, string Text)> changes, bool isTyped = false)
     {
         if (changes.Count == 0 || !MayStart(Rights.Change))
             return false;
@@ -169,7 +170,7 @@ internal sealed class OpenFile : IDisposable
         }
         catch (TextProblemException ex)
         {
-            Question.Tell(Window, "The text stays as it was", Explain(ex.Problem, ex.Letter));
+            Question.Tell(Window, "The text stays as it was", Explain(ex.Problem, ex.Letter) + (isTyped ? " " + Ui.T("What you typed is still in the box. The Esc key brings the old text back.") : ""));
             return false;
         }
         catch (Exception ex) when (ex is PdfFormatException or IOException or InvalidOperationException or ArgumentException or ArithmeticException or OutOfMemoryException)
@@ -179,6 +180,9 @@ internal sealed class OpenFile : IDisposable
             return false;
         }
     }
+
+    /// <summary>Whether a line is still on its page as it was.</summary>
+    internal bool IsHere(int page, TextLine line) => page < PageCount && Document.GetTextLines(page).Any(other => other.Text == line.Text && other.Area == line.Area);
 
     /// <summary>Why the text of a line can't be another one.</summary>
     internal static string Explain(TextProblem problem, string letter) => problem switch

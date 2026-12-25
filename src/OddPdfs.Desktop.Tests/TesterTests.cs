@@ -2,6 +2,7 @@ using System.Windows;
 using Avalonia.Input;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Format;
 using OddPdfs.Engine.Tests;
 using OddPdfs.Engine.Viewing;
 using OddPdfs.Services;
@@ -31,6 +32,95 @@ public sealed partial class UseTests
         Assert.Equal([files[2], files[0]], dialog.Files);
         dialog.Close();
     }));
+
+    [Fact]
+    public void A_file_that_is_not_saved_is_merged_as_it_is_now() => Use(() =>
+    {
+        string path = Write("Open.pdf", Samples.Pages("A", "B")), other = Write("Other.pdf", Samples.Pages("X"));
+        var window = OpenWindow(path);
+        var view = window.Current!;
+        view.File.Edit("Delete page", (edit, pages) => Pages.Set(edit, [pages[1]]));
+        var dialog = MergeDialog.ForTest(window, [other], view);
+        dialog.Show();
+        Wait(100);
+        Assert.Equal([path, other], dialog.Files);
+        Click(Button(dialog, "Down"));
+        Click(Inside<Wpf.Ui.Controls.Button>(dialog).First(button => Equals(button.Content, "Merge")));
+        Until(() => window.Current != view, "the merged file");
+        Assert.Equal(["X", "B"], window.Current!.File.Document.Texts());
+        Assert.Equal(["B"], view.File.Document.Texts());
+        CloseWithoutSaving(window);
+    });
+
+    [Fact]
+    public void A_letter_that_no_font_of_the_file_has_is_drawn() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.Reader.Tool = Tool.Edit;
+        Until(() => view.Reader.KnowsLinesOf(1), "the lines");
+        var line = view.File.Document.GetTextLines(1).First(line => line.Problem == TextProblem.None && line.Text.Length > 20);
+        ClickPage(view, 1, line.Area.Middle.X, line.Area.Middle.Y);
+        Press(window, PhysicalKey.A, CommandKey);
+        Type(window, "The town of \u0141\u00F3d\u017A");
+        Press(window, PhysicalKey.Enter);
+        Wait(200);
+        Save(window, "drawn-letters");
+        Assert.Contains("The town of \u0141\u00F3d\u017A", view.File.Document.TextOf(1));
+        // And it can be changed again.
+        line = view.File.Document.GetTextLines(1).First(line => line.Text.Contains("The town of"));
+        Assert.Equal(TextProblem.None, line.Problem);
+        ClickPage(view, 1, line.Area.Middle.X, line.Area.Middle.Y);
+        Press(window, PhysicalKey.End);
+        Type(window, " \u0141");
+        Press(window, PhysicalKey.Enter);
+        Wait(200);
+        Assert.Contains("\u0141\u00F3d\u017A \u0141", view.File.Document.TextOf(1));
+    }));
+
+    [Fact]
+    public void What_was_typed_comes_back_when_it_can_not_be_there() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.Reader.Tool = Tool.Edit;
+        Until(() => view.Reader.KnowsLinesOf(1), "the lines");
+        var line = view.File.Document.GetTextLines(1).First(line => line.Problem == TextProblem.None && line.Text.Length > 20);
+        ClickPage(view, 1, line.Area.Middle.X, line.Area.Middle.Y);
+        Press(window, PhysicalKey.A, CommandKey);
+        Type(window, "Letters that join: \u0628\u062A");
+        string said = "";
+        Question.AnswerInstead = (_, text, _) => { said = text; return 0; };
+        Press(window, PhysicalKey.Enter);
+        Wait(200);
+        Question.AnswerInstead = null;
+        Assert.Contains("still in the box", said);
+        var box = Inside<System.Windows.Controls.TextBox>(view.Reader).Single();
+        Assert.Equal("Letters that join: \u0628\u062A", box.Text);
+        Press(window, PhysicalKey.Escape);
+        Wait(100);
+        Assert.Empty(Inside<System.Windows.Controls.TextBox>(view.Reader));
+        Assert.False(view.File.Document.IsUnsaved);
+    }));
+
+    [Fact]
+    public void Cropping_all_pages_keeps_the_place() => Use(() =>
+    {
+        string path = Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 30).Select(i => "Page " + i)]));
+        var window = OpenWindow(path);
+        var view = window.Current!;
+        Go(view, 12);
+        int page = view.Reader.CurrentPage;
+        view.File.Edit("Crop", (edit, pages) =>
+        {
+            foreach (var one in pages)
+                edit.ChangeDict(one)["CropBox"] = PdfArray.Numbers(50, 100, 250, 300);
+        });
+        Wait(200);
+        Assert.Equal(page, view.Reader.CurrentPage);
+        view.File.Undo();
+        Wait(200);
+        Assert.Equal(page, view.Reader.CurrentPage);
+        CloseWithoutSaving(window);
+    });
 
     [Fact]
     public void Pages_go_to_another_file_with_the_keys_and_with_the_mouse() => Use(() =>
@@ -66,6 +156,20 @@ public sealed partial class UseTests
         Drag(sheet, from, new Point(from.X, from.Y - 30), target);
         Until(() => second.File.PageCount == 4, "the page that was dragged");
         Assert.Equal(["X", "B", "Y", "C"], second.File.Document.Texts());
+        Assert.Equal(["A", "B", "C"], first.File.Document.Texts());
+
+        // Slowly across the other pages, with a rest at the upper edge, where the pages also scroll.
+        window.Select(0);
+        Wait(300);
+        sheet = (FrameworkElement)Grid(first).KeyTarget;
+        tab = Inside<TabStrip>(window).Single();
+        target = tab.TranslatePoint(new Point(300, tab.ActualHeight / 2), sheet);
+        from = Grid(first).OnScreen(0);
+        var across = Grid(first).OnScreen(2);
+        DragSlowly(sheet, from, new Point(across.X - 5, across.Y), new Point(across.X, 4), new Point(across.X, -4), target);
+        Until(() => second.File.PageCount == 5, "the page that was dragged across others");
+        Wait(200);
+        Assert.Equal(["X", "B", "Y", "C", "A"], second.File.Document.Texts());
         Assert.Equal(["A", "B", "C"], first.File.Document.Texts());
         CloseWithoutSaving(window);
     });

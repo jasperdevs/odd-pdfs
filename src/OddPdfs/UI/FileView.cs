@@ -315,7 +315,7 @@ internal sealed partial class FileView : Grid
         grid.FilesDropped += (files, place) => _ = InsertFilesAsync(files, place);
         grid.CopyWanted += () => _ = CopyPagesAsync();
         grid.PasteWanted += () => PastePages();
-        grid.Carried += (pages, at, isDone) => PagesCarried?.Invoke(pages, at, isDone);
+        grid.Carried += (pages, at, isDone) => PagesCarried?.Invoke(pages, at, isDone) == true;
         grid.MenuWanted += () =>
         {
             var menu = new ContextMenu { PlacementTarget = grid.KeyTarget };

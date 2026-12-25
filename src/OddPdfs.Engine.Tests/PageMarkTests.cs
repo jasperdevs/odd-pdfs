@@ -249,6 +249,28 @@ public sealed class PageMarkShapeTests
         }
     }
 
+    [Fact]
+    public void LettersThatNoFontHasAreDrawn()
+    {
+        var before = Fields.Shaper;
+        Fields.Shaper = new Boxes();
+        try
+        {
+            using var document = Samples.Open(TextLineTests.Page("BT /F1 12 Tf 40 250 Td (The town of Lodz) Tj ET"));
+            Assert.True(TextLineTests.Change(document, "The town of Lodz", "The town of \u0141\u00F3d\u017A").UsesOtherFont);
+            Assert.True(document.InkIn(0, new RectD(100, 40, 125, 52)) > 60);
+            using var saved = Samples.Open(document.Bytes());
+            Assert.Equal(["The town of \u0141\u00F3d\u017A"], TextLineTests.Lines(saved));
+            Assert.Contains("\u0141\u00F3d\u017A", saved.TextOf(0));
+            TextLineTests.Change(saved, "The town of \u0141\u00F3d\u017A", "The \u0141 town of \u0141\u00F3d\u017A");
+            Assert.Equal(["The \u0141 town of \u0141\u00F3d\u017A"], TextLineTests.Lines(saved));
+        }
+        finally
+        {
+            Fields.Shaper = before;
+        }
+    }
+
     /// <summary>Each letter is a box, as wide as it is tall.</summary>
     private sealed class Boxes : ITextShaper
     {

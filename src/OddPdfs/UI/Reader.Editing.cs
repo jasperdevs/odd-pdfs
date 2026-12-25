@@ -77,7 +77,8 @@ internal sealed partial class Reader
 
     private TextLine? LineToChange(int page, PointD at) => EditableOf(page)?.Lines.LastOrDefault(line => line.Problem != TextProblem.Hidden && line.Area.Grow(1).Contains(at));
 
-    private void ChangeLine(int page, TextLine line)
+    /// <param name="typed">What was typed before, when it could not be put there.</param>
+    private void ChangeLine(int page, TextLine line, string? typed = null)
     {
         if (line.Problem != TextProblem.None)
         {
@@ -85,11 +86,11 @@ internal sealed partial class Reader
             return;
         }
 
-        if (!_file.MayStart(Rights.Change))
+        if (typed is not null && (_typing is not null || !_file.IsHere(page, line)) || !_file.MayStart(Rights.Change))
             return;
         double size = Math.Max(4, line.Size);
         var look = _file.Document.View.LookOf(page, line.Area);
-        Open(new Typing(new System.Windows.Controls.TextBox { TextWrapping = TextWrapping.NoWrap }, page, new RectD(line.Area.Left - 3, line.Area.Top - 1, line.Area.Right + 6, line.Area.Bottom + 1), null, null, line), line.Text, size, Of(look.Color));
+        Open(new Typing(new System.Windows.Controls.TextBox { TextWrapping = TextWrapping.NoWrap }, page, new RectD(line.Area.Left - 3, line.Area.Top - 1, line.Area.Right + 6, line.Area.Bottom + 1), null, null, line), typed ?? line.Text, size, Of(look.Color));
         // It looks as it will be on the page.
         var box = _typing!.Box;
         box.Background = Paint(Of(look.Paper));

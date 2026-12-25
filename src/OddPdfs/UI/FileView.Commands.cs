@@ -138,14 +138,11 @@ internal sealed partial class FileView
         }
     }
 
-    /// <summary>For merging with a file that is not saved as it is here.</summary>
-    public void AddFilesAtEnd() => _ = InsertFilesAsync(null, File.PageCount);
-
     /// <summary>Pages that were copied, until others are. They stay when their file is closed.</summary>
     private static (PdfDocument Pages, bool WasLocked)? _copied;
 
     /// <returns>A file with only these pages, or null when that is not possible.</returns>
-    private async Task<PdfDocument?> TakePagesAsync(IReadOnlyList<int> chosen)
+    internal async Task<PdfDocument?> TakePagesAsync(IReadOnlyList<int> chosen)
     {
         if (chosen.Count == 0 || !File.May(Rights.Arrange))
             return null;
@@ -205,7 +202,7 @@ internal sealed partial class FileView
     }
 
     /// <summary>Pages that are dragged out of the pictures, and where they are now on the screen. At the end they are let go there.</summary>
-    public event Action<IReadOnlyList<int>, System.Windows.Point, bool>? PagesCarried;
+    public event Func<IReadOnlyList<int>, System.Windows.Point, bool, bool>? PagesCarried;
 
     private void ExtractPages()
     {
@@ -481,7 +478,7 @@ internal sealed class Sources : IDisposable
     /// <summary>Another program changed one of them while it was read.</summary>
     public bool IsOvertaken => _files.Any(file => file.Document?.IsOvertaken() == true);
 
-    public static Sources Open(IReadOnlyList<string> paths, IProgress<double>? progress, CancellationToken stop)
+    public static Sources Open(IReadOnlyList<string> paths, IProgress<double>? progress, CancellationToken stop, (string Name, PdfDocument Document)? open = null)
     {
         var all = new Sources();
         for (int i = 0; i < paths.Count; i++)
@@ -491,7 +488,9 @@ internal sealed class Sources : IDisposable
             all._files.Add(source);
             try
             {
-                if (Dropping.IsPicture(paths[i]))
+                if (paths[i] == open?.Name)
+                    source.Document = open.Value.Document;
+                else if (Dropping.IsPicture(paths[i]))
                     source.Picture = File.ReadAllBytes(paths[i]);
                 else
                     _ = (source.Document = PdfDocument.Open(paths[i])).File;

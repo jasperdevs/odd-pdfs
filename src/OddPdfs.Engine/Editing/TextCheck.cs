@@ -45,8 +45,13 @@ internal static class TextCheck
 
         // The letters have to be there, for searching and for copying.
         var text = after.GetText(page);
-        foreach (var (_, _, _, area, wanted) in changes)
+        var moved = changes.Select(change => change.Moved).FirstOrDefault(move => move is not null);
+        if (moved is not null && !TextRoom.IsFine(old, now, before.GetText(page), text, old.Height / before.GetShape(page).Height, moved))
+            return false;
+        foreach (var (_, _, _, area, wanted, _) in changes)
         {
+            if (wanted.Length == 0)
+                continue;
             var place = area.Grow(2);
             var letters = Enumerable.Range(0, text.Text.Length).Where(i => !char.IsWhiteSpace(text.Text[i]) && (text.Areas[i].IsEmpty || place.Contains(text.Areas[i].Middle))).ToList();
             string all = Fold(string.Concat(wanted.Where(c => !char.IsWhiteSpace(c))));

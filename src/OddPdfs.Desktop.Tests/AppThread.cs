@@ -166,7 +166,12 @@ internal static class AppThread
     }
 
     /// <summary>Presses, moves through all of these places, and lets go at the last.</summary>
-    public static void Drag(FrameworkElement element, params Point[] places)
+    public static void Drag(FrameworkElement element, params Point[] places) => Drag(element, 0, places);
+
+    /// <summary>With a rest at each place, as somebody does who looks where to go.</summary>
+    public static void DragSlowly(FrameworkElement element, params Point[] places) => Drag(element, 150, places);
+
+    private static void Drag(FrameworkElement element, int rest, Point[] places)
     {
         var (top, at) = Place(element, places[0]);
         top.MouseMove(at);
@@ -176,6 +181,8 @@ internal static class AppThread
             (_, at) = Place(element, place);
             top.MouseMove(at, Avalonia.Input.RawInputModifiers.LeftMouseButton);
             Settle();
+            if (rest > 0)
+                Wait(rest);
         }
 
         top.MouseUp(at, Avalonia.Input.MouseButton.Left);

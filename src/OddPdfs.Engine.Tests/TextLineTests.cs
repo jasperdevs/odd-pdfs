@@ -7,7 +7,7 @@ public class TextLineTests
 {
     private const string Fonts = "/Resources<</Font<</F1 3 0 R/F2 6 0 R>>>>";
 
-    private static byte[] Page(string content, string about = "", params string[] more) => Samples.Pdf(
+    internal static byte[] Page(string content, string about = "", params string[] more) => Samples.Pdf(
     [
         "<</Type/Catalog/Pages 2 0 R>>",
         "<</Type/Pages/Count 1/Kids[4 0 R]>>",
@@ -18,9 +18,9 @@ public class TextLineTests
         .. more
     ]);
 
-    private static string[] Lines(PdfDocument document) => [.. document.GetTextLines(0).Select(line => line.Text)];
+    internal static string[] Lines(PdfDocument document) => [.. document.GetTextLines(0).Select(line => line.Text)];
 
-    private static TextChange Change(PdfDocument document, string from, string to) =>
+    internal static TextChange Change(PdfDocument document, string from, string to) =>
         document.ChangeText("Change", 0, document.GetTextLines(0).Single(line => line.Text == from), to);
 
     [Fact]
@@ -59,7 +59,7 @@ public class TextLineTests
     public void SaysWhatReplacingLeft()
     {
         using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (An old boat and an old) Tj 0 -14 Td (boat again, as pho-) Tj 0 -14 Td (tographed) Tj ET"));
-        var (count, left, _) = document.ReplaceText("Replace", "old boat", "new ship", [0]);
+        var (count, left, _) = document.ReplaceText("Replace", "old boat", "old boot", [0]);
         Assert.Equal(1, count);
         Assert.Equal((0, TextProblem.Apart), Assert.Single(left));
         (count, left, _) = document.ReplaceText("Replace", "photographed", "seen", [0]);
@@ -213,8 +213,12 @@ public class TextLineTests
     [Fact]
     public void SaysWhenALineIsTooLong()
     {
-        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (Short) Tj 100 0 Td (Beside) Tj ET"));
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (Short) Tj 100 0 Td (Beside) Tj -100 -14 Td (Below) Tj ET"));
         Assert.True(Change(document, "Short", "Not short at all any more").IsTooLong);
+        document.Undo();
+        // With empty paper below, the last words go there.
+        Assert.False(Change(document, "Below", "Below, with " + string.Join(' ', Enumerable.Repeat("more", 20))).IsTooLong);
+        Assert.Equal(5, Lines(document).Length);
     }
 
     /// <summary>A paragraph as other programs write it: every line ends where the next word has no room.</summary>
@@ -228,8 +232,9 @@ public class TextLineTests
         Assert.False(change.IsTooLong);
         var lines = Lines(document);
         Assert.Equal("Our big old library is open on every day of the week, also on holidays. You can borrow ten books for a month and give them back at any of our four houses. Ask us for a card.", string.Join(' ', lines));
-        // The empty line below the paragraph took the last word, and what follows did not move.
+        // The last word has a line of its own now, and what follows is as far away as before.
         Assert.Equal(["houses.", "Ask us for a card."], lines[^2..]);
+        Assert.Equal(28, document.GetTextLines(0)[^1].Area.Top - document.GetTextLines(0)[^2].Area.Top, 0.6);
         Assert.All(document.GetTextLines(0), line => Assert.True(line.Area.Right < 330));
         using var saved = Samples.Open(document.Bytes());
         Assert.Equal(lines, Lines(saved));
@@ -257,8 +262,6 @@ public class TextLineTests
     [Theory]
     // An address: the next line is no part of it.
     [InlineData("BT /F1 12 Tf 14 TL 40 250 Td (12 Long Street) Tj T* (Springfield) Tj T* (Dear Sam,) Tj ET", "12 Long Street", "12 Very Long Street, second house", 3)]
-    // A list: what follows is another item.
-    [InlineData("BT /F1 12 Tf 14 TL 40 250 Td (- Bring your own cup, a warm coat, and a small bag) Tj T* (- Tell us before the start whether you can come or not) Tj T* (- Pay at the door) Tj ET", "- Bring your own cup, a warm coat, and a small bag", "- Bring your own cup, a very warm coat, and a small bag for it", 3)]
     // A table: there is something beside it.
     [InlineData("BT /F1 12 Tf 14 TL 40 250 Td (Apples) Tj T* (Bananas) Tj T* (Pears) Tj ET BT /F1 12 Tf 14 TL 200 250 Td (12.50) Tj T* (8.00) Tj T* (3.20) Tj ET", "Bananas", "Bananas from the island", 6)]
     public void OtherLinesStayWhereTheyAre(string content, string from, string to, int count)
@@ -268,6 +271,72 @@ public class TextLineTests
         Change(document, from, to);
         Assert.Equal(before.Select(line => line == from ? to : line), Lines(document));
         Assert.Equal(count, before.Length);
+    }
+
+    [Fact]
+    public void WhatIsBelowMovesDownWhenThereIsNoRoom()
+    {
+        // A list. What follows is another item, then something drawn and a link, and far below the number of the page.
+        using var document = Samples.Open(Page("BT /F1 12 Tf 14 TL 40 250 Td (- Bring your own cup, a warm coat, and a small bag) Tj T* (- Tell us before the start whether you can come or not) Tj T* (- Pay at the door) Tj ET 0.5 w 40 205 m 200 205 l S q 0.5 0 0 0.5 0 0 cm 1 0 0 rg 100 340 60 40 re f Q BT /F1 12 Tf 40 20 Td (Page 1) Tj ET"));
+        document.Change("link", edit => Links.Add(edit, document.PageList[0], document.View.GetShape(0), new RectD(40, 72, 200, 84), "https://example.com/"));
+        var before = document.GetTextLines(0);
+        double red = document.InkIn(0, new RectD(50, 109, 80, 131));
+        Assert.False(Change(document, before[0].Text, "- Bring your own cup, a very warm coat, and a small bag for it all").IsTooLong);
+        var lines = document.GetTextLines(0);
+        Assert.Equal(["- Bring your own cup, a very warm coat, and a small bag for it all", before[1].Text, before[2].Text, "Page 1"], [lines[0].Text + " " + lines[1].Text, .. lines.Skip(2).Select(line => line.Text)]);
+        // Below the words, and not below the dash.
+        Assert.Equal(lines[0].Cells[2].Start, lines[1].Start, 0.1);
+        Assert.All(lines.Skip(2).Take(2).Zip(before.Skip(1)), pair => Assert.Equal(14, pair.First.Area.Top - pair.Second.Area.Top, 0.6));
+        Assert.Equal(before[3].Area, lines[4].Area);
+        Assert.Equal(red, document.InkIn(0, new RectD(50, 123, 80, 145)), red * 0.05);
+        Assert.Equal(86, document.View.GetLinks(0).Single().Area.Top, 0.6);
+        // Once more, with lines that moved already.
+        Assert.False(Change(document, lines[1].Text, lines[1].Text + " " + string.Join(' ', Enumerable.Repeat("the things that you need", 3))).IsTooLong);
+        Assert.Equal(6, document.GetTextLines(0).Count);
+        using var saved = Samples.Open(document.Bytes());
+        Assert.Equal(Lines(document), Lines(saved));
+    }
+
+    [Fact]
+    public void WhatStandsBesideStaysWhereItIs()
+    {
+        // Two columns: only the one with the change moves.
+        using var document = Samples.Open(Page("BT /F1 12 Tf 14 TL 40 250 Td (The town opens a) Tj T* (new house for all) Tj T* (of its people, and) Tj T* (also for all of) Tj T* (its books.) Tj 0 -24 Td (It is a big one.) Tj ET BT /F1 12 Tf 14 TL 180 250 Td (Volunteers meet) Tj T* (on Thursday) Tj T* (in the evening,) Tj T* (with cake) Tj T* (and with tea) Tj T* (or milk) Tj T* (and sugar.) Tj ET"));
+        var before = document.GetTextLines(0);
+        Change(document, "its books.", "its books, its maps, and its old letters.");
+        var lines = document.GetTextLines(0);
+        Assert.Equal("also for all of its books, its maps, and its old letters. It is a big one.", string.Join(' ', lines.Where(line => line.Area.Left < 150).Skip(3).Select(line => line.Text)));
+        Assert.All(lines, line => Assert.False(line.Area.Left < 150 && line.Area.Right > 150));
+        foreach (var line in before.Where(line => line.Area.Left > 150))
+            Assert.Equal(line.Area, lines.Single(other => other.Text == line.Text).Area);
+        Assert.Equal(28, lines.Single(line => line.Text == "It is a big one.").Area.Top - before.Single(line => line.Text == "It is a big one.").Area.Top, 0.6);
+    }
+
+    [Fact]
+    public void ALineUnderAWordGoesAlong()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (Look at the plan before noon) Tj ET 0.6 w 102.8 248 m 125.5 248 l S 20 100 200 1 re f"));
+        document.Change("link", edit => Links.Add(edit, document.PageList[0], document.View.GetShape(0), new RectD(100, 38, 125, 54), "https://example.com/"));
+        var plan = document.GetTextLines(0)[0].Rules.Single().Box;
+        Change(document, "Look at the plan before noon", "Have a look at the plan before noon");
+        var line = document.GetTextLines(0)[0];
+        double by = line.Area.Width - StandardFont.Width("Look at the plan before noon") * 12;
+        Assert.Equal(plan.Left + by, Assert.Single(line.Rules).Box.Left, 0.2);
+        Assert.Equal(plan.Width, line.Rules[0].Box.Width, 0.2);
+        Assert.Equal(100 + by, document.View.GetLinks(0).Single().Area.Left, 0.2);
+        // The word itself gets longer, and then it goes.
+        Change(document, line.Text, "Have a look at the plannings before noon");
+        Assert.True(document.GetTextLines(0)[0].Rules.Single().Box.Width > plan.Width + 20);
+        Change(document, "Have a look at the plannings before noon", "Have a look at the before noon");
+        Assert.Empty(document.GetTextLines(0)[0].Rules);
+    }
+
+    [Fact]
+    public void ALineOfATableEndsTheRoom()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (940.00) Tj ET 0.5 w 36 244 44 18 re S"));
+        Assert.Equal(80 - document.GetTextLines(0)[0].End, document.GetTextLines(0)[0].Room, 0.1);
+        Assert.True(Change(document, "940.00", "12,940.75").IsTooLong);
     }
 
     [Fact]
