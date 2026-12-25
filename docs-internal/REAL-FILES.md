@@ -3,22 +3,25 @@
 What OddPDFs does with files that it did not make. The run "Real files" makes them on GitHub with nine programs or ways, and
 `scripts/real/check.py` looks at the results. Start it again after every change to changing text or exporting.
 
-## Changing text (run 51767002936, 4a67b51)
+## Changing text (run 51778181997, 0e5d3f1)
 In each file up to 12 words are replaced, one after the other. A change is right when Poppler reads the new word where the old
-one was, all other words are the same, and nothing else on the page looks different.
+one was, all other words are the same, and nothing else on the page looks different. Every third time the new text is five
+words longer, so the words behind it have to go on in the next lines, and nothing may lie over something else.
 
-| File | Right | Refused | Wrong |
-|---|---|---|---|
-| Cairo | 11 | 1 | 0 |
-| Chrome | 10 | 2 | 0 |
-| Chrome, repacked by qpdf | 11 | 1 | 0 |
-| Ghostscript | 11 | 1 | 0 |
-| LibreOffice | 12 | 0 | 0 |
-| LibreOffice, PDF/A | 11 | 0 | 0 |
-| WeasyPrint | 10 | 2 | 0 |
-| XeLaTeX | 11 | 1 | 0 |
-| pdfLaTeX | 0 | 12 | 0 |
+| File | Right | Refused | Wrong | Long ones | of them without room |
+|---|---|---|---|---|---|
+| Cairo | 12 | 0 | 0 | 4 | 3 |
+| Chrome | 12 | 0 | 0 | 4 | 0 |
+| Chrome, repacked by qpdf | 12 | 0 | 0 | 4 | 0 |
+| Ghostscript | 11 | 1 | 0 | 4 | 1 |
+| LibreOffice | 12 | 0 | 0 | 4 | 0 |
+| LibreOffice, PDF/A | 11 | 0 | 0 | 4 | 1 |
+| WeasyPrint | 12 | 0 | 0 | 4 | 0 |
+| XeLaTeX | 11 | 1 | 0 | 4 | 0 |
+| pdfLaTeX | 0 | 12 | 0 | 0 | 0 |
 
+- Without room means that the paragraph is full and the next one follows closely. Then the last line gets too long, also over
+  the edge of the paper, and OddPDFs says so.
 - Refused means that nothing was changed, and the app says why. Mostly the font in the file has no picture of a new letter.
 - The pdfLaTeX file has letters that are small pictures without names. They can be found and copied, not changed.
 

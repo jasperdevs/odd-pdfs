@@ -42,9 +42,9 @@ Adobe Acrobat has it in its paid plans. PDFgear does it for free on Windows and 
 
 ## What OddPDFs does
 
-[OddPDFs](/) will change one line at a time. You click a line and type. If the new words are longer, the rest of the line moves over, and the app tells you when it runs into something. The lines after it stay where they are. When a line can't be changed, for example in a scan, it says why.
+[OddPDFs](/) will change one line at a time. You click a line and type. If the new words are longer, the rest goes on in the next lines, and the app tells you when there is no room left. When a line can't be changed, for example in a scan, it says why.
 
-It does not guess at paragraphs. To rewrite one, go back to the document it was made from. It is our own app, and it is not out yet.
+What comes after the paragraph does not move down. To rewrite a whole page, go back to the document it was made from. It is our own app, and it is not out yet.
 
 ## Questions
 

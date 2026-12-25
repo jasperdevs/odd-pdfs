@@ -268,7 +268,7 @@ Photos become a PDF with a page for each, and any page can be saved as a picture
 
 What it does not do:
 
-- **Move a whole paragraph over.** You can change a line, but the next lines stay where they are. Some lines can't be changed, and OddPDFs says why.
+- **Rewrite whole pages.** You change one line at a time. A longer paragraph can go on below, but what comes after it does not move down. Some lines can't be changed, and OddPDFs says why.
 - **Make a Word file that looks the same.** You get the text, headings, tables, and pictures, in one column and simpler than the page.
 - **Sign with a certificate.** It puts your signature on the page. It does not make the kind that a computer can check.
 - **Run scripts in forms.** Fields that fill in or add up by themselves stay as they are.
