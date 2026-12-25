@@ -19,6 +19,11 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 if (-not (Test-Path $publish)) {
     dotnet publish src/OddPdfs/OddPdfs.csproj -c Release -r $Rid -p:PublishSingleFile=true -o $publish
     if ($LASTEXITCODE -ne 0) { throw 'It could not be built.' }
+    # What people type in a terminal. In a folder of its own, because Windows takes its name for the same as that of the app.
+    dotnet publish src/OddPdfs.Cli/OddPdfs.Cli.csproj -c Release -r $Rid -p:PublishSingleFile=true -p:BesideTheApp=true -o $publish/command
+    if ($LASTEXITCODE -ne 0) { throw 'The command could not be built.' }
+    # Only needed to look for mistakes.
+    Get-ChildItem $publish -Recurse -Filter *.pdb | Remove-Item
 }
 # The licenses of everything in the package go with it.
 Copy-Item LICENSE, THIRD-PARTY-NOTICES.md $publish

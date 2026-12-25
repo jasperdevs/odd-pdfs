@@ -40,6 +40,9 @@ jobs:
       - name: Test the engine
         run: dotnet test src/OddPdfs.Engine.Tests/OddPdfs.Engine.Tests.csproj --logger "console;verbosity=normal"
 
+      - name: Test the commands
+        run: dotnet test src/OddPdfs.Commands.Tests/OddPdfs.Commands.Tests.csproj --logger "console;verbosity=normal"
+
       # Other programs have to agree that what comes out is a proper PDF.
       - name: Check the files with qpdf and MuPDF
         if: runner.os == 'Linux'
