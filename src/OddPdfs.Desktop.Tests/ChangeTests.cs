@@ -2,6 +2,7 @@ using System.Windows;
 using Avalonia.Input;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Export;
 using OddPdfs.Engine.Tests;
 using OddPdfs.Engine.Viewing;
 using OddPdfs.Services;
@@ -305,7 +306,7 @@ public sealed class ChangeTests
             Until(() => dialog.IsReady, "the preview");
             Wait(150);
             Save(dialog, name);
-            ClickText(dialog, "Put on the pages");
+            Press(dialog, PhysicalKey.Enter);
             Until(() => !dialog.IsVisible, "the dialog to close");
             Wait(200);
         }
@@ -324,7 +325,7 @@ public sealed class ChangeTests
         var again = WatermarkDialog.ForTest(view);
         again.Show();
         Until(() => again.IsReady, "the preview");
-        ClickText(again, "Take it off again");
+        again.RemoveForTest();
         Wait(200);
         Assert.DoesNotContain("Draft", view.File.Document.TextOf(1));
         Assert.Contains($"Page 2 of {count}", view.File.Document.TextOf(1));
@@ -340,9 +341,9 @@ public sealed class ChangeTests
             Until(() => dialog.IsReady, "the preview");
             Wait(150);
             Save(dialog, name);
-            ClickText(dialog, "Make a new file");
             int now = window.Views.Count;
-            Until(() => window.Views.Count > now || window.Current != view, "the new file");
+            Press(dialog, PhysicalKey.Enter);
+            Until(() => window.Views.Count > now, "the new file");
             Until(() => window.Current!.Reader.IsSharp, "the sheets");
             Save(window, name + "-made");
             window.Select(0);
@@ -360,6 +361,36 @@ public sealed class ChangeTests
         Until(() => window.Current!.Reader.IsSharp, "the changes");
         Wait(300);
         Save(window, "change-compare");
+    });
+
+    [Fact]
+    public void Pages_are_exported_and_copied_as_a_table() => With((window, view, path) =>
+    {
+        var asked = new List<string>();
+        Question.AnswerInstead = (title, _, answers) => { asked.Add(title); return answers.Length - 1; };
+        try
+        {
+            foreach (var (kind, ending) in ((ExportKind, string)[])[(ExportKind.Word, ".docx"), (ExportKind.Markdown, ".md"), (ExportKind.Text, ".txt")])
+            {
+                string to = Path.Combine(Path.GetDirectoryName(path)!, "Out" + ending);
+                FilePicking.ChooseInstead = (_, _) => [to];
+                var dialog = ExportDialog.ForTest(view, kind);
+                dialog.Show();
+                Wait(100);
+                Save(dialog, "change-export-" + kind);
+                Press(dialog, PhysicalKey.Enter);
+                Until(() => File.Exists(to) && !view.IsBusy, "the file");
+                Assert.True(new FileInfo(to).Length > 100);
+            }
+
+            Assert.Contains("garden", File.ReadAllText(Path.Combine(Path.GetDirectoryName(path)!, "Out.txt")));
+            Assert.Empty(asked);
+        }
+        finally
+        {
+            FilePicking.ChooseInstead = null;
+            Question.AnswerInstead = null;
+        }
     });
 
     [Fact]

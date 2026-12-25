@@ -163,6 +163,7 @@ internal abstract class PageMarkDialog : Dialog
 
     /// <summary>For tests.</summary>
     internal bool IsReady => _preview.IsReady;
+    internal void RemoveForTest() => Remove();
 
     private string? Command() => View.File.Document.Path is { } path && Options() is not null
         ? Copied.Marks(CommandName, path, [.. Words(), .. _pages.Text.Trim().Length > 0 ? ["--pages", string.Concat(_pages.Text.Where(letter => letter != ' '))] : (string[])[], .. Skips ? ["--not-first"] : (string[])[]])
@@ -278,6 +279,7 @@ internal sealed class PageNumberDialog : PageMarkDialog
             box.SelectionChanged += (_, _) => Update();
         _first.TextChanged += (_, _) => Update();
         Finish();
+        Loaded += (_, _) => _place.Focus();
     }
 
     protected override string CommandName => "page-numbers";
@@ -495,6 +497,7 @@ internal sealed class SheetsDialog : Dialog
         Build(CopyAsCommand(() => _view.File.Document.Path is { } path ? Copied.Marks("sheets", path, Words()) : null), WindowParts.Answer("Cancel", Close, cancels: true), _make);
         Closed += (_, _) => _isClosed = true;
         Update();
+        Loaded += (_, _) => _per.Focus();
     }
 
     private bool IsBooklet => _per.SelectedIndex == Sheets.Counts.Count;

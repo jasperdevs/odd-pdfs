@@ -312,6 +312,7 @@ internal sealed partial class FileView : Grid
         if (Reader.HasSelection)
         {
             Add("Copy", () => _ = Reader.CopyAsync(), "Ctrl+C");
+            Add("Copy as a table", () => _ = Reader.CopyTableAsync());
             Add("Highlight", () => Reader.MarkSelection(NoteKind.Highlight));
             Add("Underline", () => Reader.MarkSelection(NoteKind.Underline));
             Add("Strike out", () => Reader.MarkSelection(NoteKind.StrikeOut));

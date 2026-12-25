@@ -71,7 +71,7 @@ internal static class Tables
         && Card(above, marks) is { } first && Card(below, marks) is { } second && first != second && Math.Abs(first.Left - second.Left) < 1 && Math.Abs(first.Width - second.Width) < 1 && Math.Abs(first.Height - second.Height) < first.Height * 0.5;
 
     private static RectD? Card(Line line, List<PageMark> marks) =>
-        marks.Where(mark => mark.Kind is MarkKind.Area or MarkKind.Drawing && mark.Area.Grow(1).Contains(line.Area.Middle) && mark.Area.Width > line.Area.Width && mark.Area.Height > line.Size).OrderBy(mark => mark.Area.Height).Select(mark => (RectD?)mark.Area).FirstOrDefault();
+        marks.Where(mark => mark.Kind is DrawnKind.Area or DrawnKind.Drawing && mark.Area.Grow(1).Contains(line.Area.Middle) && mark.Area.Width > line.Area.Width && mark.Area.Height > line.Size).OrderBy(mark => mark.Area.Height).Select(mark => (RectD?)mark.Area).FirstOrDefault();
 
     private static List<Column> Copy(List<Column> columns) => [.. columns.Select(column => new Column(new RectD(column.Left, 0, column.Right, 0)))];
 
@@ -88,7 +88,7 @@ internal static class Tables
             return null;
 
         var area = lines.Select(line => line.Area).Aggregate((a, b) => a.Union(b));
-        var rules = marks.Where(mark => mark.Kind == MarkKind.Line && mark.Area.Width > area.Width * 0.5 && mark.Area.Middle.Y > area.Top - 12 && mark.Area.Middle.Y < area.Bottom + 12 && mark.Area.Left < area.Middle.X && mark.Area.Right > area.Middle.X).Select(mark => mark.Area.Middle.Y).ToList();
+        var rules = marks.Where(mark => mark.Kind == DrawnKind.Line && mark.Area.Width > area.Width * 0.5 && mark.Area.Middle.Y > area.Top - 12 && mark.Area.Middle.Y < area.Bottom + 12 && mark.Area.Left < area.Middle.X && mark.Area.Right > area.Middle.X).Select(mark => mark.Area.Middle.Y).ToList();
         var rows = new List<List<Line>>();
         bool HasRule(Line above, Line below) => rules.Any(at => at > above.Area.Middle.Y && at < below.Area.Middle.Y);
         int ruled = 0;

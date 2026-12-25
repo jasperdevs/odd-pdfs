@@ -38,6 +38,11 @@ Made from the commands themselves. Don't edit it by hand.
 | [`change-field`](#change-field) | Renames a field, moves it, or changes what a dropdown offers. |
 | [`delete-fields`](#delete-fields) | Deletes fields of a form. |
 | [`about`](#about) | Changes the title, the author, and what else a file says about itself. |
+| [`page-numbers`](#page-numbers) | Writes page numbers on the pages. |
+| [`header-footer`](#header-footer) | Writes the same text at the top or the bottom of the pages. {page}, {pages}, {date}, and {file} are filled in. |
+| [`watermark`](#watermark) | Puts large, pale text or a picture on every page. |
+| [`sheets`](#sheets) | Puts several pages on each sheet, or makes a booklet to fold. |
+| [`compare`](#compare) | Finds what changed from one file to another. Ends with 0 for no changes, 1 for changes, and 2 when it can't compare. |
 | [`sign`](#sign) | Puts a signature on a page. A digital signature with a certificate is something else. |
 | [`signatures`](#signatures) | Lists the signatures that are kept on this computer, keeps a new one, or removes one. |
 | [`highlight`](#highlight) | Highlights text. |
@@ -49,6 +54,7 @@ Made from the commands themselves. Don't edit it by hand.
 | [`add-picture`](#add-picture) | Puts a picture on a page. |
 | [`change-note`](#change-note) | Changes the text or the place of a note. |
 | [`delete-notes`](#delete-notes) | Deletes notes, signatures, and everything else that was put on the pages. |
+| [`export`](#export) | Makes a Word file, Markdown, text, or tables of a PDF. |
 | [`info`](#info) | Shows what a file says about itself. |
 | [`text`](#text) | Writes the text of the pages. |
 | [`find`](#find) | Finds text in files. |
@@ -881,6 +887,165 @@ oddpdfs about report.pdf --title "Report 2026" --author "Jane Doe" -o report-new
 oddpdfs about *.pdf --remove author -o without-author/
 ```
 
+## page-numbers
+
+Writes page numbers on the pages.
+
+```
+oddpdfs page-numbers FILE...
+```
+
+| Option | |
+|---|---|
+| `--place bottom\|bottom-left\|bottom-right\|top\|top-left\|top-right` | where on the page. The bottom if you don't say |
+| `--text TEXT` | what to write, such as "Page {page} of {pages}" |
+| `--first NUMBER` | the number of the first of these pages. The one it has in the file if you don't say |
+| `--not-first` | leave out the first of these pages, such as a cover |
+| `--size POINTS` | how large the letters are, from 4 to 72 |
+| `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
+| `--distance LENGTH` | from the edge of the page, such as 36 or 12mm. Half an inch if you don't say, and less on small pages |
+| `--remove` | take away the ones that this command added |
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs page-numbers report.pdf -o numbered.pdf
+oddpdfs page-numbers report.pdf --text "Page {page} of {pages}" --place bottom-right --not-first -o numbered.pdf
+oddpdfs page-numbers numbered.pdf --remove -o plain.pdf
+```
+
+## header-footer
+
+Writes the same text at the top or the bottom of the pages. {page}, {pages}, {date}, and {file} are filled in.
+
+```
+oddpdfs header-footer FILE...
+```
+
+| Option | |
+|---|---|
+| `--header TEXT` | in the middle at the top |
+| `--header-left TEXT` | on the left at the top |
+| `--header-right TEXT` | on the right at the top |
+| `--footer TEXT` | in the middle at the bottom |
+| `--footer-left TEXT` | on the left at the bottom |
+| `--footer-right TEXT` | on the right at the bottom |
+| `--first NUMBER` | the number of the first of these pages. The one it has in the file if you don't say |
+| `--not-first` | leave out the first of these pages, such as a cover |
+| `--size POINTS` | how large the letters are, from 4 to 72 |
+| `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
+| `--distance LENGTH` | from the edge of the page, such as 36 or 12mm. Half an inch if you don't say, and less on small pages |
+| `--remove` | take away the ones that this command added |
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs header-footer report.pdf --header-left "{file}" --header-right "{date}" -o report-new.pdf
+oddpdfs header-footer *.pdf --footer "Confidential" -o marked/
+oddpdfs header-footer report-new.pdf --remove -o report.pdf
+```
+
+## watermark
+
+Puts large, pale text or a picture on every page.
+
+```
+oddpdfs watermark FILE...
+```
+
+| Option | |
+|---|---|
+| `--text TEXT` | what to write. \n begins a new line |
+| `--picture FILE` | a picture instead of text |
+| `--turn DEGREES` | how far it is turned. 45 for text, and 0 for a picture if you don't say |
+| `--strength PERCENT` | how strong it is. 20 if you don't say |
+| `--fill PERCENT` | how much of the page it takes. 80 for text, and 50 for a picture if you don't say |
+| `--behind` | under what is on the page. A scan hides it then |
+| `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
+| `--remove` | take away the ones that this command added |
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs watermark draft.pdf --text DRAFT -o marked.pdf
+oddpdfs watermark offer.pdf --picture logo.png --strength 10 --behind -o offer-logo.pdf
+oddpdfs watermark marked.pdf --remove -o draft.pdf
+```
+
+## sheets
+
+Puts several pages on each sheet, or makes a booklet to fold.
+
+```
+oddpdfs sheets FILE
+```
+
+| Option | |
+|---|---|
+| `--per 2\|4\|6\|9\|16` | how many pages on each sheet. 2 if you don't say |
+| `--booklet` | in the order of a booklet. Print it on both sides, turned at the short edge |
+| `--paper a4\|letter` | how large the sheets are. Like the file if you don't say |
+| `--frames` | a thin line around each page |
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs sheets slides.pdf --per 4 -o handout.pdf
+oddpdfs sheets story.pdf --booklet --paper a4 -o booklet.pdf
+```
+
+## compare
+
+Finds what changed from one file to another. Ends with 0 for no changes, 1 for changes, and 2 when it can't compare.
+
+```
+oddpdfs compare OLD NEW
+```
+
+| Option | |
+|---|---|
+| `-o, --output PATH` | make a PDF with both side by side and every change marked. - writes to a pipe |
+| `--only-changed` | leave out pages without changes in that PDF |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs compare contract-1.pdf contract-2.pdf
+oddpdfs compare contract-1.pdf contract-2.pdf -o changes.pdf
+oddpdfs compare old.pdf new.pdf --json
+```
+
 ## sign
 
 Puts a signature on a page. A digital signature with a certificate is something else.
@@ -1192,6 +1357,35 @@ oddpdfs delete-notes FILE [NUMBER...]
 ```
 oddpdfs delete-notes draft.pdf 2 5 -o clean.pdf
 oddpdfs delete-notes draft.pdf --all -o clean.pdf
+```
+
+## export
+
+Makes a Word file, Markdown, text, or tables of a PDF.
+
+```
+oddpdfs export FILE...
+```
+
+| Option | |
+|---|---|
+| `--as word\|markdown\|text\|tables` | what to make. The ending of -o says it as well |
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `--no-pictures` | leave out photos and drawings |
+| `--keep-headers` | keep what repeats at the top and bottom of pages |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs export report.pdf -o report.docx
+oddpdfs export prices.pdf --pages 2-4 -o prices.csv
+oddpdfs export *.pdf --as markdown -o texts
 ```
 
 ## info
@@ -1525,6 +1719,8 @@ One object on each line. These names stay as they are. New ones may come.
 | recent | `file`, `opened`, `page` |
 | settings | `name`, `value`, `about`, `choices` |
 | update | `version`, `newer`, `canUpdate` |
+| compare | `kind`, `before`, `after`, `oldPlaces`, `newPlaces` |
+| a place | `page`, `areas` |
 | an area | `left`, `top`, `width`, `height` |
 
 Pages and numbers count from 1. Places are in points from the top left of the page, and 72 points are an inch. Sizes of files are in bytes.

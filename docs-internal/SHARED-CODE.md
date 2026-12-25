@@ -53,4 +53,10 @@ logo.
 - The Toolkit tells the system nothing about its controls: `AutomationProperties` are only stored. So screen readers work
   with OddPDFs on Windows, where every control has a name (`Everything_that_can_be_used_has_a_name`), and find an empty
   window on Mac and Linux. That needs peers for Avalonia's automation in the Toolkit, for every app of the family.
+- `Option` in `cli/Odd.Commands` keeps one `Match` for all threads and reads its groups when somebody asks for the name. The
+  groups of a `Match` are filled in at the first question, so two command lines at the same time in one program can find an
+  empty one (`NullReferenceException` in `Option.Name`). Reading name, short form, and value once in the constructor would
+  end that. Our tests run several at once, so `Desk` asks every option for its name first.
+- `WindowReveal.ShowWhenDrawn` shows the first window of a program after two frames. On a cold start that is too early by
+  about 90 ms, and the welcome window is empty for that long. It could wait until the content was drawn once.
 - On Windows a check box in our dialogs has no gap of its own to its text, on the others it has 8 (`Dialog.Check`).

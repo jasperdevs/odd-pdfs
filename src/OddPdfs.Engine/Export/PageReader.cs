@@ -59,7 +59,7 @@ internal static class PageReader
         // The same measure as for reading scans, so that the app never says two different things about a page.
         bool isEmpty = pieces.Concat(turned).Sum(piece => piece.Text.Count(char.IsLetterOrDigit)) <= 8;
         double paper = shape.Width * shape.Height;
-        bool isPicture = isEmpty && (marks.Where(mark => mark.Kind == MarkKind.Picture).Sum(mark => mark.Area.Width * mark.Area.Height) > paper * 0.35 || marks.Count(mark => mark.Kind == MarkKind.Drawing) > 40);
+        bool isPicture = isEmpty && (marks.Where(mark => mark.Kind == DrawnKind.Picture).Sum(mark => mark.Area.Width * mark.Area.Height) > paper * 0.35 || marks.Count(mark => mark.Kind == DrawnKind.Drawing) > 40);
         return new PageParts(page, shape.Width, shape.Height, pieces, turned, marks) { IsPicture = isPicture };
     }
 
@@ -79,7 +79,7 @@ internal static class PageReader
         var (text, looks, baselines) = letters;
         var pieces = new List<Piece>();
         var others = turned = [];
-        var borders = marks.Where(mark => mark.Kind == MarkKind.Line && mark.Area.Height > mark.Area.Width).Select(mark => mark.Area).ToList();
+        var borders = marks.Where(mark => mark.Kind == DrawnKind.Line && mark.Area.Height > mark.Area.Width).Select(mark => mark.Area).ToList();
         int hidden = 0, seen = 0;
         for (int i = 0; i < looks.Length; i++)
             if (!text.Areas[i].IsEmpty)

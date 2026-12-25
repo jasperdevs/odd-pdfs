@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Export;
 using OddPdfs.Engine.Format;
 using OddPdfs.Engine.Viewing;
 using OddPdfs.Services;
@@ -304,6 +305,11 @@ internal sealed partial class MainWindow
         Add("Save as...", () => _ = view.SaveAsync(asNew: true), "Ctrl+Shift+S");
         menu.Items.Add(Submenu("Export",
         [
+            FileView.Entry("Word document...", () => ExportDialog.Open(view, ExportKind.Word)),
+            FileView.Entry("Tables for a spreadsheet...", () => ExportDialog.Open(view, ExportKind.Tables)),
+            FileView.Entry("Text...", () => ExportDialog.Open(view, ExportKind.Text)),
+            FileView.Entry("Markdown...", () => ExportDialog.Open(view, ExportKind.Markdown)),
+            null,
             FileView.Entry("Save pages as pictures...", () => PicturesDialog.Open(view)),
             FileView.Entry("Copy a part as a picture", () => view.Use(Tool.Snap)),
         ]));

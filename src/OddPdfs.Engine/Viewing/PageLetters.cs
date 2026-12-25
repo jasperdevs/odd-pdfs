@@ -18,10 +18,10 @@ internal sealed record LetterStyle(double Size, bool IsBold, bool IsItalic, stri
 internal sealed record PageLetters(PageText Text, LetterStyle[] Looks, double[] Baselines);
 
 /// <summary>A straight line, a filled area, a picture, or anything else that is drawn.</summary>
-internal enum MarkKind { Line, Area, Drawing, Picture }
+internal enum DrawnKind { Line, Area, Drawing, Picture }
 
 /// <param name="Color">What it is filled with: red, green, and blue in one number.</param>
-internal sealed record PageMark(MarkKind Kind, RectD Area, int Color);
+internal sealed record PageMark(DrawnKind Kind, RectD Area, int Color);
 
 /// <summary>Makes a name that another program knows of what a PDF calls a font.</summary>
 internal static class FontNames

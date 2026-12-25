@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Export;
 using OddPdfs.Engine.Format;
 using OddPdfs.Engine.Viewing;
 using OddPdfs.Services;
@@ -82,6 +83,35 @@ internal sealed partial class FileView
         catch (Exception ex) when (ex is PdfFormatException or IOException or OutOfMemoryException or InvalidOperationException or ArgumentException)
         {
             AppDiagnostics.LogError("sheets", ex);
+            Question.Tell(Owner, "That did not work", Ui.Explain(ex));
+        }
+    }
+
+    public async Task ExportAsync(ExportKind kind, IReadOnlyList<int> pages, string path, ExportOptions options)
+    {
+        File.StraightenView();
+        Reader.EndTyping();
+        // The window for saving has asked about the file itself. Tables and pictures can become more files.
+        options = options with { MayReplace = file => file == path || Dispatcher.Invoke(() => Question.Ask(Owner, "Replace this file?", Ui.T("{0} is there already.", Path.GetFileName(file)), "Cancel", "Replace") == 1) };
+        try
+        {
+            if (await Busy(T("Exporting..."), (progress, stop) => ExportJob.Write(File.Document, kind, pages, path, options, progress, stop), canStop: true) is not { } result)
+                return;
+            string scans = result.PicturePages.Count == 0 ? "" : T("Some pages are only pictures, so their words can't be used. Make scanned pages searchable first.") + " " + Ui.T("Pages: {0}", PageRanges.Write([.. result.PicturePages]));
+            if (result.Files.Count == 0)
+            {
+                Question.Tell(Owner, "Nothing was saved", kind == ExportKind.Tables && scans.Length == 0 ? T("There are no tables on these pages.") : scans.Length > 0 ? scans : T("There are no words on these pages."));
+                return;
+            }
+
+            Say(Ui.Count(result.Files.Count, "1 file saved", "{0} files saved"));
+            if (scans.Length > 0)
+                Question.Tell(Owner, "Saved, but not every page has words", scans);
+            FileActions.ShowInFolder(result.Files[0]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PdfFormatException or OutOfMemoryException or InvalidOperationException or ArgumentException)
+        {
+            AppDiagnostics.LogError("export", ex);
             Question.Tell(Owner, "That did not work", Ui.Explain(ex));
         }
     }

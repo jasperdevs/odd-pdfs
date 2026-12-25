@@ -58,12 +58,14 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Undo, Redo, Start over | A command never changes the file that it reads, so there is nothing to undo. |
 | Full screen, Turn the view left, Turn the view right, Move the pages with the mouse | These only change how you look at the pages. Nothing in the file changes. |
 | Read aloud, Read aloud from here, Pause, Sentence before, Next sentence, Stop reading aloud | `oddpdfs text` writes the text, and every system has a command that speaks. |
-| Page numbers, Page number, Number of pages, Date, Name of the file | `oddpdfs page-numbers`, with `{page}`, `{pages}`, `{date}`, and `{file}` in the text |
+| Page numbers | `oddpdfs page-numbers`, with `{page}`, `{pages}`, `{date}`, and `{file}` in the text |
 | Header and footer | `oddpdfs header-footer` |
-| Watermark, Copy, Confidential, Sample, Draft, A picture | `oddpdfs watermark` |
+| Watermark, A picture, Draft | `oddpdfs watermark` |
 | Take it off again | `--remove` in the three commands above |
 | Several pages on a sheet | `oddpdfs sheets`, with `--booklet` for one to fold |
-| Compare with another file, Another file, Compare with | `oddpdfs compare` |
+| Word document, Tables for a spreadsheet, Text, Markdown | `oddpdfs export`, which knows the kind from the name you give with `-o` |
+| Copy as a table | `oddpdfs export` with a name that ends with `.csv` |
+| Compare with another file, Another file | `oddpdfs compare` |
 | Move to a new window | This only arranges the windows. |
 | Select, Tools, Add, More, Side panel, Close, Close others | These only arrange the window. |
 | Zoom in, Zoom out, Fit width, Whole page, Larger pictures, Smaller pictures | These only change what you see in the window. |

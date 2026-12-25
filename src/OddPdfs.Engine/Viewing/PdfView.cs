@@ -718,7 +718,7 @@ public sealed unsafe partial class PdfView : IDisposable
                         area = Cut(item, area);
                     area = area.Intersect(new RectD(0, 0, shape.Width, shape.Height));
                     if (!area.IsEmpty)
-                        marks.Add(new PageMark(MarkKind.Picture, area, 0));
+                        marks.Add(new PageMark(DrawnKind.Picture, area, 0));
                 }
             }
 
@@ -786,18 +786,18 @@ public sealed unsafe partial class PdfView : IDisposable
                         const double thin = 2.5;
                         bool isFlat = !isCurved && (area.Height <= thin || area.Width <= thin), isBox = !isCurved && points.Count is 4 or 5 && points.All(point => (Math.Abs(point.X - area.Left) < 0.1 || Math.Abs(point.X - area.Right) < 0.1) && (Math.Abs(point.Y - area.Top) < 0.1 || Math.Abs(point.Y - area.Bottom) < 0.1));
                         if (isFlat && Math.Max(area.Width, area.Height) > thin)
-                            marks.Add(new PageMark(MarkKind.Line, area, color));
+                            marks.Add(new PageMark(DrawnKind.Line, area, color));
                         else if (isBox)
                         {
                             if (isFilled)
-                                marks.Add(new PageMark(MarkKind.Area, area, color));
+                                marks.Add(new PageMark(DrawnKind.Area, area, color));
                             if (isStroked)
-                                marks.AddRange([new(MarkKind.Line, area with { Bottom = area.Top }, 0), new(MarkKind.Line, area with { Top = area.Bottom }, 0), new(MarkKind.Line, area with { Right = area.Left }, 0), new(MarkKind.Line, area with { Left = area.Right }, 0)]);
+                                marks.AddRange([new(DrawnKind.Line, area with { Bottom = area.Top }, 0), new(DrawnKind.Line, area with { Top = area.Bottom }, 0), new(DrawnKind.Line, area with { Right = area.Left }, 0), new(DrawnKind.Line, area with { Left = area.Right }, 0)]);
                         }
                         else if (isStroked && !closed && !isCurved && points.Zip(points.Skip(1)).All(pair => Math.Abs(pair.First.X - pair.Second.X) < 0.1 || Math.Abs(pair.First.Y - pair.Second.Y) < 0.1))
-                            marks.AddRange(points.Zip(points.Skip(1)).Select(pair => new PageMark(MarkKind.Line, RectD.Around(pair.First, pair.Second), 0)));
+                            marks.AddRange(points.Zip(points.Skip(1)).Select(pair => new PageMark(DrawnKind.Line, RectD.Around(pair.First, pair.Second), 0)));
                         else
-                            marks.Add(new PageMark(MarkKind.Drawing, area, color));
+                            marks.Add(new PageMark(DrawnKind.Drawing, area, color));
                     }
 
                     points.Clear();

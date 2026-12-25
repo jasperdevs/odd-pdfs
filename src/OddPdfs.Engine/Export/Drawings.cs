@@ -17,7 +17,7 @@ internal static class Drawings
     private static List<Picture> Photos(PageParts parts, RectD page, List<Piece> pieces)
     {
         var areas = new List<RectD>();
-        foreach (var mark in parts.Marks.Where(mark => mark.Kind == MarkKind.Picture && mark.Area is { Width: >= 9, Height: >= 9 }))
+        foreach (var mark in parts.Marks.Where(mark => mark.Kind == DrawnKind.Picture && mark.Area is { Width: >= 9, Height: >= 9 }))
         {
             var area = mark.Area;
             // Some programs cut a picture into strips, and others draw a photo over its shadow.
@@ -51,7 +51,7 @@ internal static class Drawings
         // What is drawn near each other belongs together. The page is laid out in small squares, so that ten thousand strokes take no longer than ten.
         const double square = 5;
         int columns = (int)(parts.Width / square) + 1, rows = (int)(parts.Height / square) + 1;
-        if (columns * rows > 1_000_000 || !parts.Marks.Any(mark => mark.Kind is MarkKind.Drawing or MarkKind.Area))
+        if (columns * rows > 1_000_000 || !parts.Marks.Any(mark => mark.Kind is DrawnKind.Drawing or DrawnKind.Area))
             return [];
         var isUsed = new bool[columns * rows];
         var marks = new List<PageMark>();
@@ -59,10 +59,10 @@ internal static class Drawings
         foreach (var mark in parts.Marks)
         {
             var area = mark.Area;
-            if (mark.Kind == MarkKind.Picture || mark.Kind == MarkKind.Area && (Grids.IsWhite(mark.Color) || area.Width * area.Height > paper * 0.6) || area.Width > parts.Width * 0.95 || area.Height > parts.Height * 0.95
+            if (mark.Kind == DrawnKind.Picture || mark.Kind == DrawnKind.Area && (Grids.IsWhite(mark.Color) || area.Width * area.Height > paper * 0.6) || area.Width > parts.Width * 0.95 || area.Height > parts.Height * 0.95
                 || area.Middle.X < 0 || area.Middle.Y < 0 || area.Middle.X > parts.Width || area.Middle.Y > parts.Height || tables.Any(table => table.Grow(3).Contains(area.Middle)) || photos.Any(photo => photo.Contains(area.Middle)))
                 continue;
-            if (mark.Kind != MarkKind.Line && IsBehindText(area, pieces))
+            if (mark.Kind != DrawnKind.Line && IsBehindText(area, pieces))
                 continue;
             marks.Add(mark);
             for (int y = Row(area.Top); y <= Row(area.Bottom); y++)
@@ -95,7 +95,7 @@ internal static class Drawings
         foreach (var some in marks.GroupBy(mark => group[Row(mark.Area.Middle.Y) * columns + Column(mark.Area.Middle.X)]))
         {
             var area = some.Select(mark => mark.Area).Aggregate((a, b) => a.Union(b));
-            bool isDrawn = some.Any(mark => mark.Kind == MarkKind.Drawing && mark.Area is { Width: > 5, Height: > 5 }) || some.Count(mark => mark.Kind == MarkKind.Area) >= 3;
+            bool isDrawn = some.Any(mark => mark.Kind == DrawnKind.Drawing && mark.Area is { Width: > 5, Height: > 5 }) || some.Count(mark => mark.Kind == DrawnKind.Area) >= 3;
             if (!isDrawn || area.Width < 20 || area.Height < 20 || area.Width * area.Height < 900)
                 continue;
             // The names at the axes are around it, and a second look finds what is beside those.
@@ -140,5 +140,5 @@ internal static class Drawings
 
     /// <summary>Browsers draw the dots of a list instead of writing them.</summary>
     public static List<RectD> Dots(List<PageMark> marks) =>
-        [.. marks.Where(mark => mark.Kind is MarkKind.Drawing or MarkKind.Area && mark.Area is { Width: >= 1.5 and <= 9 } area && Math.Abs(area.Width - area.Height) < 1.5).Select(mark => mark.Area)];
+        [.. marks.Where(mark => mark.Kind is DrawnKind.Drawing or DrawnKind.Area && mark.Area is { Width: >= 1.5 and <= 9 } area && Math.Abs(area.Width - area.Height) < 1.5).Select(mark => mark.Area)];
 }

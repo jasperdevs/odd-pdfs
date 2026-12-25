@@ -28,5 +28,8 @@ internal static class Copied
     /// <summary>For commands whose dialog knows the options itself.</summary>
     public static string Marks(string command, string file, params IEnumerable<string> options) => Line([command, file, .. options, "-o", NameOf(file) + (command == "sheets" ? " sheets.pdf" : " new.pdf")]);
 
+    public static string Export(string file, string ending, string pages, bool noPictures, bool keepHeaders) => Line(["export", file, .. pages.Trim().Length > 0 ? ["--pages", string.Concat(pages.Where(letter => letter != ' '))] : (string[])[],
+        .. noPictures ? ["--no-pictures"] : (string[])[], .. keepHeaders ? ["--keep-headers"] : (string[])[], "-o", NameOf(file) + ending]);
+
     public static string Searchable(string file, string language, bool all) => Line(["searchable", file, "--language", language, .. all ? ["--all"] : (string[])[], "-o", NameOf(file) + " text.pdf"]);
 }

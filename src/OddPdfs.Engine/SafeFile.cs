@@ -36,7 +36,7 @@ public static class SafeFile
 
             try
             {
-                Move(temporary, path, replace);
+                Move(temporary, path, replace, beforeReplacing is null ? 12 : 4);
             }
             catch (Exception ex) when (replace && beforeReplacing is not null && ex is IOException or UnauthorizedAccessException)
             {
@@ -59,12 +59,41 @@ public static class SafeFile
         }
     }
 
-    private static void Move(string from, string to, bool replace)
+    /// <summary>
+    /// Virus scanners and programs that make copies hold a new file for a moment. Windows doesn't let it be replaced then, so
+    /// it is tried again for about two seconds before anybody hears that it did not work.
+    /// </summary>
+    /// <param name="tries">Fewer when there is another way to go on.</param>
+    public static void Patiently(Action move, int tries = 12)
+    {
+        for (int turn = 1; ; turn++)
+        {
+            try
+            {
+                move();
+                return;
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows() && turn < tries && ex is IOException or UnauthorizedAccessException && IsHeld(ex))
+            {
+                Thread.Sleep(Math.Min(20 * turn, 250));
+            }
+        }
+
+        // Access denied, in use, and three ways to say that a file can't be put in the place of another one.
+        static bool IsHeld(Exception ex) => (ex.HResult & 0xFFFF) is 5 or 32 or 33 or 1175 or 1176 or 1177;
+    }
+
+    private static void Move(string from, string to, bool replace, int tries = 12)
+    {
+        if (replace && OperatingSystem.IsWindows() && System.IO.File.Exists(to) && System.IO.File.GetAttributes(to).HasFlag(FileAttributes.ReadOnly))
+            throw new UnauthorizedAccessException("The file may only be read.");
+        Patiently(() => MoveOnce(from, to, replace), tries);
+    }
+
+    private static void MoveOnce(string from, string to, bool replace)
     {
         if (replace && OperatingSystem.IsWindows() && System.IO.File.Exists(to))
         {
-            if (System.IO.File.GetAttributes(to).HasFlag(FileAttributes.ReadOnly))
-                throw new UnauthorizedAccessException("The file may only be read.");
             // Keeps who may read it, and when it was made.
             System.IO.File.Replace(from, to, null, true);
         }

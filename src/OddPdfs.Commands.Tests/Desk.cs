@@ -12,6 +12,13 @@ namespace OddPdfs.Commands.Tests;
 /// <summary>A folder to work in, and a computer that isn't there: no printer, window, or path of a real one is touched.</summary>
 internal sealed class Desk : IDisposable
 {
+    /// <summary>The shared options read their names the first time somebody asks. Two tests at once would get in each other's way.</summary>
+    static Desk()
+    {
+        foreach (var option in PdfCommands.Create(new Host { Data = "" }).Commands.SelectMany(command => command.Options).Concat([Option.Output, Option.Json, Option.Quiet, Option.Yes, Option.DryRun, Option.FilesFrom]))
+            _ = option.Name + option.Short + option.HasValue + option.Many;
+    }
+
     public string Folder { get; } = Directory.CreateTempSubdirectory("oddpdfs-commands-").FullName;
     public string Data => In("settings");
     public List<string> Opened { get; } = [];

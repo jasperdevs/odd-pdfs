@@ -173,6 +173,28 @@ internal sealed partial class Reader
         Redraw();
     }
 
+    /// <summary>With tabs between the cells, so that a spreadsheet puts each into a cell of its own.</summary>
+    public string SelectedTable => string.Join(Environment.NewLine, SelectedPages().SelectMany(page =>
+    {
+        var (start, length) = SelectedOn(page);
+        return OddPdfs.Engine.Export.PageLayout.TableOf(_file.Renderer.TextOf(page), start, length);
+    }).Select(row => string.Join('\t', row.Select(cell => cell.Replace('\t', ' ').ReplaceLineEndings(" ")))));
+
+    public async Task CopyTableAsync()
+    {
+        if (!HasSelection || !_file.May(Rights.Copy))
+            return;
+        try
+        {
+            await Copying.SetText(SelectedTable);
+            _file.Say(Ui.T("Copied. Paste it into a spreadsheet."));
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.LogWarning("copy.table", ex.Message, ex);
+        }
+    }
+
     public async Task CopyAsync()
     {
         if (!HasSelection || !_file.May(Rights.Copy))

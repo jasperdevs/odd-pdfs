@@ -38,7 +38,7 @@ internal static class Grids
 
     private static List<Net> Nets(List<PageMark> marks)
     {
-        var lines = marks.Where(mark => mark.Kind == MarkKind.Line).Select(mark => mark.Area).ToList();
+        var lines = marks.Where(mark => mark.Kind == DrawnKind.Line).Select(mark => mark.Area).ToList();
         var across = Join(lines.Where(line => line.Width > line.Height).Select(line => new Rule(line.Middle.Y, line.Left, line.Right)));
         var down = Join(lines.Where(line => line.Height > line.Width).Select(line => new Rule(line.Middle.X, line.Top, line.Bottom)));
         var nets = new List<Net>();
@@ -227,7 +227,7 @@ internal static class Grids
         for (int i = marks.Count - 1; i >= 0; i--)
         {
             var (kind, area, color) = marks[i];
-            if (kind == MarkKind.Area && area.Contains(cell.Middle) && area.Width * area.Height <= most && area.Width >= cell.Width * 0.8 && area.Height >= cell.Height * 0.7)
+            if (kind == DrawnKind.Area && area.Contains(cell.Middle) && area.Width * area.Height <= most && area.Width >= cell.Width * 0.8 && area.Height >= cell.Height * 0.7)
                 return IsWhite(color) ? null : color;
         }
 

@@ -116,6 +116,6 @@ internal static class SettingsFile
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = path + ".new";
         File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(settings, SettingsJson.Default.Settings));
-        File.Move(temporary, path, true);
+        OddPdfs.Engine.SafeFile.Patiently(() => File.Move(temporary, path, true));
     }
 }
