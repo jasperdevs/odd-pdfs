@@ -273,8 +273,13 @@ public sealed unsafe class PdfView : IDisposable
             try
             {
                 int count = Math.Max(0, Pdfium.FPDFText_CountChars(text));
-                var letters = new List<TextRepair.Letter>(count);
+                var found = new char[count + 16];
+                var areas = new RectD[count + 16];
+                int length = 0;
+                // Only few pages have something to repair, and that takes longer than all the rest.
+                List<TextRepair.Letter>? letters = null;
                 var spans = new Dictionary<nint, nint>();
+                nint lastPiece = 0, lastSpan = 0;
                 for (int i = 0; i < count; i++)
                 {
                     uint code = Pdfium.FPDFText_GetUnicode(text, i);
@@ -289,19 +294,59 @@ public sealed unsafe class PdfView : IDisposable
                     if (code is not ('\r' or '\n') && Pdfium.FPDFText_GetLooseCharBox(text, i, &box) != 0)
                         area = shape.ToView(new RectD(box.Left, Math.Min(box.Bottom, box.Top), box.Right, Math.Max(box.Bottom, box.Top)));
                     nint piece = Pdfium.FPDFText_GetTextObject(text, i);
-                    if (!spans.TryGetValue(piece, out nint span))
-                        spans[piece] = span = SpanOf(piece);
+                    if (piece != lastPiece)
+                    {
+                        if (!spans.TryGetValue(piece, out lastSpan))
+                            spans[piece] = lastSpan = SpanOf(piece);
+                        lastPiece = piece;
+                    }
+
                     // Some letters take two places, also when PDFium already gives them as two.
-                    string letter = code > 0xFFFF && code <= 0x10FFFF ? char.ConvertFromUtf32((int)code) : ((char)code).ToString();
-                    letters.Add(new(letter, area, span, piece, Pdfium.FPDFText_IsGenerated(text, i) == 1));
+                    bool isPair = code is > 0xFFFF and <= 0x10FFFF;
+                    if (letters is null && (lastSpan != 0 || !isPair && TextRepair.IsFromTheRight((char)code)))
+                    {
+                        // From the beginning, because what comes before belongs to it.
+                        letters = new List<TextRepair.Letter>(count);
+                        i = -1;
+                        continue;
+                    }
+
+                    if (letters is not null)
+                    {
+                        letters.Add(new(isPair ? char.ConvertFromUtf32((int)code) : ((char)code).ToString(), area, lastSpan, piece, Pdfium.FPDFText_IsGenerated(text, i) == 1));
+                        if (isBroken)
+                        {
+                            letters.Add(new("\r", default, default, piece, true));
+                            letters.Add(new("\n", default, default, piece, true));
+                        }
+
+                        continue;
+                    }
+
+                    if (length + 3 > found.Length)
+                    {
+                        Array.Resize(ref found, found.Length * 2);
+                        Array.Resize(ref areas, areas.Length * 2);
+                    }
+
+                    if (isPair)
+                    {
+                        (found[length], areas[length++]) = ((char)(0xD7C0 + (code >> 10)), area);
+                        code = 0xDC00 | code & 0x3FF;
+                    }
+
+                    (found[length], areas[length++]) = ((char)code, area);
                     if (isBroken)
                     {
-                        letters.Add(new("\r", default, default, piece, true));
-                        letters.Add(new("\n", default, default, piece, true));
+                        (found[length], areas[length++]) = ('\r', default);
+                        (found[length], areas[length++]) = ('\n', default);
                     }
                 }
 
-                return TextRepair.Apply(letters);
+                if (letters is not null)
+                    return TextRepair.Apply(letters);
+                Array.Resize(ref areas, length);
+                return new PageText(new string(found, 0, length), areas);
             }
             finally
             {
