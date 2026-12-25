@@ -1,0 +1,261 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OddPdfs.Engine;
+using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+using OddPdfs.Services;
+using OddSnap.Helpers;
+using OddSnap.Services;
+using OddSnap.UI;
+using Brush = System.Windows.Media.Brush;
+using Color = System.Windows.Media.Color;
+using KeyEventArgs = System.Windows.Input.KeyEventArgs;
+using MouseEventArgs = System.Windows.Input.MouseEventArgs;
+using Pen = System.Windows.Media.Pen;
+using Point = System.Windows.Point;
+using Size = System.Windows.Size;
+
+namespace OddPdfs.UI;
+
+internal sealed partial class Reader
+{
+    private static readonly Color Found = Color.FromArgb(110, 255, 205, 40), FoundNow = Color.FromArgb(150, 255, 130, 20), Fillable = Color.FromArgb(34, 60, 130, 246);
+    private const double HandleSize = 8;
+
+    /// <summary>What the search found, by page, and the one that was gone to last.</summary>
+    private IReadOnlyDictionary<int, List<IReadOnlyList<RectD>>> _hits = new Dictionary<int, List<IReadOnlyList<RectD>>>();
+    private (int Page, int Index) _hit = (-1, -1);
+
+    public void ShowHits(IReadOnlyDictionary<int, List<IReadOnlyList<RectD>>> hits)
+    {
+        _hits = hits;
+        _hit = (-1, -1);
+        Redraw();
+    }
+
+    public void ShowHit(int page, int index)
+    {
+        _hit = (page, index);
+        if (_hits.GetValueOrDefault(page) is { } list && index < list.Count && list[index].Count > 0)
+            Reveal(page, list[index].Aggregate((a, b) => a.Union(b)));
+        Redraw();
+    }
+
+    /// <summary>What the pages lie on.</summary>
+    internal static Color Desk => Theme.Contrast is not null ? Theme.BgPrimary : Theme.IsDark ? Color.FromRgb(24, 24, 25) : Color.FromRgb(233, 233, 236);
+
+    private Color AccentColor => (TryFindResource("AccentFillColorDefaultBrush") as SolidColorBrush)?.Color ?? Theme.AccentFill;
+
+    private static SolidColorBrush Paint(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private void Draw(DrawingContext drawing, Size size)
+    {
+        drawing.DrawRectangle(Paint(Desk), null, new Rect(size));
+        if (_sizes.Length == 0)
+            return;
+        bool dark = IsDark;
+        double line = 1 / Dpi;
+        var paper = Paint(dark ? DarkPage.Paper : Colors.White);
+        var edge = new Pen(Paint(dark || Theme.IsDark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(38, 0, 0, 0)), line);
+        var (first, last) = VisiblePages();
+        for (int page = first; page <= last; page++)
+        {
+            var place = PlaceInView(page);
+            if (place.Bottom < 0 || place.Top > size.Height || place.Right < 0 || place.Left > size.Width)
+                continue;
+            drawing.DrawRectangle(paper, null, place);
+            var whole = _file.Renderer.Get(page, PictureKind.Page) ?? _file.Renderer.Get(page, PictureKind.Small);
+            if (whole is { } picture)
+                drawing.DrawImage(picture.Image, place);
+            if (_file.Renderer.Get(page, PictureKind.Detail) is { } detail && _sizes[page].Width * _scale * Dpi * _sizes[page].Height * _scale * Dpi > PageRenderer.MostPixels)
+            {
+                double unit = _scale / detail.Scale;
+                drawing.PushClip(new RectangleGeometry(place));
+                drawing.DrawImage(detail.Image, new Rect(place.X + detail.Area.X * unit, place.Y + detail.Area.Y * unit, detail.Area.Width * unit, detail.Area.Height * unit));
+                drawing.Pop();
+            }
+
+            drawing.DrawRectangle(null, edge, new Rect(place.X - line / 2, place.Y - line / 2, place.Width + line, place.Height + line));
+            DrawOver(drawing, page, place);
+        }
+
+        DrawDrag(drawing);
+    }
+
+    private void DrawOver(DrawingContext drawing, int page, Rect place)
+    {
+        void Fill(RectD area, Brush brush) => drawing.DrawRectangle(brush, null, ToView(area, place, _scale));
+
+        if (_tool is Tool.Select or Tool.Text && _file.Fields is { Count: > 0 } fields)
+        {
+            var brush = Paint(Fillable);
+            foreach (var field in fields)
+                if (field.Page == page && !field.IsReadOnly && field.Kind is not (FieldKind.Button or FieldKind.Signature))
+                    Fill(field.Area, brush);
+        }
+
+        if (_hits.GetValueOrDefault(page) is { } hits)
+        {
+            var (brush, now) = (Paint(Found), Paint(FoundNow));
+            for (int i = 0; i < hits.Count; i++)
+                foreach (var area in hits[i])
+                    Fill(area, _hit == (page, i) ? now : brush);
+        }
+
+        if (SelectedOn(page) is { Length: > 0 } range && _file.Renderer.TextIfRead(page) is { } text)
+        {
+            var accent = AccentColor;
+            var brush = Paint(Color.FromArgb(90, accent.R, accent.G, accent.B));
+            foreach (var area in text.LinesOf(range.Start, range.Length))
+                Fill(area, brush);
+        }
+
+        var marks = _file.MarksOf(page);
+        if (marks.Count > 0)
+        {
+            var brush = Paint(Color.FromArgb(150, 0, 0, 0));
+            var pen = new Pen(Paint(Color.FromRgb(0xE0, 0x3A, 0x40)), 1.5);
+            foreach (var mark in marks)
+                drawing.DrawRectangle(brush, pen, ToView(mark, place, _scale));
+        }
+
+        if (_note is { } note && note.Page == page)
+            DrawFrame(drawing, ToView(_noteArea, place, _scale), CanResize(note));
+    }
+
+    private void DrawFrame(DrawingContext drawing, Rect area, bool handles)
+    {
+        var accent = Paint(AccentColor);
+        drawing.DrawRectangle(null, new Pen(accent, 1.5), Rect.Inflate(area, 2, 2));
+        if (!handles)
+            return;
+        var white = Paint(Colors.White);
+        foreach (var corner in Corners(area))
+            drawing.DrawEllipse(white, new Pen(accent, 1.5), corner, HandleSize / 2, HandleSize / 2);
+    }
+
+    private static Point[] Corners(Rect area) => [new(area.Left - 2, area.Top - 2), new(area.Right + 2, area.Top - 2), new(area.Right + 2, area.Bottom + 2), new(area.Left - 2, area.Bottom + 2)];
+
+    /// <summary>What is being drawn right now, before it is part of the file.</summary>
+    private void DrawDrag(DrawingContext drawing)
+    {
+        if (_drag == Drag.Pen && _stroke.Count > 0)
+        {
+            var place = PlaceInView(_dragPage);
+            var color = Ui.ToColor(SettingsStore.Now.PenColor);
+            var pen = new Pen(Paint(color), SettingsStore.Now.PenWidth * _scale) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+            foreach (var stroke in _strokes.Append(_stroke))
+                DrawStroke(drawing, pen, stroke, place);
+        }
+        else if (_strokes.Count > 0)
+        {
+            var place = PlaceInView(_dragPage);
+            var pen = new Pen(Paint(Ui.ToColor(SettingsStore.Now.PenColor)), SettingsStore.Now.PenWidth * _scale) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+            foreach (var stroke in _strokes)
+                DrawStroke(drawing, pen, stroke, place);
+        }
+
+        if (_drag == Drag.Box)
+        {
+            var place = PlaceInView(_dragPage);
+            var (from, to) = (new Point(place.X + _from.X * _scale, place.Y + _from.Y * _scale), new Point(place.X + _to.X * _scale, place.Y + _to.Y * _scale));
+            var area = new Rect(from, to);
+            var pen = new Pen(Paint(Ui.ToColor(SettingsStore.Now.PenColor)), Math.Max(1, SettingsStore.Now.PenWidth * _scale));
+            switch (_tool)
+            {
+                case Tool.BlackOut:
+                    drawing.DrawRectangle(Paint(Color.FromArgb(150, 0, 0, 0)), new Pen(Paint(Color.FromRgb(0xE0, 0x3A, 0x40)), 1.5), area);
+                    break;
+                case Tool.Rectangle:
+                    drawing.DrawRectangle(null, pen, area);
+                    break;
+                case Tool.Oval:
+                    drawing.DrawEllipse(null, pen, new Point(area.X + area.Width / 2, area.Y + area.Height / 2), area.Width / 2, area.Height / 2);
+                    break;
+                case Tool.Line or Tool.Arrow:
+                    drawing.DrawLine(pen, from, to);
+                    break;
+                default:
+                    drawing.DrawRectangle(null, new Pen(Paint(AccentColor), 1), area);
+                    break;
+            }
+        }
+
+        if (_tool == Tool.Place && _placing is { } placing && _pointer is { } pointer)
+        {
+            var (page, at) = PageAt(pointer);
+            var place = PlaceInView(page);
+            var area = ToView(AreaForPlacing(page, at, placing), place, _scale);
+            drawing.PushOpacity(0.7);
+            placing.Draw(drawing, area);
+            drawing.Pop();
+            DrawFrame(drawing, area, false);
+        }
+    }
+
+    private void DrawStroke(DrawingContext drawing, Pen pen, List<PointD> stroke, Rect place)
+    {
+        Point In(PointD p) => new(place.X + p.X * _scale, place.Y + p.Y * _scale);
+        if (stroke.Count == 1)
+        {
+            drawing.DrawEllipse(pen.Brush, null, In(stroke[0]), pen.Thickness / 2, pen.Thickness / 2);
+            return;
+        }
+
+        var geometry = new StreamGeometry();
+        using (var context = geometry.Open())
+        {
+            context.BeginFigure(In(stroke[0]), false, false);
+            foreach (var point in stroke.Skip(1))
+                context.LineTo(In(point), true, true);
+        }
+
+        drawing.DrawGeometry(null, pen, geometry);
+    }
+
+    /// <summary>The part of the pages that can be seen. All it does is hand on what happens.</summary>
+    private sealed class PageSurface : FrameworkElement
+    {
+        private readonly Reader _reader;
+
+        public PageSurface(Reader reader)
+        {
+            _reader = reader;
+            Focusable = true;
+            FocusVisualStyle = null;
+            ClipToBounds = true;
+            AllowDrop = false;
+            RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
+            AutomationProperties.SetName(this, Ui.T("Pages"));
+        }
+
+        protected override Size MeasureOverride(Size availableSize) => new(0, 0);
+        protected override Size ArrangeOverride(Size finalSize) => finalSize;
+        protected override void OnRender(DrawingContext drawing) => _reader.Draw(drawing, RenderSize);
+        protected override void OnMouseDown(MouseButtonEventArgs e) => _reader.Pressed(e, e.GetPosition(this));
+        protected override void OnMouseMove(MouseEventArgs e) => _reader.PointerMoved(e.GetPosition(this));
+        protected override void OnMouseUp(MouseButtonEventArgs e) => _reader.Released(e, e.GetPosition(this));
+        protected override void OnMouseLeave(MouseEventArgs e) => _reader.PointerLeft();
+        protected override void OnLostMouseCapture(MouseEventArgs e) => _reader.LostPointer();
+        protected override void OnMouseWheel(MouseWheelEventArgs e) => _reader.Wheeled(e, e.GetPosition(this));
+        protected override void OnKeyDown(KeyEventArgs e) => _reader.KeyPressed(e);
+        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+        private sealed class Peer(PageSurface owner) : System.Windows.Automation.Peers.FrameworkElementAutomationPeer(owner)
+        {
+            protected override System.Windows.Automation.Peers.AutomationControlType GetAutomationControlTypeCore() => System.Windows.Automation.Peers.AutomationControlType.Pane;
+            protected override string GetClassNameCore() => nameof(Reader);
+        }
+    }
+}

@@ -1,0 +1,503 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OddPdfs.Engine;
+using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+using OddPdfs.Services;
+using OddSnap.Helpers;
+using OddSnap.Services;
+using OddSnap.UI;
+using Color = System.Windows.Media.Color;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using VerticalAlignment = System.Windows.VerticalAlignment;
+
+namespace OddPdfs.UI;
+
+internal sealed partial class FileView
+{
+    // Pages
+
+    private int AfterSelection => Grid.Selected is { Count: > 0 } chosen ? chosen[^1] + 1 : File.PageCount;
+
+    private void Turn(int degrees)
+    {
+        var chosen = Grid.Selected;
+        if (chosen.Count == 0)
+            return;
+        Grid.SelectNext(chosen);
+        File.Edit(degrees > 0 ? "Turn right" : "Turn left", (edit, pages) =>
+        {
+            foreach (int page in chosen)
+                Pages.Rotate(edit, pages[page], degrees);
+        }, Rights.Arrange);
+    }
+
+    /// <summary>Turns the page that is read.</summary>
+    public void TurnCurrent(int degrees)
+    {
+        if (IsOrganizing)
+        {
+            Turn(degrees);
+            return;
+        }
+
+        int page = Reader.CurrentPage;
+        File.Edit(degrees > 0 ? "Turn right" : "Turn left", (edit, pages) => Pages.Rotate(edit, pages[page], degrees), Rights.Arrange);
+    }
+
+    private void DeletePages()
+    {
+        var chosen = Grid.Selected.ToHashSet();
+        if (chosen.Count == 0)
+            return;
+        if (chosen.Count >= File.PageCount)
+        {
+            Question.Tell(Owner, "A file needs a page", T("These are all pages of the file. At least one has to stay."));
+            return;
+        }
+
+        // Undo brings them back, so nothing is asked.
+        int next = Math.Min(chosen.Min(), File.PageCount - chosen.Count - 1);
+        Grid.SelectNext([next]);
+        if (File.Edit(chosen.Count == 1 ? "Delete page" : "Delete pages", (edit, pages) => Pages.Set(edit, [.. pages.Where((_, index) => !chosen.Contains(index))]), Rights.Arrange))
+            Say(Ui.Count(chosen.Count, "1 page deleted", "{0} pages deleted"));
+    }
+
+    private void DuplicatePages()
+    {
+        var chosen = Grid.Selected;
+        if (chosen.Count == 0)
+            return;
+        Grid.SelectNext(Enumerable.Range(chosen[^1] + 1, chosen.Count));
+        File.Edit("Duplicate", (edit, pages) =>
+        {
+            var all = pages.ToList();
+            all.InsertRange(chosen[^1] + 1, chosen.Select(page => Pages.Duplicate(edit, pages[page])));
+            Pages.Set(edit, all);
+        }, Rights.Arrange);
+    }
+
+    private void MovePages(IReadOnlyList<int> chosen, int place)
+    {
+        var moving = chosen.ToHashSet();
+        int before = Enumerable.Range(0, place).Count(page => !moving.Contains(page));
+        Grid.SelectNext(Enumerable.Range(before, chosen.Count));
+        File.Edit(chosen.Count == 1 ? "Move page" : "Move pages", (edit, pages) =>
+        {
+            var rest = pages.Where((_, index) => !moving.Contains(index)).ToList();
+            rest.InsertRange(before, chosen.Select(page => pages[page]));
+            Pages.Set(edit, rest);
+        }, Rights.Arrange);
+    }
+
+    private void InsertBlank()
+    {
+        int place = AfterSelection;
+        // As large as the page it comes after.
+        var (width, height) = File.Document.View.GetSize(Math.Clamp(place - 1, 0, File.PageCount - 1));
+        Grid.SelectNext([place]);
+        File.Edit("Blank page", (edit, pages) =>
+        {
+            var all = pages.ToList();
+            all.Insert(place, Pages.AddBlank(edit, width, height));
+            Pages.Set(edit, all);
+        }, Rights.Arrange);
+    }
+
+    /// <summary>Adds the pages of other files, and pictures as pages.</summary>
+    private async Task InsertFilesAsync(string[]? files, int place)
+    {
+        files ??= FilePicking.Open(Owner, "Add files", many: true);
+        if (files.Length == 0 || !File.MayStart(Rights.Arrange))
+            return;
+        var sources = await Busy(T("Adding pages..."), (progress, stop) => Sources.Open(files, progress, stop));
+        if (sources is null)
+            return;
+        using (sources)
+        {
+            if (!sources.AskForPasswords(Owner) || sources.IsEmpty)
+                return;
+            int count = 0;
+            bool isDone = File.Edit("Add pages", (edit, pages) =>
+            {
+                var all = pages.ToList();
+                var added = sources.AddTo(edit);
+                count = added.Count;
+                Grid.SelectNext(Enumerable.Range(place, count));
+                all.InsertRange(Math.Min(place, all.Count), added);
+                Pages.Set(edit, all);
+            }, Rights.Arrange);
+            if (isDone)
+                Say(Ui.Count(count, "1 page added", "{0} pages added"));
+        }
+    }
+
+    private void ExtractPages()
+    {
+        var chosen = Grid.Selected;
+        if (chosen.Count == 0 || !File.May(Rights.Arrange))
+            return;
+        try
+        {
+            var from = File.Document.Copy();
+            var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, chosen)));
+            DocumentMade?.Invoke(made, Path.GetFileNameWithoutExtension(File.Title) + " " + PageRanges.Write(chosen) + ".pdf");
+        }
+        catch (Exception ex) when (ex is PdfFormatException or IOException)
+        {
+            AppDiagnostics.LogError("extract", ex);
+            Question.Tell(Owner, "That did not work", Ui.Explain(ex));
+        }
+    }
+
+    private async Task CopyPageAsync(int page)
+    {
+        if (!File.May(Rights.Copy))
+            return;
+        try
+        {
+            var view = File.Document.View;
+            var picture = await Task.Run(() => view.DrawPage(page, 150 / 72d));
+            var image = BitmapSource.Create(picture.Width, picture.Height, 150, 150, PixelFormats.Bgr32, null, picture.Pixels, picture.Width * 4);
+            image.Freeze();
+            await Copying.SetPicture(image);
+            Say(T("Copied"));
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.LogWarning("copy.page", ex.Message, ex);
+        }
+    }
+
+    // Saving
+
+    /// <returns>Whether it is saved now.</returns>
+    public async Task<bool> SaveAsync(bool asNew = false)
+    {
+        Reader.EndTyping();
+        Reader.FinishStrokes();
+        var document = File.Document;
+        if (File.MarkCount > 0)
+        {
+            int answer = Question.Ask(Owner, "Some places are only marked", T("They are not blacked out yet. Everything under them would stay in the file."), "Cancel", "Save without black-out", "Black out and save");
+            if (answer == 0 || answer == 2 && !await BlackOutAsync(ask: false))
+                return false;
+        }
+
+        string? path = document.Path;
+        bool overwrite = false;
+        if (path is null || asNew)
+        {
+            path = FilePicking.Save(Owner, document.Path is { } now ? now : File.Name);
+            if (path is null)
+                return false;
+            overwrite = true; // The window that asked for the name also asked about that.
+        }
+
+        while (true)
+        {
+            try
+            {
+                string to = path;
+                bool replace = overwrite;
+                bool isDone = await Busy(T("Saving..."), (_, _) => { document.Save(to, replace); return (object)true; }) is not null;
+                if (isDone)
+                    Say(T("Saved"));
+                return isDone;
+            }
+            catch (FileChangedException)
+            {
+                int answer = Question.Ask(Owner, "The file was changed", T("Another program changed it since you opened it here."), "Cancel", "Replace it", "Save as new");
+                if (answer == 0)
+                    return false;
+                if (answer == 1)
+                    overwrite = true;
+                else if (FilePicking.Save(Owner, SafeFile.FreeName(path)) is { } other)
+                    (path, overwrite) = (other, true);
+                else
+                    return false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PdfFormatException or OutOfMemoryException)
+            {
+                AppDiagnostics.LogError("save", ex);
+                if (Question.Ask(Owner, "It could not be saved", Ui.Explain(ex) + "\n\n" + T("Your file is as it was before."), "Cancel", "Save somewhere else") == 0 || FilePicking.Save(Owner, path) is not { } other)
+                    return false;
+                (path, overwrite) = (other, true);
+            }
+        }
+    }
+
+    // Black-out
+
+    public async Task<bool> BlackOutAsync(bool ask = true)
+    {
+        int count = File.MarkCount;
+        if (count == 0 || !File.MayStart(Rights.Change))
+            return false;
+        if (ask && Question.Ask(Owner, "Black out these places?",
+                T("Text and pictures under them are taken out of the file, not just covered. Pages with a black-out become pictures, and their other words can still be searched. Hidden information about the file is removed too.")
+                + "\n\n" + T("You can undo it until you save. Your original stays as it is if you save a copy."), "Cancel", "Black out") != 1)
+            return false;
+        var marks = File.CollectMarks();
+        File.Prepare();
+        try
+        {
+            string name = T("Black out");
+            if (await Busy(T("Blacking out..."), (progress, _) => { File.Document.BlackOut(name, marks, progress); return (object)true; }) is null)
+                return false;
+        }
+        catch (Exception ex) when (ex is PdfFormatException or IOException or OutOfMemoryException)
+        {
+            AppDiagnostics.LogError("black-out", ex);
+            Question.Tell(Owner, "That did not work", Ui.Explain(ex));
+            return false;
+        }
+
+        File.ClearMarks();
+        Reader.Tool = Tool.Select;
+        Say(Ui.Count(count, "1 place blacked out. Save to keep it.", "{0} places blacked out. Save to keep it."));
+        return true;
+    }
+
+    public void Flatten()
+    {
+        if (Question.Ask(Owner, "Make notes and forms part of the pages?", T("Then nobody can move, change or remove them, and every program shows them the same way."), "Cancel", "Make them fixed") != 1)
+            return;
+        if (File.Edit("Fix notes and forms", (edit, pages) =>
+        {
+            foreach (var page in pages)
+                Notes.Flatten(edit, page);
+        }))
+            Say(T("Notes and forms are part of the pages now."));
+    }
+
+    // Something that takes a while
+
+    private Border? _busy;
+
+    public bool IsBusy => _busy is not null;
+
+    /// <summary>Does it in the background, with a cover over the pages that says how far it is.</summary>
+    /// <returns>Null when it was cancelled.</returns>
+    public async Task<TResult?> Busy<TResult>(string what, Func<IProgress<double>, CancellationToken, TResult> work, bool canStop = false) where TResult : class
+    {
+        using var stop = new CancellationTokenSource();
+        var bar = new System.Windows.Controls.ProgressBar { Width = 260, Margin = new Thickness(0, 12, 0, 0), Maximum = 1, IsIndeterminate = true };
+        var text = Ui.Text(what);
+        AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
+        var parts = new StackPanel { Children = { text, bar } };
+        if (canStop)
+        {
+            var cancel = WindowParts.Answer("Cancel", stop.Cancel);
+            cancel.Margin = new Thickness(0, 16, 0, 0);
+            cancel.HorizontalAlignment = HorizontalAlignment.Right;
+            parts.Children.Add(cancel);
+        }
+
+        var card = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(24, 20, 24, 20), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = parts };
+        card.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
+        var cover = new Border { Background = Theme.Brush(Color.FromArgb(70, 0, 0, 0)), Child = card, Visibility = Visibility.Hidden };
+        _busy = cover;
+        Children.Add(cover);
+        _content.IsEnabled = false;
+        if (_organizerSide is not null)
+            _organizerSide.IsEnabled = false;
+        StateChanged?.Invoke();
+        // What is done in a moment needs no cover, which would only flash.
+        var show = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        show.Tick += (_, _) => { show.Stop(); cover.Visibility = Visibility.Visible; };
+        show.Start();
+        var progress = new Progress<double>(done =>
+        {
+            bar.IsIndeterminate = false;
+            bar.Value = Math.Clamp(done, 0, 1);
+        });
+        try
+        {
+            return await Task.Run(() => work(progress, stop.Token));
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        finally
+        {
+            show.Stop();
+            Children.Remove(cover);
+            _busy = null;
+            _content.IsEnabled = true;
+            if (_organizerSide is not null)
+                _organizerSide.IsEnabled = true;
+            StateChanged?.Invoke();
+        }
+    }
+}
+
+/// <summary>The windows of the system for choosing files.</summary>
+internal static class FilePicking
+{
+    /// <summary>For tests, which choose by themselves.</summary>
+    internal static Func<string, string?, string[]>? ChooseInstead { get; set; }
+
+    public static string[] Open(Window? owner, string title, bool many, bool pictures = true, bool documents = true)
+    {
+        if (ChooseInstead is not null)
+            return ChooseInstead(title, null);
+        var kinds = new List<string>();
+        if (pictures && documents)
+            kinds.Add($"{Ui.T("PDFs and pictures")}|*.pdf;{Dropping.PictureFilter}");
+        if (documents)
+            kinds.Add($"{Ui.T("PDF files")}|*.pdf");
+        if (pictures)
+            kinds.Add($"{Ui.T("Pictures")}|{Dropping.PictureFilter}");
+        kinds.Add($"{Ui.T("All files")}|*.*");
+        var dialog = new Microsoft.Win32.OpenFileDialog { Title = Ui.T(title), Multiselect = many, Filter = string.Join('|', kinds) };
+        return dialog.ShowDialog(owner) == true ? dialog.FileNames : [];
+    }
+
+    public static string? Save(Window? owner, string name, string ending = ".pdf")
+    {
+        if (ChooseInstead is not null)
+            return ChooseInstead("Save", name).FirstOrDefault();
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = Ui.T("Save as"), FileName = Path.GetFileName(name), DefaultExt = ending, AddExtension = true, OverwritePrompt = true,
+            Filter = ending == ".pdf" ? $"{Ui.T("PDF files")}|*.pdf" : $"*{ending}|*{ending}",
+        };
+        if (Path.GetDirectoryName(name) is { Length: > 0 } folder && Directory.Exists(folder))
+            dialog.InitialDirectory = folder;
+        return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
+    }
+
+    public static string? Folder(Window? owner, string title, string? start = null)
+    {
+        if (ChooseInstead is not null)
+            return ChooseInstead(title, start).FirstOrDefault();
+        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Ui.T(title) };
+        if (start is not null && Directory.Exists(start))
+            dialog.InitialDirectory = start;
+        return dialog.ShowDialog(owner) == true ? dialog.FolderName : null;
+    }
+}
+
+/// <summary>Files whose pages go into another one: PDFs and pictures, in the order they were chosen.</summary>
+internal sealed class Sources : IDisposable
+{
+    private sealed class Source(string path)
+    {
+        public string Path { get; } = path;
+        public PdfDocument? Document { get; set; }
+        public byte[]? Picture { get; set; }
+        public bool NeedsPassword { get; set; }
+        public Exception? Problem { get; set; }
+    }
+
+    private readonly List<Source> _files = [];
+
+    public bool IsEmpty => _files.All(file => file.Document is null && file.Picture is null);
+
+    public static Sources Open(IReadOnlyList<string> paths, IProgress<double>? progress, CancellationToken stop)
+    {
+        var all = new Sources();
+        for (int i = 0; i < paths.Count; i++)
+        {
+            stop.ThrowIfCancellationRequested();
+            var source = new Source(paths[i]);
+            all._files.Add(source);
+            try
+            {
+                if (Dropping.IsPicture(paths[i]))
+                    source.Picture = File.ReadAllBytes(paths[i]);
+                else
+                    _ = (source.Document = PdfDocument.Open(paths[i])).File;
+            }
+            catch (PasswordNeededException)
+            {
+                source.NeedsPassword = true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PdfFormatException)
+            {
+                source.Document?.Dispose();
+                source.Document = null;
+                source.Problem = ex;
+            }
+
+            progress?.Report((i + 1d) / paths.Count);
+        }
+
+        return all;
+    }
+
+    /// <returns>False when someone does not want to go on.</returns>
+    public bool AskForPasswords(Window? owner)
+    {
+        foreach (var file in _files.Where(file => file.NeedsPassword))
+        {
+            PasswordDialog.Ask(owner, Ui.T("{0} has a password.", Path.GetFileName(file.Path)), password =>
+            {
+                try
+                {
+                    file.Document = PdfDocument.Open(file.Path, password);
+                    return true;
+                }
+                catch (PasswordNeededException)
+                {
+                    return false;
+                }
+            });
+            if (file.Document is null)
+                file.Problem = new PasswordNeededException();
+        }
+
+        foreach (var locked in _files.Where(file => file.Document is { } document && !document.Rights.HasFlag(Rights.Arrange)).ToList())
+        {
+            if (PasswordDialog.Ask(owner, Ui.T("Whoever made {0} does not allow taking its pages. With the password for changing it you can.", Path.GetFileName(locked.Path)), locked.Document!.Unlock))
+                continue;
+            locked.Document!.Dispose();
+            locked.Document = null;
+            locked.Problem = new PasswordNeededException();
+        }
+
+        var wrong = _files.Where(file => file.Problem is not null).ToList();
+        if (wrong.Count == 0)
+            return true;
+        string list = string.Join("\n", wrong.Take(8).Select(file => Path.GetFileName(file.Path) + ": " + Ui.Explain(file.Problem!)));
+        if (wrong.Count == _files.Count)
+        {
+            Question.Tell(owner, "These files can't be used", list);
+            return false;
+        }
+
+        return Question.Ask(owner, "Some files can't be used", list, "Cancel", "Go on without them") == 1;
+    }
+
+    public List<PdfRef> AddTo(PdfFile.Edit edit)
+    {
+        var pages = new List<PdfRef>();
+        foreach (var file in _files)
+        {
+            if (file.Document is { } document)
+                pages.AddRange(Pages.Import(edit, document.Copy(), Enumerable.Range(0, document.View.PageCount)));
+            else if (file.Picture is { } picture && Pictures.AddPage(edit, picture) is { } page)
+                pages.Add(page);
+        }
+
+        return pages;
+    }
+
+    /// <summary>For the name of what is made of them.</summary>
+    public string FirstName => Path.GetFileNameWithoutExtension(_files[0].Path);
+    public int Count => _files.Count;
+
+    public void Dispose()
+    {
+        foreach (var file in _files)
+            file.Document?.Dispose();
+    }
+}

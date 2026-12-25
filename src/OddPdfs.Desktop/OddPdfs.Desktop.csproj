@@ -35,12 +35,27 @@
     <Compile Include="@(OwnCode)" Link="Own\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- The same files with OddPDFs where OddSnap's name is told to the system: its windows, notifications and bus name. -->
+  <!--
+    The same files with OddPDFs where OddSnap's name is told to the system: its windows, notifications and bus name.
+    A task of its own, because WriteLinesToFile makes a slash of every backslash on Linux and macOS.
+  -->
+  <UsingTask TaskName="NameFile" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <From ParameterType="System.String" Required="true" />
+      <To ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Directory.CreateDirectory(Path.GetDirectoryName(To));
+        File.WriteAllText(To, File.ReadAllText(From)
+            .Replace("jasperdevs.oddsnap", "jasperdevs.oddpdfs").Replace("jasperdevs/oddsnap", "jasperdevs/oddpdfs")
+            .Replace("\"oddsnap\"", "\"oddpdfs\"").Replace("\"OddSnap", "\"OddPDFs"));
+      ]]></Code>
+    </Task>
+  </UsingTask>
   <Target Name="NameFiles" BeforeTargets="CoreCompile" Inputs="%(NamedCode.FullPath);$(MSBuildThisFileFullPath)" Outputs="$(IntermediateOutputPath)named\%(NamedCode.Filename).cs">
-    <PropertyGroup>
-      <NamedText>$([System.IO.File]::ReadAllText('%(NamedCode.FullPath)').Replace('jasperdevs.oddsnap', 'jasperdevs.oddpdfs').Replace('jasperdevs/oddsnap', 'jasperdevs/oddpdfs').Replace('"oddsnap"', '"oddpdfs"').Replace('"OddSnap', '"OddPDFs'))</NamedText>
-    </PropertyGroup>
-    <WriteLinesToFile File="$(IntermediateOutputPath)named\%(NamedCode.Filename).cs" Lines="$([MSBuild]::Escape($(NamedText)))" Overwrite="true" />
+    <NameFile From="%(NamedCode.FullPath)" To="$(MSBuildProjectDirectory)\$(IntermediateOutputPath)named\%(NamedCode.Filename).cs" />
   </Target>
   <Target Name="CompileNamedFiles" BeforeTargets="CoreCompile" AfterTargets="NameFiles">
     <ItemGroup>
@@ -61,6 +76,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\OddPdfs.Engine\OddPdfs.Engine.csproj" />
     <ProjectReference Include="..\OddPdfs.Generator\OddPdfs.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\OddPdfs.Toolkit\OddPdfs.Toolkit.csproj" />
     <PackageReference Include="Avalonia.Native" Version="12.2.2" />

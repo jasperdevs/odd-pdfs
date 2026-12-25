@@ -1,0 +1,403 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OddPdfs.Engine;
+using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+using OddPdfs.Services;
+using OddSnap.Helpers;
+using OddSnap.Services;
+using OddSnap.UI;
+using Brushes = System.Windows.Media.Brushes;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using Cursor = System.Windows.Input.Cursor;
+using Cursors = System.Windows.Input.Cursors;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using MenuItem = System.Windows.Controls.MenuItem;
+using Panel = System.Windows.Controls.Panel;
+using TextBlock = System.Windows.Controls.TextBlock;
+using TextBox = Wpf.Ui.Controls.TextBox;
+using ToolTip = System.Windows.Controls.ToolTip;
+using VerticalAlignment = System.Windows.VerticalAlignment;
+
+namespace OddPdfs.UI;
+
+/// <summary>Everything below the toolbar for one file: the panel, the pages, and what the tool in use offers.</summary>
+internal sealed partial class FileView : Grid
+{
+    private readonly ColumnDefinition _panelColumn = new();
+    private readonly Border _panelSide = new();
+    private readonly ToolOptions _options;
+    private readonly Border _message;
+    private readonly TextBlock _messageText = Ui.Text("");
+    private readonly System.Windows.Threading.DispatcherTimer _messageEnd = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly Grid _content = new();
+    private readonly Border _splitter;
+    private PageGrid? _organizer;
+    private FrameworkElement? _organizerSide;
+    private double _dragFrom, _widthBefore;
+    private bool _isActive;
+
+    public OpenFile File { get; }
+    public Reader Reader { get; }
+    public SidePanel Panel { get; }
+
+    /// <summary>Another file should be opened: a new one, made of pages of this one.</summary>
+    public event Action<PdfDocument, string>? DocumentMade;
+
+    /// <summary>What the toolbar shows may be different now.</summary>
+    public event Action? StateChanged;
+
+    public FileView(OpenFile file)
+    {
+        File = file;
+        Reader = new Reader(file);
+        Panel = new SidePanel(file, Reader);
+        _options = new ToolOptions(this);
+        _content.ColumnDefinitions.Add(_panelColumn);
+        _content.ColumnDefinitions.Add(new ColumnDefinition());
+        _panelSide.Child = Panel;
+        _panelSide.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        _content.Children.Add(_panelSide);
+
+        _splitter = new Border { Width = 6, HorizontalAlignment = HorizontalAlignment.Right, Background = Brushes.Transparent, Cursor = Cursors.SizeWE };
+        _splitter.MouseLeftButtonDown += (_, e) => { (_dragFrom, _widthBefore) = (e.GetPosition(this).X, SettingsStore.Now.PanelWidth); _splitter.CaptureMouse(); e.Handled = true; };
+        _splitter.MouseMove += (_, e) =>
+        {
+            if (!_splitter.IsMouseCaptured)
+                return;
+            double by = e.GetPosition(this).X - _dragFrom;
+            SettingsStore.Now.PanelWidth = Math.Clamp(_widthBefore + by, 180, Math.Max(180, Math.Min(480, ActualWidth / 2)));
+            ShowPanel();
+        };
+        _splitter.MouseLeftButtonUp += (_, _) => { _splitter.ReleaseMouseCapture(); SettingsStore.Save(); };
+        _content.Children.Add(_splitter);
+
+        var middle = new DockPanel { Children = { _options.Docked(Dock.Top), Reader } };
+        _content.Children.Add(middle.At(column: 1));
+        Children.Add(_content);
+
+        _message = new Border
+        {
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 8, 16, 9), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(16, 0, 16, 24), Child = _messageText, Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+        };
+        _message.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
+        AutomationProperties.SetLiveSetting(_messageText, AutomationLiveSetting.Polite);
+        Children.Add(_message);
+        _messageEnd.Tick += (_, _) => { _messageEnd.Stop(); _message.Visibility = Visibility.Collapsed; };
+
+        file.Said += Say;
+        file.Changed += _ => StateChanged?.Invoke();
+        file.MarksChanged += () => StateChanged?.Invoke();
+        Reader.Moved += () =>
+        {
+            Panel.Pages.Current = Reader.CurrentPage;
+            StateChanged?.Invoke();
+        };
+        Reader.ToolChanged += () => { _options.Show(Reader.Tool); StateChanged?.Invoke(); };
+        Reader.NoteSelected += () => _options.Show(Reader.Tool);
+        Reader.LinkFollowed += Follow;
+        Reader.NoteWanted += WriteNote;
+        Reader.MenuWanted += ShowMenu;
+        Panel.Pages.Opened += page => Reader.GoTo(page);
+        Hook(Panel.Pages);
+        ShowPanel();
+        Panel.Pages.Current = 0;
+    }
+
+    private static string T(string text) => Ui.T(text);
+    private Window? Owner => File.Window;
+
+    public bool IsActive
+    {
+        get => _isActive;
+        set
+        {
+            _isActive = value;
+            Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            Reader.IsActive = value && _organizer is null;
+            Panel.IsActive = value && _organizer is null && SettingsStore.Now.ShowsPanel;
+            if (_organizer is not null)
+                _organizer.IsActive = value;
+        }
+    }
+
+    public void ShowPanel()
+    {
+        bool shows = SettingsStore.Now.ShowsPanel && _organizer is null;
+        _panelColumn.Width = new GridLength(shows ? SettingsStore.Now.PanelWidth : 0);
+        _panelSide.Visibility = _splitter.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        Panel.Pages.PictureWidth = Math.Clamp(SettingsStore.Now.PanelWidth - 72, 100, 300);
+        Panel.IsActive = _isActive && shows;
+    }
+
+    public void Say(string text)
+    {
+        _messageText.Text = text;
+        _message.Visibility = Visibility.Visible;
+        _messageEnd.Stop();
+        _messageEnd.Start();
+    }
+
+    public void LookChanged()
+    {
+        Reader.LookChanged();
+        Panel.LookChanged();
+        _organizer?.LookChanged();
+        _options.Show(Reader.Tool);
+    }
+
+    // All pages at once
+
+    public bool IsOrganizing => _organizer is not null;
+    private PageGrid Grid => _organizer ?? Panel.Pages;
+
+    public void Organize(bool on)
+    {
+        if (on == IsOrganizing)
+            return;
+        if (!on)
+        {
+            Children.Remove(_organizerSide!);
+            (_organizer, _organizerSide) = (null, null);
+            _content.Visibility = Visibility.Visible;
+            ShowPanel();
+            Reader.IsActive = _isActive;
+            Reader.KeyTarget.Focus();
+            StateChanged?.Invoke();
+            return;
+        }
+
+        Reader.Tool = Tool.Select;
+        Reader.EndTyping();
+        _organizer = new PageGrid(File, isPanel: false);
+        Hook(_organizer);
+        _organizer.Opened += page =>
+        {
+            Organize(false);
+            Reader.GoTo(page);
+        };
+        _content.Visibility = Visibility.Collapsed;
+        Reader.IsActive = Panel.IsActive = false;
+        var bar = OrganizerBar(_organizer);
+        var side = new DockPanel { Children = { bar.Docked(Dock.Top), _organizer } };
+        side.Background = Theme.Brush(Reader.Desk);
+        _organizerSide = side;
+        Children.Insert(0, side);
+        _organizer.IsActive = _isActive;
+        UpdateLayout();
+        _organizer.KeyTarget.Focus();
+        StateChanged?.Invoke();
+    }
+
+    private Border OrganizerBar(PageGrid grid)
+    {
+        var turnLeft = new ToolButton(Icons.RotateLeft, "Turn left", null, () => Turn(-90));
+        var turnRight = new ToolButton(Icons.RotateRight, "Turn right", null, () => Turn(90));
+        var copy = new ToolButton(Icons.Copy, "Duplicate", null, DuplicatePages);
+        var delete = new ToolButton(Icons.Delete, "Delete", "Del", DeletePages);
+        var extract = new ToolButton(Icons.Export, "Extract", null, ExtractPages, showText: true) { ToolTip = T("Put copies of the chosen pages into a new file") };
+        var insert = new ToolButton(Icons.DocumentAdd, "Add pages", null, showText: true, opens: true);
+        insert.Click += () => Open(insert, ("Add files...", () => _ = InsertFilesAsync(null, AfterSelection)), ("Blank page", InsertBlank));
+        var split = new ToolButton(Icons.Split, "Split", null, () => SplitDialog.Open(this), showText: true) { ToolTip = T("Make several files of this one") };
+        var smaller = new ToolButton(Icons.ZoomOut, "Smaller pictures", null, () => grid.PictureWidth /= 1.25);
+        var larger = new ToolButton(Icons.ZoomIn, "Larger pictures", null, () => grid.PictureWidth *= 1.25);
+        var done = WindowParts.Answer("Done", () => Organize(false), does: true);
+        void Update()
+        {
+            foreach (var button in (ToolButton[])[turnLeft, turnRight, copy, delete, extract])
+                button.IsEnabled = grid.Selected.Count > 0;
+        }
+
+        grid.SelectionChanged += Update;
+        Update();
+        var left = new WrapPanel();
+        foreach (var button in (UIElement[])[insert, extract, split, turnLeft, turnRight, copy, delete, smaller, larger])
+            left.Children.Add(button);
+        done.VerticalAlignment = VerticalAlignment.Center;
+        var bar = new Border { Padding = new Thickness(12, 6, 12, 6), Child = new DockPanel { Children = { done.Docked(Dock.Right), left } } };
+        bar.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        return bar;
+    }
+
+    private static void Open(UIElement from, params (string Name, Action Do)[] entries)
+    {
+        var menu = new ContextMenu { PlacementTarget = from, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var (name, act) in entries)
+            menu.Items.Add(Entry(name, act));
+        LocalizationService.ApplyTo(menu);
+        menu.IsOpen = true;
+    }
+
+    internal static MenuItem Entry(string name, Action act, string? key = null, bool isEnabled = true)
+    {
+        var item = new MenuItem { Header = T(name), IsEnabled = isEnabled };
+        if (key is not null)
+            item.InputGestureText = HotkeyFormatter.Shown(key);
+        item.Click += (_, _) => act();
+        return item;
+    }
+
+    // Menus
+
+    private void Hook(PageGrid grid)
+    {
+        grid.Reordered += (pages, place) => MovePages(pages, place);
+        grid.DeleteWanted += DeletePages;
+        grid.FilesDropped += (files, place) => _ = InsertFilesAsync(files, place);
+        grid.MenuWanted += () =>
+        {
+            var menu = new ContextMenu { PlacementTarget = grid.KeyTarget };
+            void Add(string name, Action act, string? key = null) => menu.Items.Add(Entry(name, act, key));
+            Add("Turn left", () => Turn(-90));
+            Add("Turn right", () => Turn(90));
+            menu.Items.Add(new Separator());
+            Add("Add files...", () => _ = InsertFilesAsync(null, AfterSelection));
+            Add("Add a blank page", InsertBlank);
+            Add("Duplicate", DuplicatePages);
+            Add("Extract to a new file", ExtractPages);
+            Add("Copy as picture", () => _ = CopyPageAsync(Grid.Selected.FirstOrDefault()));
+            menu.Items.Add(new Separator());
+            Add("Delete", DeletePages, "Del");
+            LocalizationService.ApplyTo(menu);
+            menu.IsOpen = true;
+        };
+    }
+
+    private void ShowMenu(int page, PointD at, Note? note)
+    {
+        var menu = new ContextMenu { PlacementTarget = Reader.KeyTarget };
+        void Add(string name, Action act, string? key = null) => menu.Items.Add(Entry(name, act, key));
+        if (Reader.HasSelection)
+        {
+            Add("Copy", () => _ = Reader.CopyAsync(), "Ctrl+C");
+            Add("Highlight", () => Reader.MarkSelection(NoteKind.Highlight));
+            Add("Underline", () => Reader.MarkSelection(NoteKind.Underline));
+            Add("Strike out", () => Reader.MarkSelection(NoteKind.StrikeOut));
+            Add("Mark for black-out", () => { Reader.MarkSelection(null); Reader.Tool = Tool.BlackOut; });
+            string text = Reader.SelectedText;
+            Add("Find in the file", () => { ShowSearch(text); });
+            menu.Items.Add(new Separator());
+        }
+
+        if (note is not null)
+        {
+            if (note.Kind == NoteKind.Text)
+                Add("Change text", () => Reader.TypeInto(note));
+            else
+                Add(note.Text.Length > 0 ? "Read note" : "Write a note on it", () => WriteNote(page, at, note));
+            Add("Delete", Reader.DeleteNote, "Del");
+            menu.Items.Add(new Separator());
+        }
+
+        Add("Add a note here", () => WriteNote(page, at, null));
+        Add("Select all", Reader.SelectAll, "Ctrl+A");
+        Add("Copy page as picture", () => _ = CopyPageAsync(page));
+        LocalizationService.ApplyTo(menu);
+        menu.IsOpen = true;
+    }
+
+    private void Follow(PageLink link)
+    {
+        if (link.Page >= 0)
+        {
+            Reader.GoTo(link.Page, link.Y is { } y ? Math.Clamp(y / Math.Max(1, File.Document.View.GetSize(link.Page).Height), 0, 1) : 0);
+            return;
+        }
+
+        if (link.Address is not { } address)
+            return;
+        if (Question.Ask(Owner, "Open this link?", address, "Cancel", "Open") == 1)
+            Ui.OpenAddress(address);
+    }
+
+    public void ShowSearch(string? text = null)
+    {
+        if (IsOrganizing)
+            Organize(false);
+        if (!SettingsStore.Now.ShowsPanel)
+        {
+            SettingsStore.Now.ShowsPanel = true;
+            ShowPanel();
+            StateChanged?.Invoke();
+        }
+
+        text ??= Reader.HasSelection && Reader.SelectedText is { Length: < 100 } selected && !selected.Contains('\n') ? selected : "";
+        Panel.Find(text.Trim());
+    }
+
+    private void WriteNote(int page, PointD at, Note? note)
+    {
+        string? text = NoteDialog.Ask(Owner, note);
+        if (text is null || note is not null && text == note.Text)
+            return;
+        var now = SettingsStore.Now;
+        var shape = File.Document.View.GetShape(page);
+        if (note is null)
+        {
+            if (text.Length > 0 && File.Edit("Note", (edit, pages) => Notes.Comment(edit, pages[page], shape, at, text, Ui.ToInk(now.MarkColor), now.Author), Rights.Annotate, onlyNotes: true))
+                Reader.Tool = Tool.Select;
+            return;
+        }
+
+        if (text.Length == 0 && note.Kind == NoteKind.Note)
+            File.Edit("Delete note", (edit, pages) => Notes.Delete(edit, pages[page], note.Reference), Rights.Annotate, onlyNotes: true);
+        else
+            File.Edit("Change note", (edit, _) => Notes.SetText(edit, note.Reference, text), Rights.Annotate, onlyNotes: true);
+    }
+}
+
+/// <summary>Reads and writes the text of a note.</summary>
+internal sealed class NoteDialog : Dialog
+{
+    private readonly TextBox _text;
+    private string? _answer;
+
+    private NoteDialog(Window? owner, Note? note) : base(owner, note is null ? "New note" : "Note")
+    {
+        _text = Entry(note?.Text ?? "", "Write something");
+        _text.AcceptsReturn = true;
+        _text.TextWrapping = TextWrapping.Wrap;
+        _text.Height = 132;
+        _text.VerticalContentAlignment = VerticalAlignment.Top;
+        _text.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        _text.Named(T("Note"));
+        Body.Children.Add(_text);
+        string about = string.Join(" · ", new[] { note?.Author, note?.Changed?.LocalDateTime.ToString("g", System.Globalization.CultureInfo.CurrentCulture) }.Where(part => part is { Length: > 0 }));
+        if (about.Length > 0)
+        {
+            var line = Ui.Text(about, Sizes.SmallText, quiet: true);
+            line.Margin = new Thickness(0, 8, 0, 0);
+            Body.Children.Add(line);
+        }
+
+        _text.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || !Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+                return;
+            e.Handled = true;
+            Keep();
+        };
+        Build(null, WindowParts.Answer("Cancel", Close, cancels: true), WindowParts.Answer("Save", Keep, does: true, tip: HotkeyFormatter.Shown("Ctrl+Enter")));
+        Loaded += (_, _) => { _text.Focus(); _text.CaretIndex = _text.Text.Length; };
+    }
+
+    private void Keep()
+    {
+        _answer = _text.Text.Trim();
+        Close();
+    }
+
+    public static string? Ask(Window? owner, Note? note)
+    {
+        var window = new NoteDialog(owner, note);
+        window.ShowDialog();
+        return window._answer;
+    }
+}

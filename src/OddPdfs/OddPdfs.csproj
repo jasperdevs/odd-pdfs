@@ -60,9 +60,20 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\OddPdfs.Engine\OddPdfs.Engine.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="WPF-UI" Version="4.3.0" />
     <PackageReference Include="System.Text.Json" Version="9.0.10" NoWarn="NU1605" />
     <PackageReference Include="Velopack" Version="0.0.1298" />
   </ItemGroup>
+
+  <!-- While WPF compiles its windows, the generator behind SettingsJson is there twice: from .NET and from the package. -->
+  <Target Name="UseOneJsonGenerator" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'System.Text.Json.SourceGeneration' And !$([System.String]::Copy('%(FullPath)').Contains('Microsoft.NETCore.App.Ref'))" />
+    </ItemGroup>
+  </Target>
 
 </Project>
