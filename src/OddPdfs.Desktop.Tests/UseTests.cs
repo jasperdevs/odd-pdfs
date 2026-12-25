@@ -79,6 +79,20 @@ public sealed class UseTests
     private static IReadOnlyList<Note> NotesIn(PdfDocument document, int page) => document.GetNotes(page);
 
     [Fact]
+    public void After_a_question_the_keys_are_for_the_one_that_is_still_open() => Use(() => With(Copy(), (window, _) =>
+    {
+        Question first = Question.ForTest(window, "The first one", "This was here before.", "Cancel", "Go on"), second = Question.ForTest(window, "The second one", "This came later.", "Cancel", "Go on");
+        first.Show();
+        second.Show();
+        Wait(100);
+        second.Close();
+        Wait(100);
+        Assert.True(first.IsActive);
+        Press(first, PhysicalKey.Enter);
+        Until(() => !first.IsVisible, "Enter answers it");
+    }));
+
+    [Fact]
     public void It_opens_where_someone_was_and_the_pages_beside_it_follow() => Use(() =>
     {
         string path = Copy();

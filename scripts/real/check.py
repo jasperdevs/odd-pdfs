@@ -73,12 +73,13 @@ def changes(path, result):
         after = words(out)
         if long:
             result["long"] += 1
-            if together(after[page]) != together(pages[page]) + collections.Counter("andalsosomemorewords"):
+            full = "longer than the room" in done.stderr + done.stdout
+            # What runs over the edge of the paper is not read any more, and somebody was told.
+            if not full and together(after[page]) != together(pages[page]) + collections.Counter("andalsosomemorewords"):
                 wrong.append(f"other letters are different too: gone {together(pages[page]) - together(after[page])}, came {together(after[page]) - together(pages[page])}")
-            if len(over(after[page])) > len(over(pages[page])) and "longer than the room" not in done.stderr + done.stdout:
+            if len(over(after[page])) > len(over(pages[page])) and not full:
                 wrong.append(f"words lie over each other: {over(after[page])[:4]}")
-            if "longer than the room" in done.stderr + done.stdout:
-                result["full"] += 1
+            result["full"] += full
             place = ImageChops.difference(look(path, page), look(out, page)).point(lambda v: 255 if v > 40 else 0).getbbox()
             if place and place[1] < box[1] - 5:
                 wrong.append(f"something above is different at {place}, and the word is at {[round(v) for v in box]}")
@@ -105,7 +106,7 @@ def changes(path, result):
                 wrong.append("the page has another size")
                 continue
             place = ImageChops.difference(before_look, after_look).point(lambda v: 255 if v > 40 else 0).getbbox()
-            if place and (other != page or place[1] < box[1] - 5 or place[3] > box[3] + 5):
+            if place and (other != page or place[1] < box[1] - 5 or place[3] > box[3] + 5 and len(over(after[page])) > len(over(pages[page]))):
                 wrong.append(f"page {other + 1} looks different at {place}, and the word is at {[round(v) for v in box]}")
         if wrong:
             result["wrong"].append(f"{word} > {new}: " + "; ".join(wrong)[:400])

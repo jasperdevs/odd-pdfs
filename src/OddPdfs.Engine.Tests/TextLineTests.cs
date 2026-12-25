@@ -274,6 +274,30 @@ public class TextLineTests
     }
 
     [Fact]
+    public void TheColumnBesideCanStandHigherOrLower()
+    {
+        using var document = Samples.Open(Page("BT /F1 9 Tf 12 TL 40 246 Td (The house was closed for some) Tj T* (months. It has brighter rooms,) Tj T* (quiet corners, and a garden.) Tj ET BT /F1 9 Tf 12 TL 180 242 Td (Come on every Thursday, and) Tj T* (bring your friends and some) Tj T* (cake for everyone.) Tj ET"));
+        Assert.InRange(document.GetTextLines(0).Single(line => line.Text.StartsWith("The house", StringComparison.Ordinal)).Room, 5, 30);
+        Assert.False(Change(document, "The house was closed for some", "The old house was closed for some").IsTooLong);
+        Assert.Contains("some months. It has brighter", Lines(document));
+    }
+
+    [Theory]
+    [InlineData("Free coffee is here", "Free cocoa is here")]
+    [InlineData("Free coffee is here", "Free coffee and tea are here")]
+    [InlineData("Free coffee is here", "No free coffee is here")]
+    [InlineData("Free coffee is here", "Free coffin is here")]
+    [InlineData("Free coffee is here", "Free")]
+    public void LettersThatTheFileExplainsCanBeChanged(string from, string to)
+    {
+        // Chrome draws "ff" as one letter, and says beside it what it is. Here an "x" stands for it.
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (Free co) Tj /Span<</ActualText(ff)>>BDC (x) Tj EMC (ee is here) Tj 0 -20 Td (Below) Tj ET"));
+        Assert.Equal([from, "Below"], Lines(document));
+        Change(document, from, to);
+        Assert.Equal([to, "Below"], Lines(document));
+    }
+
+    [Fact]
     public void ReplacingEverywhereLetsWordsGoOnToo()
     {
         using var document = Samples.Open(Page(Paragraph));

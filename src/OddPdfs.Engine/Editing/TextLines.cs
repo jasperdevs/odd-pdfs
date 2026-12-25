@@ -76,6 +76,8 @@ public static class TextLines
         /// <summary>The commands that choose the color of the letters, and how they are filled: 0 is the usual way.</summary>
         public required string Fill;
         public required int Mode;
+        /// <summary>The file says in other words what this shows, as Chrome does for two letters that are drawn as one. New letters would be hidden by that.</summary>
+        public bool IsMarked;
         public required Part Part;
         public readonly List<Glyph> Glyphs = [];
         public double Length;
@@ -93,6 +95,13 @@ public static class TextLines
         public string? Name;
         public PdfStream? Stream;
         public bool IsShared;
+    }
+
+    /// <summary>A part of the page that may have other words for whoever can't see it.</summary>
+    private sealed class Mark
+    {
+        public string? Says;
+        public int Shows;
     }
 
     /// <summary>A letter of a line, or a gap between words that is only empty paper.</summary>
@@ -132,7 +141,7 @@ public static class TextLines
             var lexer = new Lexer(part.Data);
             var values = new List<object?>();
             var before = new Stack<State>();
-            var marks = new Stack<bool>();
+            var marks = new Stack<Mark>();
             double[] matrix = [1, 0, 0, 1, 0, 0], line = matrix;
             bool continues = false;
             long start = 0;
@@ -239,10 +248,11 @@ public static class TextLines
                         Write(values[^1], word);
                         break;
                     case "BMC":
-                        marks.Push(false);
+                        marks.Push(new Mark());
                         break;
                     case "BDC":
-                        marks.Push((values.LastOrDefault() switch { PdfName name => Dict(Dict(part.Resources?.Get("Properties"))?.Get(name.Value)), var other => other as PdfDict })?.ContainsKey("ActualText") == true);
+                        var says = values.LastOrDefault() switch { PdfName name => Dict(Dict(part.Resources?.Get("Properties"))?.Get(name.Value)), var other => other as PdfDict };
+                        marks.Push(new Mark { Says = says?.ContainsKey("ActualText") == true ? (get(says.Get("ActualText")) as PdfString)?.ToString() ?? "" : null });
                         break;
                     case "EMC" when marks.Count > 0:
                         marks.Pop();
@@ -274,7 +284,7 @@ public static class TextLines
                     var show = new Show
                     {
                         Start = start, End = lexer.Position, Word = how, Font = font, FontName = now.Font, Size = now.Size, Letter = now.Letter, Space = now.Space, Stretch = now.Stretch, Rise = now.Rise,
-                        Place = Multiply(matrix, now.Matrix), Continues = continues, IsHidden = now.Mode is 3 or 7, IsSpecial = marks.Contains(true) || now.Direct is not null, Part = part,
+                        Place = Multiply(matrix, now.Matrix), Continues = continues, IsHidden = now.Mode is 3 or 7, IsSpecial = now.Direct is not null, Part = part,
                         Fill = now.FillSpace + now.Fill, Mode = now.Mode
                     };
                     double x = 0;
@@ -290,6 +300,16 @@ public static class TextLines
                         else if (PdfValues.TryNumber(piece, out double back))
                             x -= back / 1000 * now.Size * now.Stretch;
                     show.Length = x;
+                    foreach (var mark in marks.Where(mark => mark.Says is not null))
+                    {
+                        // One letter that stands for these words can be used like any other.
+                        show.IsMarked = true;
+                        if (mark.Shows++ > 0 || mark.Says!.Length is 0 or > 4 || show.Glyphs.Count != 1)
+                            show.IsSpecial = true;
+                        else
+                            show.Glyphs[0] = show.Glyphs[0] with { Text = mark.Says };
+                    }
+
                     if (shows.Count < 200_000)
                         shows.Add(show);
                     matrix = Multiply([1, 0, 0, 1, x, 0], matrix);
@@ -385,6 +405,23 @@ public static class TextLines
                         lines.Add(line);
                     first = i;
                 }
+            }
+        }
+
+        // The column beside a line can stand a little higher or lower.
+        foreach (var direction in lines.GroupBy(line => line.Angle).Select(group => group.OrderBy(line => line.Baseline).ToList()).ToList())
+        {
+            double most = direction.Max(line => line.Size);
+            for (int i = 0; i < direction.Count; i++)
+            {
+                var line = direction[i];
+                double next = line.End + line.Room;
+                foreach (int step in (int[])[-1, 1])
+                    for (int j = i + step; j >= 0 && j < direction.Count && Math.Abs(direction[j].Baseline - line.Baseline) < 0.8 * most; j += step)
+                        if (direction[j] is var other && Math.Abs(other.Baseline - line.Baseline) < 0.8 * Math.Min(line.Size, other.Size) && other.Size >= line.Size * 0.86 && other.Start >= line.End - 0.1 * line.Size)
+                            next = Math.Min(next, Math.Max(other.Start, line.End));
+                if (next < line.End + line.Room)
+                    lines[lines.IndexOf(line)] = line with { Room = next - line.End, EndsAtEdge = false };
             }
         }
 
@@ -518,6 +555,9 @@ public static class TextLines
     private static (Show Show, double Start, double End) HostOf(IReadOnlyList<Cell> cells, int first, int last, string added)
     {
         List<Cell?> hosts = [cells.Skip(first).Take(last - first).FirstOrDefault(cell => cell.Show is not null), cells.Take(first).LastOrDefault(cell => cell.Show is not null), cells.Skip(last).FirstOrDefault(cell => cell.Show is not null)];
+        hosts = [.. cells.Skip(first).Take(last - first).Where(cell => cell.Show is { IsMarked: false }).Take(1), hosts[1] is { Show.IsMarked: true } ? cells.Take(first).LastOrDefault(cell => cell.Show is { IsMarked: false }) : hosts[1], hosts[2] is { Show.IsMarked: true } ? cells.Skip(last).FirstOrDefault(cell => cell.Show is { IsMarked: false }) : hosts[2]];
+        if (hosts.TrueForAll(cell => cell is null))
+            throw new TextProblemException(TextProblem.Special);
         var host = hosts.Find(cell => cell is not null && added.EnumerateRunes().All(rune => Rune.IsWhiteSpace(rune) || OwnCode(cell.Show!.Font!, rune.ToString()) is not null)) ?? hosts.Find(cell => cell is not null);
         double start = first < last ? cells[first].Start : first > 0 ? cells[first - 1].End : cells[0].Start;
         return (host!.Show!, start, last < cells.Count ? first < last ? cells[last].Start : start : cells[last - 1].End);

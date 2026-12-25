@@ -59,4 +59,10 @@ logo.
   end that. Our tests run several at once, so `Desk` asks every option for its name first.
 - `WindowReveal.ShowWhenDrawn` shows the first window of a program after two frames. On a cold start that is too early by
   about 90 ms, and the welcome window is empty for that long. It could wait until the content was drawn once.
+- Three things in the Toolkit that WPF does by itself, and every app of the family would like on Mac and Linux:
+  a menu that is taller than the screen can't be scrolled, a tooltip stays over the menu that opens at the same place, and a
+  scroll bar that has hidden itself does not come back when the mouse goes to the edge. We only work around the last two, in
+  `TabStrip` and in `App.Hooks.cs`.
+- When a dialog closes, `Owner.Activate()` gives the keys to the main window, also when another question is still open. So
+  `Dialog` looks for that one first.
 - On Windows a check box in our dialogs has no gap of its own to its text, on the others it has 8 (`Dialog.Check`).
