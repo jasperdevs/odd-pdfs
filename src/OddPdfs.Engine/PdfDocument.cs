@@ -678,7 +678,7 @@ public sealed class PdfDocument : IDisposable
                 }
 
                 var lines = isParagraph ? TextFlow.ParagraphOf(TextLines.List(edit, pages[page], shape), now) : [now];
-                done = TextLines.Restyle(edit, pages[page], shape, lines, style, isParagraph ? null : range, canMove, changed);
+                done = TextLines.Restyle(edit, pages[page], shape, lines, style, isParagraph ? null : range, canMove ? area => TextCheck.IsEmpty(view, page, area) : null, changed);
                 done = done with { UsesOtherFont = done.UsesOtherFont || other, IsTooLong = done.IsTooLong || isTooLong };
             }, check: (before, after) =>
             {

@@ -162,7 +162,41 @@ internal sealed partial class Reader
         if (_selectFrom is null)
             return;
         (_selectFrom, _selectTo) = (null, null);
+        OfferSelection(false);
         Redraw();
+    }
+
+    /// <summary>Whether text was just selected with the mouse, so that what can be done with it is offered beside it.</summary>
+    public bool OffersSelection { get; private set; }
+
+    public event Action? SelectionOffered;
+
+    public void OfferSelection(bool offers)
+    {
+        if (OffersSelection == offers)
+            return;
+        OffersSelection = offers;
+        SelectionOffered?.Invoke();
+    }
+
+    /// <summary>The first and the last line of what is selected, with their pages.</summary>
+    public ((int Page, RectD Area) First, (int Page, RectD Area) Last)? EndsOfSelection
+    {
+        get
+        {
+            (int Page, RectD Area)? first = null, last = null;
+            foreach (int page in SelectedPages())
+            {
+                var (start, length) = SelectedOn(page);
+                var lines = _file.Renderer.TextOf(page).LinesOf(start, length);
+                if (lines.Count == 0)
+                    continue;
+                first ??= (page, lines[0]);
+                last = (page, lines[^1]);
+            }
+
+            return first is { } a && last is { } b ? (a, b) : null;
+        }
     }
 
     public void SelectAll()
@@ -172,6 +206,7 @@ internal sealed partial class Reader
         int last = _sizes.Length - 1;
         _selectFrom = (0, 0);
         _selectTo = (last, _file.Renderer.TextOf(last).Text.Length);
+        OfferSelection(false);
         Redraw();
     }
 
@@ -474,6 +509,7 @@ internal sealed partial class Reader
 
     private void BeginSelecting(int page, PointD at, Drag drag, int clicks)
     {
+        OfferSelection(false);
         var text = _file.Renderer.TextOf(page);
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && _selectFrom is not null && clicks == 1)
             _selectTo = (page, text.PlaceAt(at) ?? 0);
@@ -659,6 +695,9 @@ internal sealed partial class Reader
                     Follow(link);
                 else if (PageAt(p) is var (page, at) && IsOnPage(page, at))
                     SelectNote(NoteAt(page, at));
+                break;
+            case Drag.SelectText when HasSelection:
+                OfferSelection(true);
                 break;
             case Drag.MarkText:
                 MarkSelection(_tool switch { Tool.Underline => NoteKind.Underline, Tool.StrikeOut => NoteKind.StrikeOut, _ => NoteKind.Highlight });

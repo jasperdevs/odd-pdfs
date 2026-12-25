@@ -39,8 +39,9 @@ public static partial class TextLines
     /// <summary>Gives lines of a page another look or another place. The letters stay what they are, and where they are in the file.</summary>
     /// <param name="chosen">One line, or the lines of a paragraph. Those are wrapped again when they get wider.</param>
     /// <param name="range">Which letters of a single line, and otherwise all of them.</param>
+    /// <param name="isEmpty">Whether nothing is drawn in a place of the page. Null when what is below has to stay.</param>
     /// <exception cref="TextProblemException" />
-    internal static TextChange Restyle(PdfFile.Edit edit, PdfRef page, PageShape shape, IReadOnlyList<TextLine> chosen, TextStyle style, (int Start, int Length)? range, bool canMove, List<TextFlow.Changed> changed)
+    internal static TextChange Restyle(PdfFile.Edit edit, PdfRef page, PageShape shape, IReadOnlyList<TextLine> chosen, TextStyle style, (int Start, int Length)? range, Func<RectD, bool>? isEmpty, List<TextFlow.Changed> changed)
     {
         if (chosen.FirstOrDefault(line => line.Problem != TextProblem.None) is { } bad)
             throw new TextProblemException(bad.Problem);
@@ -54,7 +55,9 @@ public static partial class TextLines
         double down = now[0].IsMirrored ? 1 : -1, lower = 0;
         if (now.Count > 1)
             lower = (laid[^1].Baseline - now[^1].Baseline) * down + 0.2 * (laid[^1].Size - now[^1].Size);
-        if (canMove && lower > 0.5 && Math.Abs(now[0].Angle) < 0.1 && style is { Right: 0, Down: 0 })
+        var under = now.Select(line => line.Area).Aggregate((a, b) => a.Union(b));
+        under = under with { Top = now[^1].Area.Bottom + 0.12 * now[0].Size, Bottom = Math.Min(shape.Height, now[^1].Area.Bottom + lower + 0.5 * now[0].Size) };
+        if (isEmpty is not null && lower > 0.5 && Math.Abs(now[0].Angle) < 0.1 && style is { Right: 0, Down: 0 } && !isEmpty(under))
         {
             var (_, drawings, _) = Read(edit.Get, edit.ChangeDict(page));
             if (TextRoom.Find([.. before.Where(line => !now.Contains(line) || line == now[^1])], drawings, shape, now[^1], (now.Min(line => line.Start), Math.Max(now.Max(line => line.End), laid.Max(line => line.End))), lower) is { } move)
@@ -169,6 +172,9 @@ public static partial class TextLines
             var (ux, uy) = show.Direction;
             double above = at.Y * ux - at.X * uy - line.Baseline;
             var font = isIn ? FontOf(show) : null;
+            if (font is not null && string.IsNullOrWhiteSpace(cell.Text) && font.Font.CodeOf(" ") is { } empty)
+                // As wide as before, but in the new font too, because letters that are typed here later look like it.
+                return (width * by, (along, across) => new Placing(show, cell.Index, along, across + above * by, by, font, [(font.Font, font.Name ?? "", empty)], true));
             if (font is null || string.IsNullOrWhiteSpace(cell.Text))
                 return (width * by, (along, across) => new Placing(show, cell.Index, along, across + above * by, by, null, null, isIn));
             var letters = new List<(PageFont, string, int)>();

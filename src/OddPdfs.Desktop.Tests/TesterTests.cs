@@ -518,6 +518,96 @@ public sealed partial class UseTests
     }));
 
     [Fact]
+    public void Text_of_the_page_gets_another_look_and_place() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.Reader.Tool = Tool.Edit;
+        Until(() => view.Reader.KnowsLinesOf(1), "the lines");
+        TextLine Line(string part) => view.File.Document.GetTextLines(1).First(line => line.Text.Contains(part, StringComparison.Ordinal));
+        System.Windows.Controls.TextBox Box() => Inside<System.Windows.Controls.TextBox>(view.Reader).Single();
+        uint ColorOf(TextLine line) => view.File.Document.View.LookOf(1, line.Area).Color & 0xFFFFFF;
+        var title = Line("What is in here");
+        double top = view.Reader.OnScreen(1, 0, 0).Y;
+        ClickPage(view, 1, title.Area.Middle.X, title.Area.Middle.Y);
+        // The page does not move when the choices come.
+        Assert.Equal(top, view.Reader.OnScreen(1, 0, 0).Y, 0.6);
+        Assert.DoesNotContain(Inside<ToolButton>(window), button => button.Name == "Whole paragraph");
+        Click(Button(window, "Red"));
+        Assert.Equal(0xE03131u, ColorOf(Line("What is in here")));
+        Assert.Equal(title.Text, Box().Text);
+        Click(Button(window, "Bold"));
+        Assert.False(view.File.Document.View.LookOf(1, Line("What is in here").Area).IsBold);
+
+        // Words that are typed at the same time are not lost.
+        Box().Text = "What is inside";
+        Wait(50);
+        Click(Button(window, "Blue"));
+        Assert.Equal(0x0B57D0u, ColorOf(Line("What is inside")));
+
+        // The grip moves it.
+        var was = Line("What is inside").Area;
+        var grip = Inside<System.Windows.Controls.Border>(view.Reader).Single(border => border.ToolTip as string == "Drag to move this text");
+        Save(window, "use-line-look");
+        var page = (FrameworkElement)view.Reader.KeyTarget;
+        var from = grip.TranslatePoint(new Point(11, 11), page);
+        DragSlowly(page, from, new(from.X + 20, from.Y + 30), new(from.X + 40, from.Y + 60));
+        var now = Line("What is inside").Area;
+        Assert.Equal(40 / view.Reader.Scale, now.Left - was.Left, 1.5);
+        Assert.Equal(60 / view.Reader.Scale, now.Top - was.Top, 1.5);
+        Press(window, PhysicalKey.Escape);
+        Assert.Empty(Inside<System.Windows.Controls.TextBox>(view.Reader));
+        Wait(700);
+
+        // A paragraph goes along when it should.
+        var first = Line("This guide");
+        ClickPage(view, 1, first.Area.Middle.X, first.Area.Middle.Y);
+        Click(Button(window, "Whole paragraph"));
+        view.Reader.StyleLine(new TextStyle { Size = 14, Color = new Ink(0, 120, 0) });
+        Wait(100);
+        Assert.Equal(14, Line("This guide").Size, 0.1);
+        Assert.Equal(0x007800u, ColorOf(Line("weekend")));
+        Assert.All(view.File.Document.GetTextLines(1).Where(line => Math.Abs(line.Size - 14) < 0.1), line => Assert.True(line.Area.Right < first.Area.Right + 2));
+        Save(window, "use-paragraph-look");
+
+        // Only what is chosen.
+        Click(Button(window, "Whole paragraph"));
+        Box().Select(5, 5);
+        view.Reader.StyleLine(new TextStyle { Color = new Ink(200, 0, 0) });
+        Assert.Equal("guide", Box().SelectedText);
+        Press(window, PhysicalKey.Escape);
+        for (int i = 0; i < 7 && view.File.Document.CanUndo; i++)
+            Press(window, PhysicalKey.Z, CommandKey);
+        Assert.Equal(title.Text, Line("What is").Text);
+        Assert.False(view.File.Document.CanUndo);
+    }));
+
+    [Fact]
+    public void Selected_text_offers_what_can_be_done_with_it() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 2);
+        ToolButton? Offered(string name) => Inside<ToolOptions>(view).Where(options => options.Visibility == Visibility.Visible && options.Opacity > 0).SelectMany(Inside<ToolButton>).FirstOrDefault(button => button.Name == name);
+        Assert.Null(Offered("Highlight"));
+        DragPage(view, 2, (66, 126), (120, 126), (320, 126));
+        Assert.NotNull(Offered("Copy"));
+        Save(window, "use-selected");
+        var bar = Inside<ToolOptions>(view).Single(options => options.Visibility == Visibility.Visible);
+        double line = view.Reader.OnScreen(2, 0, 126).Y, top = bar.TranslatePoint(default, view.Reader).Y;
+        Assert.True(top + bar.ActualHeight < line || top > line);
+        Click(Offered("Highlight")!);
+        Assert.Null(Offered("Highlight"));
+        Assert.False(view.Reader.HasSelection);
+        Assert.Single(NotesIn(view.File.Document, 2), note => note.Kind == NoteKind.Highlight);
+
+        // A click beside it takes the offer away.
+        Wait(700);
+        DragPage(view, 2, (66, 126), (120, 126), (320, 126));
+        Assert.NotNull(Offered("Copy"));
+        Wait(700);
+        ClickPage(view, 2, 30, 30);
+        Assert.Null(Offered("Copy"));
+    }));
+
+    [Fact]
     public void A_wide_page_does_not_push_the_others_aside() => Use(() => With(Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 5).Select(i => "Page " + i)])), (window, view) =>
     {
         double Off() => (view.Reader.OnScreen(0, 0, 0).X + view.Reader.OnScreen(0, view.File.Document.View.GetShape(0).Width, 0).X) / 2 - view.Reader.ActualWidth / 2;

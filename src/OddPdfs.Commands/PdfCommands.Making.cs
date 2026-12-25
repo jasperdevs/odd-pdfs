@@ -21,6 +21,11 @@ public static partial class PdfCommands
             Examples = ["change-text letter.pdf --find 2025 --with 2026 -o letter-2026.pdf", "change-text *.pdf --find \"Old Street 5\" --with \"New Street 7\" -o moved/"],
             Also = ["replace"],
         },
+        new("change-look FILE...", "Changes the color, the size, the font, or the place of text on the pages.", InApp(host, "This writing", (run, _) => ChangeLook(run, host), run => run.Has("--font") && run.Value("--find") is { } text && !IsSimple(text)))
+        {
+            Options = [new("--find TEXT", "the text to change"), new("--line", "the whole line it stands in, and not only these words"), new("--paragraph", "the whole paragraph, which is wrapped again when it has to be"), Color, new("--size POINTS", "how large the letters are, from 1 to 300"), Letters[0], Letters[1], new("--not-bold", "thin letters again"), new("--move X,Y", "how far its line goes right and down, such as 0,5mm or -20,0"), WholeWords, Exact, Work.Pages, .. Work.Makes],
+            Examples = ["change-look letter.pdf --find \"Final notice\" --color red --bold -o letter-red.pdf", "change-look flyer.pdf --find \"Summer party\" --line --size 32 -o flyer-new.pdf", "change-look letter.pdf --find \"Dear neighbors\" --paragraph --move 0,10mm -o letter-new.pdf"],
+        },
         new("page-pictures FILE...", "Lists the pictures that are a part of the pages.", run => ListPictures(run, host))
         {
             Options = [Work.Pages, .. Work.Reads],
@@ -108,6 +113,69 @@ public static partial class PdfCommands
             if (done.Count == 0)
                 throw new IOException(done.Left.Count > 0 ? "None of these places can be changed, so nothing was changed." : "Nothing found, so nothing was changed.");
             run.Note($"{file}: {Work.Count(done.Count, "place")} changed.");
+            return null;
+        });
+    }
+
+    private static Task ChangeLook(Run run, Host host)
+    {
+        string find = run.Value("--find") is { Length: > 0 } typed ? typed : throw new Mistake("Which text? Add --find and what stands there.");
+        if (run.Has("--bold") && run.Has("--not-bold"))
+            throw new Mistake("Either --bold or --not-bold.");
+        if (!run.Has("--color") && !run.Has("--size") && !run.Has("--font") && !run.Has("--bold") && !run.Has("--not-bold") && !run.Has("--move"))
+            throw new Mistake("Change what? Add --color, --size, --font, --bold, --not-bold, or --move.");
+        double? size = run.Number("--size", 1, 300);
+        var kind = KindOf(run);
+        bool isParagraph = run.Has("--paragraph"), isLine = isParagraph || run.Has("--line") || run.Has("--move");
+        return new Work(run, host).ChangeAsync(Rights.Change, (file, document) =>
+        {
+            int count = 0;
+            var left = new List<(int Page, TextProblem Problem)>();
+            var tooLong = new SortedSet<int>();
+            foreach (int page in Places.Pages(run, document.View.PageCount))
+            {
+                run.Stop.ThrowIfCancellationRequested();
+                if (document.View.GetText(page).Find(find, run.Has(WholeWords), run.Has(Exact)).Count == 0)
+                    continue;
+                var move = run.Value("--move") is { } way ? Places.Point("--move", way, document.View.GetShape(page)) : default;
+                var style = new TextStyle { Color = run.Has("--color") ? Colors.Of(run, "black") : null, Size = size, Kind = kind, IsBold = run.Has("--bold") ? true : run.Has("--not-bold") ? false : null, Right = move.X, Down = move.Y };
+                var done = new List<TextLine>();
+                // From the bottom to the top, because what is below may move down.
+                foreach (var line in document.GetTextLines(page).OrderByDescending(line => line.Area.Top).ToList())
+                {
+                    var places = new PageText(line.Text, new RectD[line.Text.Length]).Find(find, run.Has(WholeWords), run.Has(Exact));
+                    if (places.Count == 0 || isParagraph && done.Exists(other => other.Text == line.Text && other.Area == line.Area))
+                        continue;
+                    try
+                    {
+                        if (isParagraph)
+                            done.AddRange(document.GetParagraph(page, line));
+                        var now = line;
+                        foreach (var (start, length) in isLine ? places.Take(1) : places)
+                        {
+                            var change = document.StyleText("Change text", page, now, style, isParagraph: isParagraph, range: isLine ? null : (start, length));
+                            if (change.IsTooLong || change.IsCut)
+                                tooLong.Add(page);
+                            if (!isLine)
+                                now = document.GetTextLines(page).Where(other => other.Text == line.Text).MinBy(other => Math.Abs(other.Area.Left - change.Area.Left) + Math.Abs(other.Area.Bottom - change.Area.Bottom)) ?? now;
+                        }
+
+                        count += isLine ? 1 : places.Count;
+                    }
+                    catch (TextProblemException ex)
+                    {
+                        left.Add((page, ex.Problem));
+                    }
+                }
+            }
+
+            foreach (var why in left.GroupBy(one => one.Problem))
+                run.Note($"{file}, page {string.Join(", ", why.Select(one => one.Page + 1).Distinct().Order())}: {Explain(why.Key)}");
+            if (tooLong.Count > 0)
+                run.Note($"{file}, page {string.Join(", ", tooLong.Select(page => page + 1))}: The text runs into something else now, or over the edge.");
+            if (count == 0)
+                throw new IOException(left.Count > 0 ? "None of these places can be changed, so nothing was changed." : "Nothing found, so nothing was changed. A text has to stand in one line.");
+            run.Note($"{file}: {Work.Count(count, "place")} changed.");
             return null;
         });
     }

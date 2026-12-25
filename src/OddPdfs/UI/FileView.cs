@@ -140,6 +140,8 @@ internal sealed partial class FileView : Grid
             StateChanged?.Invoke();
         };
         Reader.NoteSelected += _look.ShowLook;
+        Reader.SelectionOffered += _look.ShowLook;
+        Reader.Scrolls += _look.PlaceBesideSelection;
         Reader.TypedLookChanged += ShowOptions;
         Reader.NoteTold += Tell;
         HookEditing();

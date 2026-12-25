@@ -162,7 +162,7 @@ You can also add pages from another PDF or a photo, and split a long file into s
   </tr>
 </table>
 
-Click a line and type over it, or replace a word everywhere. Move and replace pictures, and add links, chapters, and form fields.
+Click a line and type over it, or give it another color, size, font, or place. Replace a word everywhere. Move and replace pictures, and add links, chapters, and form fields.
 
 </details>
 

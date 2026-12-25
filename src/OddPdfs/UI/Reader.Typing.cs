@@ -48,7 +48,7 @@ internal sealed partial class Reader
         // Text of one's own grows with what is typed, until the edge of the page.
         double most = Math.Max(40, (typing.Line is { } line ? Math.Min(page.Right, area.X + (Math.Max(line.Room, line.Area.Width) + 9) * _scale) : page.Right) - area.X);
         typing.Box.MaxWidth = most;
-        return new Rect(area.X, area.Y, Math.Min(most, Math.Max(area.Width, typing.Box.DesiredSize.Width)), Math.Max(area.Height, typing.Box.DesiredSize.Height));
+        return new Rect(area.X + _shift.X, area.Y + _shift.Y, Math.Min(most, Math.Max(area.Width, typing.Box.DesiredSize.Width)), Math.Max(area.Height, typing.Box.DesiredSize.Height));
     }
 
     private void Open(Typing typing, string text, double size, Color color, string? family = null, bool isItalic = false, bool isBold = false)
@@ -80,7 +80,7 @@ internal sealed partial class Reader
         box.LostKeyboardFocus += (_, e) =>
         {
             // Whoever chooses another color or font for the text goes on with it afterwards.
-            if (typing.Look is null || !ToolOptions.Has(e.NewFocus))
+            if (typing is { Look: null, Line: null } || !ToolOptions.Has(e.NewFocus))
                 EndTyping();
         };
         _panel.UpdateLayout();
@@ -148,6 +148,9 @@ internal sealed partial class Reader
     /// <summary>Whether it is new text, which the next one will look like.</summary>
     public bool TypesNewText => _typing is { Look: not null, Note: null };
 
+    /// <summary>Whether what is typed has a look that can be chosen while it is typed.</summary>
+    public bool TypesWithLook => _typing is { Look: not null } or { Line: not null };
+
     public event Action? TypedLookChanged;
     public bool IsTypedIn(object? element) => _typing is { } typing && typing.Box == element;
     public (int Page, RectD Area) TypedArea => _typing is { } typing ? (typing.Page, typing.Area) : default;
@@ -168,6 +171,13 @@ internal sealed partial class Reader
     {
         if (_typing is not { } typing)
             return;
+        if (e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control && EditedLine is { } line)
+        {
+            e.Handled = true;
+            StyleLine(new TextStyle { IsBold = !line.IsBold });
+            return;
+        }
+
         if (e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control && TypedLook is { } typed)
         {
             e.Handled = true;
@@ -208,6 +218,7 @@ internal sealed partial class Reader
             _typing = null;
             string text = typing.Box.Text;
             _panel.Children.Remove(typing.Box);
+            LetGoOfLine();
             if (typing.Look is not null)
                 TypedLookChanged?.Invoke();
             if (!keep)

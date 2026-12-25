@@ -25,6 +25,7 @@ Made from the commands themselves. Don't edit it by hand.
 | [`lock`](#lock) | Puts a password on files, or changes it. |
 | [`unlock`](#unlock) | Takes the password away. |
 | [`change-text`](#change-text) | Changes the text of the pages, in the font it is written in. |
+| [`change-look`](#change-look) | Changes the color, the size, the font, or the place of text on the pages. |
 | [`page-pictures`](#page-pictures) | Lists the pictures that are a part of the pages. |
 | [`change-picture`](#change-picture) | Replaces, moves, or removes a picture that is a part of a page. |
 | [`crop`](#crop) | Hides the edges of pages. They stay in the file. |
@@ -550,6 +551,43 @@ oddpdfs change-text FILE...
 ```
 oddpdfs change-text letter.pdf --find 2025 --with 2026 -o letter-2026.pdf
 oddpdfs change-text *.pdf --find "Old Street 5" --with "New Street 7" -o moved/
+```
+
+## change-look
+
+Changes the color, the size, the font, or the place of text on the pages.
+
+```
+oddpdfs change-look FILE...
+```
+
+| Option | |
+|---|---|
+| `--find TEXT` | the text to change |
+| `--line` | the whole line it stands in, and not only these words |
+| `--paragraph` | the whole paragraph, which is wrapped again when it has to be |
+| `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
+| `--size POINTS` | how large the letters are, from 1 to 300 |
+| `--font FONT` | plain, book, or typewriter |
+| `--bold` | bold letters |
+| `--not-bold` | thin letters again |
+| `--move X,Y` | how far its line goes right and down, such as 0,5mm or -20,0 |
+| `--whole-words` | only as a word of its own |
+| `--exact` | capital letters and accents have to be the same |
+| `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs change-look letter.pdf --find "Final notice" --color red --bold -o letter-red.pdf
+oddpdfs change-look flyer.pdf --find "Summer party" --line --size 32 -o flyer-new.pdf
+oddpdfs change-look letter.pdf --find "Dear neighbors" --paragraph --move 0,10mm -o letter-new.pdf
 ```
 
 ## page-pictures

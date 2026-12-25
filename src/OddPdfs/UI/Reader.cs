@@ -92,6 +92,7 @@ internal sealed partial class Reader : Grid
             _panel.InvalidateArrange();
             _surface.InvalidateVisual();
             Ask();
+            Scrolls?.Invoke();
         };
         _settled.Tick += (_, _) =>
         {
@@ -131,6 +132,9 @@ internal sealed partial class Reader : Grid
 
     /// <summary>The page that is looked at, or the size, is another one now.</summary>
     public event Action? Moved;
+
+    /// <summary>The pages are somewhere else in the window now.</summary>
+    public event Action? Scrolls;
 
     private double Dpi => VisualTreeHelper.GetDpi(this).DpiScaleX * UiScale.Current;
     private double Whole(double value) => Math.Round(value * Dpi) / Dpi;
@@ -693,6 +697,8 @@ internal sealed partial class Reader : Grid
                     child.Arrange(new Rect(reader.Scrolled.X, reader.Scrolled.Y, Math.Max(0, reader._scroller.ViewportWidth), Math.Max(0, reader._scroller.ViewportHeight)));
                 else if (reader._typing is { } typing && ReferenceEquals(child, typing.Box))
                     child.Arrange(reader.PlaceOfTyping(typing));
+                else if (reader._typing is { } at && ReferenceEquals(child, reader._grip))
+                    child.Arrange(reader.PlaceOfGrip(at));
             }
 
             return finalSize;

@@ -210,6 +210,37 @@ internal sealed class OpenFile : IDisposable
         }
     }
 
+    /// <summary>Gives a line of a page another look or another place, and says what someone should know about it.</summary>
+    /// <returns>Where the line is then, or null when it stays as it was.</returns>
+    public RectD? StyleText(int page, TextLine line, TextStyle style, string? text, bool isParagraph, (int Start, int Length)? range)
+    {
+        if (!MayStart(Rights.Change))
+            return null;
+        try
+        {
+            _pages = Document.PageList;
+            var done = Document.StyleText(Ui.T(style is { Right: 0, Down: 0 } ? "Change text" : "Move"), page, line, style, text, isParagraph, range);
+            if (done.IsCut)
+                Say(Ui.T("Some of the words can't be seen now, because there is no room for them. Ctrl+Z brings the old text back."));
+            else if (done.IsTooLong)
+                Say(Ui.T("The text runs into something else now. Ctrl+Z brings the old text back."));
+            else if (done.UsesOtherFont && style.Kind is null)
+                Say(Ui.T("This font has no such letters in the file. A similar font shows them."));
+            return done.Area;
+        }
+        catch (TextProblemException ex)
+        {
+            Question.Tell(Window, "The text stays as it was", Explain(ex.Problem, ex.Letter));
+            return null;
+        }
+        catch (Exception ex) when (ex is PdfFormatException or IOException or InvalidOperationException or ArgumentException or ArithmeticException or OutOfMemoryException)
+        {
+            AppDiagnostics.LogError("style-text", ex);
+            Question.Tell(Window, "That did not work", Ui.Explain(ex));
+            return null;
+        }
+    }
+
     /// <summary>Whether a line is still on its page as it was.</summary>
     internal bool IsHere(int page, TextLine line) => page < PageCount && Document.GetTextLines(page).Any(other => other.Text == line.Text && other.Area == line.Area);
 

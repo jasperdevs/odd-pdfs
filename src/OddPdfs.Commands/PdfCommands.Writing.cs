@@ -16,9 +16,11 @@ public static partial class PdfCommands
 
     private static readonly Option[] Letters = [new("--font FONT", "plain, book, or typewriter"), new("--bold", "bold letters"), new("--side SIDE", "where the lines stand: left, middle, or right")];
 
+    private static LetterKind? KindOf(Run run) => run.Value("--font")?.ToLowerInvariant() switch { null => null, "plain" => LetterKind.Plain, "book" => LetterKind.Serif, "typewriter" => LetterKind.Typewriter, var other => throw new Mistake($"--font can be plain, book, or typewriter, not \"{other}\".") };
+
     private static TextLook LookOf(Run run, TextLook now)
     {
-        var kind = run.Value("--font")?.ToLowerInvariant() switch { null => now.Kind, "plain" => LetterKind.Plain, "book" => LetterKind.Serif, "typewriter" => LetterKind.Typewriter, var other => throw new Mistake($"--font can be plain, book, or typewriter, not \"{other}\".") };
+        var kind = KindOf(run) ?? now.Kind;
         var side = run.Value("--side")?.ToLowerInvariant() switch { null => now.Side, "left" => TextSide.Left, "middle" => TextSide.Middle, "right" => TextSide.Right, var other => throw new Mistake($"--side can be left, middle, or right, not \"{other}\".") };
         return new TextLook(kind, run.Has("--bold") || now.IsBold && !run.Has("--not-bold"), side);
     }

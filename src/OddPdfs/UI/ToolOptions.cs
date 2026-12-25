@@ -50,7 +50,7 @@ internal sealed class ToolOptions : Border
         view.File.MarksChanged += () => { if (view.Reader.Tool == Tool.BlackOut) Show(Tool.BlackOut); };
         LostKeyboardFocus += (_, e) =>
         {
-            if (view.Reader.TypedLook is not null && !Has(e.NewFocus) && !view.Reader.IsTypedIn(e.NewFocus))
+            if (view.Reader.TypesWithLook && !Has(e.NewFocus) && !view.Reader.IsTypedIn(e.NewFocus))
                 view.Reader.EndTyping();
         };
         view.Reader.ChoiceChanged += () => { if (view.Reader.Tool is Tool.Edit or Tool.Field or Tool.Crop) view.ShowOptions(); };
@@ -79,7 +79,8 @@ internal sealed class ToolOptions : Border
 
     public void Show(Tool tool)
     {
-        var row = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        // As high as its buttons, also with only words in it, so that the page does not move when they come.
+        var row = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, MinHeight = Sizes.ControlHeight };
         var now = SettingsStore.Now;
         switch (tool)
         {
@@ -135,6 +136,12 @@ internal sealed class ToolOptions : Border
                 AddBlackOut(row);
                 break;
             case Tool.Edit:
+                if (_view.Reader.EditedLine is { } line)
+                {
+                    AddLine(row, line);
+                    break;
+                }
+
                 if (_view.Reader.Chosen is null)
                 {
                     row.Children.Add(Hint("Click a line to change its text. Click a picture to move, replace, or remove it."));
@@ -175,6 +182,12 @@ internal sealed class ToolOptions : Border
     {
         var typed = _view.Reader.TypedLook;
         var note = _view.Reader.SelectedNote;
+        if (_view.Reader is { Tool: Tool.Select, OffersSelection: true, HasSelection: true } && typed is null && note is null)
+        {
+            ShowForSelection();
+            return;
+        }
+
         if (_view.Reader.Tool != Tool.Select || typed is null && (note is null || !Notes.HasColor(note) || note.Kind == NoteKind.Note))
         {
             Visibility = Visibility.Collapsed;
@@ -188,11 +201,7 @@ internal sealed class ToolOptions : Border
         else
             AddLookOf(row, note!);
         var (page, area) = typed is not null ? _view.Reader.TypedArea : (note!.Page, note.Area);
-        Child = row;
-        Padding = new Thickness(8, 4, 8, 4);
-        CornerRadius = new CornerRadius(8);
-        BorderThickness = new Thickness(1);
-        BorderBrush = Theme.Brush(Color.FromArgb(90, 128, 128, 128));
+        Float(row, 8);
         HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
         // Never over what is selected.
         const double room = 64;
@@ -200,6 +209,62 @@ internal sealed class ToolOptions : Border
         VerticalAlignment = isUnderIt ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         Margin = new Thickness(16, 12, 16, 24);
         Visibility = Visibility.Visible;
+    }
+
+    private void Float(WrapPanel row, double side)
+    {
+        Child = row;
+        (Opacity, IsHitTestVisible) = (1, true);
+        Padding = new Thickness(side, 4, side, 4);
+        CornerRadius = new CornerRadius(8);
+        BorderThickness = new Thickness(1);
+        BorderBrush = Theme.Brush(Color.FromArgb(90, 128, 128, 128));
+    }
+
+    /// <summary>What is done most with text that was just selected.</summary>
+    private void ShowForSelection()
+    {
+        var reader = _view.Reader;
+        var row = new WrapPanel();
+        void Add(string icon, string name, string? key, Action act) => row.Children.Add(new ToolButton(icon, name, key, () =>
+        {
+            reader.OfferSelection(false);
+            act();
+            reader.KeyTarget.Focus();
+        }));
+        Add(Icons.Copy, "Copy", "Ctrl+C", () => _ = reader.CopyAsync());
+        Add(Icons.Highlight, "Highlight", null, () => reader.MarkSelection(NoteKind.Highlight));
+        Add(Icons.Underline, "Underline", null, () => reader.MarkSelection(NoteKind.Underline));
+        Add(Icons.Strike, "Strike out", null, () => reader.MarkSelection(NoteKind.StrikeOut));
+        Float(row, 4);
+        HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
+        VerticalAlignment = VerticalAlignment.Top;
+        Visibility = Visibility.Visible;
+        Margin = default;
+        Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        (_size, _ends) = (DesiredSize, reader.EndsOfSelection);
+        PlaceBesideSelection();
+    }
+
+    private ((int Page, RectD Area) First, (int Page, RectD Area) Last)? _ends;
+    private System.Windows.Size _size;
+
+    /// <summary>Above the first line, or under the last one where there is no room above. It goes along when the page is scrolled.</summary>
+    public void PlaceBesideSelection()
+    {
+        var reader = _view.Reader;
+        if (!reader.OffersSelection || Child is null || _ends is not { } ends)
+            return;
+        const double gap = 8;
+        double high = reader.ActualHeight, first = reader.OnScreen(ends.First.Page, 0, ends.First.Area.Top).Y, last = reader.OnScreen(ends.Last.Page, 0, ends.Last.Area.Bottom).Y;
+        double above = first - gap - _size.Height, under = last + gap;
+        bool isAbove = above >= gap, fitsUnder = under + _size.Height <= high;
+        var (page, area) = isAbove || !fitsUnder ? ends.First : ends.Last;
+        double middle = (reader.OnScreen(page, area.Left, 0).X + reader.OnScreen(page, area.Right, 0).X) / 2;
+        Margin = new Thickness(Math.Clamp(middle - _size.Width / 2, gap, Math.Max(gap, reader.ActualWidth - _size.Width - 3 * gap)), isAbove ? above : fitsUnder ? Math.Max(0, under) : gap, 0, 0);
+        // Out of sight together with the text.
+        bool isSeen = first < high && last > 0;
+        (Opacity, IsHitTestVisible) = (isSeen ? 1 : 0, isSeen);
     }
 
     /// <summary>For the text that is typed right now. New text is what the next one will look like.</summary>
@@ -216,6 +281,34 @@ internal sealed class ToolOptions : Border
         row.Children.Add(Space());
         AddSizes(row, now.Size, size => choose(now with { Size = size }));
         AddLetters(row, now.Look, look => choose(now with { Look = look }));
+    }
+
+    /// <summary>For a line of the page that is open for changing. What is chosen here is on the page right away.</summary>
+    private void AddLine(WrapPanel row, Reader.LineLook now)
+    {
+        var reader = _view.Reader;
+        AddColors(row, PenColors, now.Color, color => reader.StyleLine(new TextStyle { Color = Ui.ToInk(color) }));
+        row.Children.Add(Space());
+        AddSizes(row, now.Size, size => reader.StyleLine(new TextStyle { Size = size }));
+        var fonts = new ComboBox { Width = 170, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, Margin = new Thickness(8, 0, 8, 0) };
+        fonts.Items.Add(now.Family.Length > 0 ? now.Family : T("Font of the file"));
+        foreach (var (_, name) in LetterNames)
+            fonts.Items.Add(T(name));
+        fonts.SelectedIndex = 0;
+        fonts.SelectionChanged += (_, _) =>
+        {
+            if (fonts.SelectedIndex > 0)
+                reader.StyleLine(new TextStyle { Kind = LetterNames[fonts.SelectedIndex - 1].Kind });
+        };
+        AutomationProperties.SetName(fonts, T("Font"));
+        row.Children.Add(fonts);
+        row.Children.Add(new ToolButton(Icons.Bold, "Bold", "Ctrl+B", () => reader.StyleLine(new TextStyle { IsBold = !now.IsBold })) { IsOn = now.IsBold, Margin = new Thickness(0, 0, 8, 0) });
+        if (reader.IsInParagraph)
+            row.Children.Add(new ToolButton(null, "Whole paragraph", clicked: () =>
+            {
+                reader.StylesParagraph = !reader.StylesParagraph;
+                Again();
+            }) { IsOn = reader.StylesParagraph, HasFrame = true });
     }
 
     public static readonly IReadOnlyList<(LetterKind Kind, string Name)> LetterNames = [(LetterKind.Plain, "Plain letters"), (LetterKind.Serif, "Book letters"), (LetterKind.Typewriter, "Typewriter")];

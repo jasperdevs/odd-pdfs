@@ -16,6 +16,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Copy, Select all | `oddpdfs text` |
 | Search, Find in the file, Match case, Whole words, Next, Previous | `oddpdfs find`, with `--exact` and `--whole-words` |
 | Change text and pictures, Replace, Replace this one, Replace all | `oddpdfs change-text`, and `--pages` for only some of the pages |
+| Color, Text size, Font, Bold, Whole paragraph | `oddpdfs change-look`, with `--line` or `--paragraph`, and `--move` for another place |
 | Replace picture, Remove picture | `oddpdfs change-picture`, which also moves one. `oddpdfs page-pictures` lists them. |
 | Save picture, Copy a part as a picture | `oddpdfs pictures --area` |
 | Crop pages, Crop all pages, Cut off white edges, Show whole pages again | `oddpdfs crop`, with `--area`, `--white`, or `--whole` |

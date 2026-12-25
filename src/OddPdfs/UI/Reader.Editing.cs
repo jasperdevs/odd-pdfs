@@ -78,7 +78,8 @@ internal sealed partial class Reader
     private TextLine? LineToChange(int page, PointD at) => EditableOf(page)?.Lines.LastOrDefault(line => line.Problem != TextProblem.Hidden && line.Area.Grow(1).Contains(at));
 
     /// <param name="typed">What was typed before, when it could not be put there.</param>
-    private void ChangeLine(int page, TextLine line, string? typed = null)
+    /// <param name="chosen">Which of its letters are chosen then, and otherwise it is the place under the mouse.</param>
+    private void ChangeLine(int page, TextLine line, string? typed = null, (int Start, int Length)? chosen = null)
     {
         if (line.Problem != TextProblem.None)
         {
@@ -97,6 +98,132 @@ internal sealed partial class Reader
         box.CaretBrush = Paint(Of(look.Color));
         static Color Of(uint color) => Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color);
         AutomationProperties.SetName(box, Ui.T("Text of this line"));
+        if (chosen is { } only)
+            box.Select(Math.Min(only.Start, box.Text.Length), Math.Min(only.Length, box.Text.Length - Math.Min(only.Start, box.Text.Length)));
+        _paragraph = _file.Document.GetParagraph(page, line);
+        var (r, g, b) = ((byte)(look.Color >> 16), (byte)(look.Color >> 8), (byte)look.Color);
+        // Almost black is the black that can be chosen.
+        EditedLine = new LineLook(Math.Max(r, Math.Max(g, b)) < 0x20 ? "#1A1A1A" : $"#{r:X2}{g:X2}{b:X2}", Math.Round(line.Size, 1), look.IsBold, line.Family);
+        ShowGrip();
+        ChoiceChanged?.Invoke();
+        Redraw();
+    }
+
+    /// <summary>How the line looks that is open for changing.</summary>
+    public sealed record LineLook(string Color, double Size, bool IsBold, string Family);
+
+    public LineLook? EditedLine { get; private set; }
+
+    private IReadOnlyList<TextLine> _paragraph = [];
+    private bool _stylesParagraph, _isStyling;
+    private Border? _grip;
+    private Vector _shift;
+
+    /// <summary>Whether there are other lines that belong to the one that is open.</summary>
+    public bool IsInParagraph => _paragraph.Count > 1;
+
+    /// <summary>Whether another look or another place is for the whole paragraph, and not only for the line.</summary>
+    public bool StylesParagraph
+    {
+        get => _stylesParagraph && IsInParagraph;
+        set
+        {
+            _stylesParagraph = value;
+            Redraw();
+        }
+    }
+
+    /// <summary>Gives the open line, what is chosen in it, or its paragraph another look or another place. Then the line is open again.</summary>
+    public void StyleLine(TextStyle style)
+    {
+        if (_typing is not { Line: { } line } typing || string.IsNullOrWhiteSpace(typing.Box.Text))
+            return;
+        string text = typing.Box.Text;
+        var (start, length) = (typing.Box.SelectionStart, typing.Box.SelectionLength);
+        bool isAll = StylesParagraph || length == 0 || length == text.Length || style.Right != 0 || style.Down != 0;
+        _isStyling = true;
+        try
+        {
+            EndTyping(keep: false);
+            var place = _file.StyleText(typing.Page, line, style, text == line.Text ? null : text, StylesParagraph, isAll ? null : (start, length));
+            // After that the line is another one for the file.
+            var now = place is not { } area ? line : _file.Document.GetTextLines(typing.Page).Where(other => other.Problem == TextProblem.None && (StylesParagraph || other.Area.Touches(area)))
+                .MinBy(other => StylesParagraph ? Math.Abs(other.Area.Top - line.Area.Top - style.Down) + Math.Abs(other.Area.Left - line.Area.Left - style.Right) : Math.Abs(other.Area.Left - area.Left) + Math.Abs(other.Area.Top - area.Top));
+            if (now is not null)
+                ChangeLine(typing.Page, now, place is null ? text : null, (start, length));
+        }
+        finally
+        {
+            _isStyling = false;
+        }
+
+        if (_typing is null)
+            ChoiceChanged?.Invoke();
+    }
+
+    /// <summary>The line is not open any more.</summary>
+    private void LetGoOfLine()
+    {
+        if (EditedLine is null)
+            return;
+        if (_grip is not null)
+            _panel.Children.Remove(_grip);
+        (EditedLine, _grip, _shift) = (null, null, default);
+        if (!_isStyling)
+        {
+            _paragraph = [];
+            ChoiceChanged?.Invoke();
+        }
+
+        Redraw();
+    }
+
+    /// <summary>Something to hold beside the box, which moves the text.</summary>
+    private void ShowGrip()
+    {
+        var icon = new IconView(Icons.Move, 14);
+        var grip = _grip = new Border { Width = GripSize, Height = GripSize, CornerRadius = new CornerRadius(4), Cursor = System.Windows.Input.Cursors.SizeAll, ToolTip = Ui.T("Drag to move this text"), Child = icon };
+        grip.SetResourceReference(Border.BackgroundProperty, "AccentFillColorDefaultBrush");
+        icon.SetResourceReference(IconView.FillProperty, "TextOnAccentFillColorPrimaryBrush");
+        AutomationProperties.SetName(grip, Ui.T("Drag to move this text"));
+        Point? from = null;
+        grip.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            from = e.GetPosition(_panel);
+            grip.CaptureMouse();
+        };
+        grip.MouseMove += (_, e) =>
+        {
+            if (from is not { } start)
+                return;
+            _shift = e.GetPosition(_panel) - start;
+            _panel.InvalidateArrange();
+            Redraw();
+        };
+        grip.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            grip.ReleaseMouseCapture();
+            if (from is null)
+                return;
+            (from, var by) = (null, _shift);
+            _shift = default;
+            _panel.InvalidateArrange();
+            if (by.Length > 1.5)
+                StyleLine(new TextStyle { Right = by.X / _scale, Down = by.Y / _scale });
+        };
+        _panel.Children.Add(grip);
+        _panel.InvalidateMeasure();
+    }
+
+    private const double GripSize = 22;
+
+    private Rect PlaceOfGrip(Typing typing)
+    {
+        var box = PlaceOfTyping(typing);
+        double left = box.X - GripSize - 6;
+        return new Rect(left < Scrolled.X + 2 ? box.Right + 6 : left, box.Y + (Math.Min(box.Height, typing.Area.Height * _scale) - GripSize) / 2, GripSize, GripSize);
     }
 
     /// <summary>The font of the file when this computer has it, and otherwise one that looks like it.</summary>
@@ -392,6 +519,14 @@ internal sealed partial class Reader
             foreach (var picture in editable.Pictures)
                 if (!IsWholePage(page, picture.Area))
                     drawing.DrawRectangle(null, quiet, ToView(picture.Area, place, _scale));
+            if (_typing is { Line: not null } open && open.Page == page && StylesParagraph)
+                foreach (var line in _paragraph)
+                {
+                    var area = ToView(line.Area, place, _scale);
+                    area.Offset(_shift);
+                    drawing.DrawRectangle(null, new Pen(Paint(accent), 1), Rect.Inflate(area, 2, 1));
+                }
+
             if (_drag == Drag.None && _pointer is { } p && PageAt(p) is var (over, at) && over == page && _typing is null)
             {
                 if (LineToChange(page, at) is { } line)

@@ -68,6 +68,10 @@ public class TextStyleTests
         var line = Line(document, "The rent is 940 euros");
         Assert.True(document.View.LookOf(0, line.Area).IsBold);
         Assert.InRange(line.Area.Width, thin + 1, thin * 1.2);
+        // What is typed into it later is bold too, also after a space.
+        Change(document, line.Text, "The rent is now here");
+        Assert.True(document.View.LookOf(0, document.View.GetText(0).Areas[document.View.GetText(0).Text.IndexOf("here", StringComparison.Ordinal)]).IsBold);
+        document.Undo();
         // And back again.
         Style(document, line.Text, new TextStyle { IsBold = false });
         Assert.Equal(thin, Line(document, line.Text).Area.Width, 0.1);
@@ -111,6 +115,15 @@ public class TextStyleTests
         // Smaller again.
         Style(document, after[0].Text, new TextStyle { Size = 12 }, isParagraph: true);
         Assert.Equal(string.Join(' ', before.Select(line => line.Text)), string.Join(' ', Lines(document)));
+    }
+
+    [Fact]
+    public void WhatHasRoomEnoughStaysWhereItIs()
+    {
+        using var document = Samples.Open(Page(Paragraph.Replace("0 -30 Td (Another paragraph)", "0 -160 Td (Page 1)", StringComparison.Ordinal)));
+        var before = Line(document, "Page 1");
+        Style(document, document.GetTextLines(0)[0].Text, new TextStyle { Size = 15 }, isParagraph: true);
+        Assert.Equal(before.Area.Top, Line(document, "Page 1").Area.Top, 0.01);
     }
 
     [Fact]

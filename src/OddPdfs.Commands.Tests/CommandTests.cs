@@ -156,6 +156,34 @@ public sealed class CommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Text_of_a_page_gets_another_look_or_place()
+    {
+        string a = _desk.Pages("a.pdf", "The red house", "A blue door", "red and red");
+        await _desk.Works("change-look", a, "--find", "red", "--color", "#C80000", "--bold", "-o", In("look.pdf"));
+        Assert.Equal(_desk.Texts("a.pdf"), _desk.Texts("look.pdf"));
+        using (var document = PdfDocument.Open(In("look.pdf")))
+        {
+            var text = document.View.GetText(0);
+            int at = text.Text.IndexOf("red", StringComparison.Ordinal);
+            Assert.Equal(0xC80000u, document.View.LookOf(0, text.Areas[at].Union(text.Areas[at + 2])).Color & 0xFFFFFF);
+            Assert.Equal(0u, document.View.LookOf(0, text.Areas[0].Union(text.Areas[2])).Color & 0xFFFFFF);
+        }
+
+        await _desk.Works("change-look", a, "--find", "house", "--line", "--size", "40", "--move", "-10,20", "--pages", "1", "-o", In("moved.pdf"));
+        using (PdfDocument before = PdfDocument.Open(a), after = PdfDocument.Open(In("moved.pdf")))
+        {
+            Assert.Equal(40, after.GetTextLines(0)[0].Size, 0.1);
+            Assert.Equal(before.GetTextLines(0)[0].Area.Left - 10, after.GetTextLines(0)[0].Area.Left, 0.2);
+        }
+
+        await _desk.Works("change-look", a, "--find", "door", "--paragraph", "--font", "book", "-o", In("book.pdf"));
+        Assert.Equal(1, (await _desk.Do(["change-look", a, "--find", "yellow", "--bold", "-o", In("not.pdf")])).Code);
+        Assert.Equal(2, (await _desk.Do(["change-look", a, "--find", "red", "-o", In("not.pdf")])).Code);
+        Assert.Equal(2, (await _desk.Do(["change-look", a, "--find", "red", "--bold", "--not-bold", "-o", In("not.pdf")])).Code);
+        Assert.False(File.Exists(In("not.pdf")));
+    }
+
+    [Fact]
     public async Task Pictures_of_pages_are_listed_moved_and_removed()
     {
         await _desk.Works("merge", _desk.Pages("a.pdf", "one"), _desk.Put("c.png", Drawing()), "-o", In("both.pdf"));
