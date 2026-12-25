@@ -1,0 +1,66 @@
+name: Use
+
+# Started by hand: somebody uses the real app on a real screen, and every picture in which something changed is kept.
+on:
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: Only these, or all
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows, look: light, scenes: first_start windows }
+          - { name: reading, look: light, scenes: scroll zoom }
+          - { name: finding, look: light, scenes: search tabs pages }
+          - { name: tools, look: light, scenes: tools sizes }
+          - { name: windows-dark, look: dark, scenes: first_start windows }
+          - { name: tools-dark, look: dark, scenes: tools sizes zoom }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Get Rust
+        shell: bash
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup default 1.95.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The font of the website
+        run: npm ci --prefix site --no-audit --no-fund
+      - name: Get ready
+        shell: pwsh
+        run: |
+          pip install -q pillow uiautomation reportlab fonttools brotli
+          python scripts/speed/files.py files
+          python scripts/use/files.py files
+          dotnet publish src/OddPdfs/OddPdfs.csproj -c Release -r win-x64 --self-contained false -o app | Select-Object -Last 3
+          reg add HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications /v ToastEnabled /t REG_DWORD /d 0 /f
+          if ('${{ matrix.look }}' -eq 'dark') { reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v AppsUseLightTheme /t REG_DWORD /d 0 /f }
+          Set-DisplayResolution -Width 1600 -Height 900 -Force
+      - name: Use it
+        shell: pwsh
+        run: python scripts/use/drive.py app/OddPDFs.exe files results ${{ inputs.scenes || matrix.scenes }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: use-${{ matrix.name }}
+          path: results
