@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Everything the window does, as commands. Used by the program for the terminal, the app, and the tests. No window code. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>OddPdfs.Commands</RootNamespace>
+    <RuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="oddpdfs" />
+    <InternalsVisibleTo Include="OddPDFs" />
+    <InternalsVisibleTo Include="OddPdfs.Commands.Tests" />
+    <InternalsVisibleTo Include="OddPdfs.Desktop.Tests" />
+    <InternalsVisibleTo Include="OddPdfs.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../OddPdfs.Engine/OddPdfs.Engine.csproj" />
+    <ProjectReference Include="../../cli/Odd.Commands/Odd.Commands.csproj" />
+  </ItemGroup>
+</Project>

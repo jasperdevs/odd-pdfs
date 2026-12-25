@@ -1,0 +1,29 @@
+using System.Globalization;
+using Odd.Commands;
+
+namespace OddPdfs.Commands;
+
+/// <summary>What somebody just chose in a dialog, as a command to repeat it.</summary>
+internal static class Copied
+{
+    private static string Line(params IEnumerable<string> words) => Quoting.Line(PdfCommands.Name, words);
+    private static string NameOf(string file) => Path.GetFileNameWithoutExtension(file);
+
+    public static string Merge(IEnumerable<string> files) => Line(["merge", .. files, "-o", "merged.pdf"]);
+
+    /// <param name="way">As in the dialog: every page, every few pages, ranges, or chapters.</param>
+    public static string Split(string file, int way, string number, string ranges) => Line(["split", file, .. way switch
+    {
+        1 => ["--every", number.Trim()],
+        2 => ["--pages", string.Concat(ranges.Where(letter => letter != ' '))],
+        3 => ["--chapters"],
+        _ => (string[])[],
+    }, "-o", NameOf(file)]);
+
+    public static string Smaller(string file, string how) => Line("smaller", file, "--how", how, "-o", NameOf(file) + " small.pdf");
+
+    public static string Pictures(string file, bool jpeg, double dpi, string pages) => Line(["pictures", file, .. jpeg ? ["--kind", "jpeg"] : (string[])[], "--dpi", dpi.ToString("0", CultureInfo.InvariantCulture),
+        .. pages.Trim().Length > 0 ? ["--pages", string.Concat(pages.Where(letter => letter != ' '))] : (string[])[], "-o", NameOf(file)]);
+
+    public static string Searchable(string file, string language, bool all) => Line(["searchable", file, "--language", language, .. all ? ["--all"] : (string[])[], "-o", NameOf(file) + " text.pdf"]);
+}

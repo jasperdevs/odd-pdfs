@@ -1,0 +1,51 @@
+# What the window does, in the terminal
+
+Everything in the window of OddPDFs has a command. Where that makes no sense, this page says why. A test reads the
+names of the menus, buttons, tools, and settings. It fails when one of them is not here.
+
+[All commands with their options](COMMANDS.md)
+
+| In the window | In the terminal |
+| --- | --- |
+| Open | `oddpdfs open`. Every other command takes files without opening them in the window. |
+| Remove from list, Clear list | `oddpdfs recent --remove` and `oddpdfs recent --clear`. `oddpdfs recent` shows the list. |
+| Save, Save as | `-o` in every command that makes a file. |
+| Print | `oddpdfs print`, and `oddpdfs printers` for the names. |
+| About this file, Name, Folder, Size, Pages, Page size, Title, Author, Subject, Made with, Created, Changed, Password, Not allowed, Digital signature | `oddpdfs info` |
+| Copy, Select all | `oddpdfs text` |
+| Search, Find in the file, Match case, Whole words, Next, Previous | `oddpdfs find`, with `--exact` and `--whole-words` |
+| Show what is in this chapter | `oddpdfs contents`, and `oddpdfs links` for the links on the pages |
+| Merge files, Merge with other files, Pictures to PDF | `oddpdfs merge` |
+| Up, Down, Remove, Add files, Add pages | The order of the files in `oddpdfs merge` and `oddpdfs add` |
+| Split | `oddpdfs split` |
+| Extract, Extract to a new file | `oddpdfs extract` |
+| Delete | `oddpdfs delete` for pages, and `oddpdfs delete-notes` for notes |
+| Duplicate | `oddpdfs duplicate` |
+| Turn this page, Turn left, Turn right | `oddpdfs turn` |
+| Arrange pages | `oddpdfs move` |
+| Add a blank page | `oddpdfs blank` |
+| Save pages as pictures, Copy as picture, Copy page as picture | `oddpdfs pictures` |
+| Make smaller | `oddpdfs smaller` |
+| Black out, Mark for black-out, Mark all for black-out | `oddpdfs black-out` |
+| Remove all marks | A command has no marks, because it blacks out right away. |
+| Make notes and forms fixed | `oddpdfs flatten`. A form is filled in with `oddpdfs fill`, and `oddpdfs fields` shows what is in it. |
+| Make scanned pages searchable | `oddpdfs searchable`, and `oddpdfs languages` for the languages |
+| Take it away | `oddpdfs unlock`. A password is set with `oddpdfs lock`. |
+| Sign, New signature, Type, Photo, Style {0} | `oddpdfs sign`, and `oddpdfs signatures` for the ones that are kept |
+| Highlight | `oddpdfs highlight` |
+| Underline | `oddpdfs underline` |
+| Strike out | `oddpdfs strike-out` |
+| Note, Add a note here | `oddpdfs note`, and `oddpdfs notes` for a list |
+| Write text | `oddpdfs write` |
+| Change text | `oddpdfs change-note`, which also moves a note |
+| Draw, Shapes, Rectangle, Oval, Line, Arrow | `oddpdfs draw`. A signature that is drawn needs a hand, so a command takes its picture. |
+| Add a picture | `oddpdfs add-picture` |
+| Settings, Language, Size of the app, Your name, Use in the terminal, Open the files from last time, Remember files, Dark pages, Size of pages in new files, Two pages side by side, Look for updates by itself, Show what's new after an update | `oddpdfs settings` |
+| Update | `oddpdfs update` |
+| Open PDFs with OddPDFs | Windows and macOS let only their own settings change this. |
+| Undo, Redo, Start over | A command never changes the file that it reads, so there is nothing to undo. |
+| Select, Tools, More, Side panel, Close, Close others | These only arrange the window. |
+| Zoom in, Zoom out, Fit width, Whole page, Larger pictures, Smaller pictures | These only change what you see in the window. |
+| Show in folder, Copy path | Every command writes the whole path of what it made. |
+| Log of problems | The window writes this file. A command says right away what is wrong. |
+| Website, Report a bug or ask for something, Discord, Support it | These are pages on the internet, and need a browser. |
