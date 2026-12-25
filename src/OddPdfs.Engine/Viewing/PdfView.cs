@@ -569,6 +569,292 @@ public sealed unsafe partial class PdfView : IDisposable
             handle.Free();
         }
     }
+
+    // For exporting
+
+    /// <summary>The text of a page as <see cref="GetText"/> gives it, and for each letter how it looks and which line it stands on.</summary>
+    internal PageLetters GetLetters(int index)
+    {
+        using (Pdfium.Enter())
+        {
+            var all = GetText(index);
+            var looks = new LetterStyle[all.Text.Length];
+            var baselines = new double[all.Text.Length];
+            var shape = GetShape(index);
+            nint text = Pdfium.FPDFText_LoadPage(Page(index));
+            if (text == 0)
+                return new PageLetters(PageText.Empty, [], []);
+            try
+            {
+                var known = new Dictionary<nint, LetterStyle>();
+                var fonts = new Dictionary<string, (string Family, bool Bold, bool Italic)>();
+                // The same walk as for the text. Only where that put something right, the places say what belongs together.
+                int count = Math.Max(0, Pdfium.FPDFText_CountChars(text)), at = 0;
+                var found = new List<(RectD Area, LetterStyle Look, double Baseline)>(count);
+                var last = LetterStyle.Plain;
+                nint lastPiece = 0;
+                double baseline = 0;
+                bool isSame = true;
+                for (int i = 0; i < count; i++)
+                {
+                    uint code = Pdfium.FPDFText_GetUnicode(text, i);
+                    if (code is 0 or 0xFFFE or 0xFFFF)
+                        continue;
+                    nint piece = Pdfium.FPDFText_GetTextObject(text, i);
+                    if (piece != 0 && piece != lastPiece)
+                    {
+                        if (!known.TryGetValue(piece, out var look))
+                            known[piece] = look = LookOf(text, i, piece, shape, fonts);
+                        (last, lastPiece) = (look, piece);
+                    }
+
+                    double x, y;
+                    if (piece != 0 && Pdfium.FPDFText_GetCharOrigin(text, i, &x, &y) != 0)
+                        baseline = shape.ToView(new PointD(x, y)).Y;
+                    Pdfium.RectF box;
+                    found.Add((code is not ('\r' or '\n') && Pdfium.FPDFText_GetLooseCharBox(text, i, &box) != 0
+                        ? shape.ToView(new RectD(box.Left, Math.Min(box.Bottom, box.Top), box.Right, Math.Max(box.Bottom, box.Top))) : default, last, baseline));
+                    for (int k = code == 2 ? 3 : code is > 0xFFFF and <= 0x10FFFF ? 2 : 1; k > 0 && isSame; k--, at++)
+                    {
+                        isSame = at < looks.Length && (code is 2 or > 0xFFFF || all.Text[at] == (char)code);
+                        if (isSame)
+                            (looks[at], baselines[at]) = (last, baseline);
+                    }
+                }
+
+                if (!isSame || at != looks.Length)
+                    FindByPlace(all, found, looks, baselines);
+                return new PageLetters(all, looks, baselines);
+            }
+            finally
+            {
+                Pdfium.FPDFText_ClosePage(text);
+            }
+        }
+    }
+
+    private static void FindByPlace(PageText all, List<(RectD Area, LetterStyle Look, double Baseline)> found, LetterStyle[] looks, double[] baselines)
+    {
+        var places = new Dictionary<RectD, (LetterStyle Look, double Baseline)>();
+        foreach (var (area, look, baseline) in found)
+            places.TryAdd(area, (look, baseline));
+        var now = (Look: LetterStyle.Plain, Baseline: 0d);
+        for (int i = 0; i < looks.Length; i++)
+        {
+            var area = all.Areas[i];
+            if (!area.IsEmpty)
+            {
+                if (!places.TryGetValue(area, out var there))
+                {
+                    // Several pieces became one, which is where all of them were.
+                    there = found.Where(letter => !letter.Area.IsEmpty && area.Contains(letter.Area.Middle)).Select(letter => (letter.Look, letter.Baseline)).FirstOrDefault((now.Look, area.Bottom));
+                    places[area] = there;
+                }
+
+                now = there;
+            }
+
+            (looks[i], baselines[i]) = now;
+        }
+    }
+
+    private static LetterStyle LookOf(nint text, int index, nint piece, PageShape shape, Dictionary<string, (string Family, bool Bold, bool Italic)> fonts)
+    {
+        Pdfium.Matrix matrix;
+        if (Pdfium.FPDFText_GetMatrix(text, index, &matrix) == 0)
+            matrix = new Pdfium.Matrix { A = 1, D = 1 };
+        double size = Math.Abs(Pdfium.FPDFText_GetFontSize(text, index)) * Math.Sqrt((double)matrix.C * matrix.C + (double)matrix.D * matrix.D);
+        double angle = Math.Atan2(matrix.B, matrix.A) * 180 / Math.PI - shape.Rotation;
+        int flags = 0;
+        var buffer = stackalloc byte[256];
+        int length = (int)Pdfium.FPDFText_GetFontInfo(text, index, buffer, new CULong(256), &flags).Value;
+        string name = length is > 1 and <= 256 ? System.Text.Encoding.UTF8.GetString(buffer, length - 1) : "";
+        if (!fonts.TryGetValue(name, out var font))
+            fonts[name] = font = FontNames.Read(name, flags, Pdfium.FPDFText_GetFontWeight(text, index));
+        uint red, green, blue, alpha;
+        int color = Pdfium.FPDFText_GetFillColor(text, index, &red, &green, &blue, &alpha) != 0 ? (int)(red << 16 | green << 8 | blue) : 0;
+        int mode = Pdfium.FPDFTextObj_GetTextRenderMode(piece);
+        // Drawn with an outline around it is how some programs make a font bold that has no bold letters.
+        return new LetterStyle(size, font.Bold || mode == 2, font.Italic || matrix.B == 0 && matrix.D != 0 && matrix.C / matrix.D is > 0.15f and < 0.6f, font.Family, color, ((angle + 540) % 360) - 180, mode is 3 or 7);
+    }
+
+    /// <summary>Lines, areas, and pictures of a page: what can be a table, a chart, or a photo.</summary>
+    internal List<PageMark> GetMarks(int index)
+    {
+        using (Pdfium.Enter())
+        {
+            var shape = GetShape(index);
+            nint page = Page(index);
+            var marks = new List<PageMark>();
+            int left = 20_000;
+            for (int i = 0, count = Pdfium.FPDFPage_CountObjects(page); i < count && left > 0; i++)
+                Look(Pdfium.FPDFPage_GetObject(page, i), new Pdfium.Matrix { A = 1, D = 1 }, 0);
+            return marks;
+
+            void Look(nint item, Pdfium.Matrix around, int depth)
+            {
+                left--;
+                const int path = 2, picture = 3, form = 5;
+                int kind = Pdfium.FPDFPageObj_GetType(item);
+                if (kind == form && depth < 8)
+                {
+                    Pdfium.Matrix own;
+                    if (Pdfium.FPDFPageObj_GetMatrix(item, &own) == 0)
+                        return;
+                    own = Multiply(own, around);
+                    for (int i = 0, count = Pdfium.FPDFFormObj_CountObjects(item); i < count && left > 0; i++)
+                        Look(Pdfium.FPDFFormObj_GetObject(item, new CULong((uint)i)), own, depth + 1);
+                }
+                else if (kind == path)
+                    AddPath(item, around);
+                else if (kind == picture)
+                {
+                    float x0, y0, x1, y1;
+                    if (Pdfium.FPDFPageObj_GetBounds(item, &x0, &y0, &x1, &y1) == 0)
+                        return;
+                    // Only the part that is seen, which is less when it is cut.
+                    var area = ToView(new RectD(x0, y0, x1, y1), around);
+                    if (depth == 0)
+                        area = Cut(item, area);
+                    area = area.Intersect(new RectD(0, 0, shape.Width, shape.Height));
+                    if (!area.IsEmpty)
+                        marks.Add(new PageMark(MarkKind.Picture, area, 0));
+                }
+            }
+
+            RectD ToView(RectD area, Pdfium.Matrix matrix) => shape.ToView(RectOf([Apply(matrix, area.Left, area.Top), Apply(matrix, area.Right, area.Top), Apply(matrix, area.Left, area.Bottom), Apply(matrix, area.Right, area.Bottom)]));
+
+            RectD Cut(nint item, RectD area)
+            {
+                nint clip = Pdfium.FPDFPageObj_GetClipPath(item);
+                for (int i = 0, count = clip == 0 ? 0 : Math.Min(16, Pdfium.FPDFClipPath_CountPaths(clip)); i < count; i++)
+                {
+                    var points = new List<PointD>();
+                    for (int k = 0, parts = Math.Min(200, Pdfium.FPDFClipPath_CountPathSegments(clip, i)); k < parts; k++)
+                    {
+                        float x, y;
+                        if (Pdfium.FPDFPathSegment_GetPoint(Pdfium.FPDFClipPath_GetPathSegment(clip, i, k), &x, &y) != 0)
+                            points.Add(new PointD(x, y));
+                    }
+
+                    if (points.Count > 2 && shape.ToView(RectOf(points)).Intersect(area) is { IsEmpty: false } less)
+                        area = less;
+                }
+
+                return area;
+            }
+
+            void AddPath(nint item, Pdfium.Matrix around)
+            {
+                int fill, stroke;
+                Pdfium.Matrix own;
+                if (Pdfium.FPDFPath_GetDrawMode(item, &fill, &stroke) == 0 || fill == 0 && stroke == 0 || Pdfium.FPDFPageObj_GetMatrix(item, &own) == 0)
+                    return;
+                uint red, green, blue, alpha = 255;
+                int color = fill != 0 && Pdfium.FPDFPageObj_GetFillColor(item, &red, &green, &blue, &alpha) != 0 ? (int)(red << 16 | green << 8 | blue) : 0;
+                bool isFilled = fill != 0 && alpha > 0, isStroked = stroke != 0;
+                if (!isFilled && !isStroked)
+                    return;
+                own = Multiply(own, around);
+                int count = Pdfium.FPDFPath_CountSegments(item);
+                const int most = 4000;
+                var points = new List<PointD>();
+                bool isCurved = false;
+                for (int i = 0; i < Math.Min(count, most); i++)
+                {
+                    nint segment = Pdfium.FPDFPath_GetPathSegment(item, i);
+                    int kind = Pdfium.FPDFPathSegment_GetType(segment);
+                    float x, y;
+                    if (Pdfium.FPDFPathSegment_GetPoint(segment, &x, &y) == 0)
+                        continue;
+                    const int curve = 1, move = 2;
+                    if (kind == move)
+                        Close(false);
+                    points.Add(shape.ToView(Apply(own, x, y)));
+                    isCurved |= kind == curve;
+                    if (Pdfium.FPDFPathSegment_GetClose(segment) != 0)
+                        Close(true);
+                }
+
+                Close(false);
+
+                void Close(bool closed)
+                {
+                    if (points.Count > 1)
+                    {
+                        var area = RectOf(points);
+                        const double thin = 2.5;
+                        bool isFlat = !isCurved && (area.Height <= thin || area.Width <= thin), isBox = !isCurved && points.Count is 4 or 5 && points.All(point => (Math.Abs(point.X - area.Left) < 0.1 || Math.Abs(point.X - area.Right) < 0.1) && (Math.Abs(point.Y - area.Top) < 0.1 || Math.Abs(point.Y - area.Bottom) < 0.1));
+                        if (isFlat && Math.Max(area.Width, area.Height) > thin)
+                            marks.Add(new PageMark(MarkKind.Line, area, color));
+                        else if (isBox)
+                        {
+                            if (isFilled)
+                                marks.Add(new PageMark(MarkKind.Area, area, color));
+                            if (isStroked)
+                                marks.AddRange([new(MarkKind.Line, area with { Bottom = area.Top }, 0), new(MarkKind.Line, area with { Top = area.Bottom }, 0), new(MarkKind.Line, area with { Right = area.Left }, 0), new(MarkKind.Line, area with { Left = area.Right }, 0)]);
+                        }
+                        else if (isStroked && !closed && !isCurved && points.Zip(points.Skip(1)).All(pair => Math.Abs(pair.First.X - pair.Second.X) < 0.1 || Math.Abs(pair.First.Y - pair.Second.Y) < 0.1))
+                            marks.AddRange(points.Zip(points.Skip(1)).Select(pair => new PageMark(MarkKind.Line, RectD.Around(pair.First, pair.Second), 0)));
+                        else
+                            marks.Add(new PageMark(MarkKind.Drawing, area, color));
+                    }
+
+                    points.Clear();
+                    isCurved = false;
+                }
+            }
+        }
+    }
+
+    private static RectD RectOf(IReadOnlyList<PointD> points) => new(points.Min(point => point.X), points.Min(point => point.Y), points.Max(point => point.X), points.Max(point => point.Y));
+    private static PointD Apply(Pdfium.Matrix m, double x, double y) => new(m.A * x + m.C * y + m.E, m.B * x + m.D * y + m.F);
+    private static Pdfium.Matrix Multiply(Pdfium.Matrix a, Pdfium.Matrix b) => new()
+    {
+        A = a.A * b.A + a.B * b.C, B = a.A * b.B + a.B * b.D, C = a.C * b.A + a.D * b.C, D = a.C * b.B + a.D * b.D,
+        E = a.E * b.A + a.F * b.C + b.E, F = a.E * b.B + a.F * b.D + b.F
+    };
+
+    /// <summary>A part of a page as a picture.</summary>
+    /// <param name="withText">Without it, words that stand over a photo are left out, because they are written beside it.</param>
+    internal PageImage DrawPart(int index, RectD area, double scale, bool withText)
+    {
+        using (Pdfium.Enter())
+        {
+            var shape = GetShape(index);
+            scale = MostScale(shape with { Width = area.Width, Height = area.Height }, Math.Min(scale, MostScale(shape, scale, 2e9)), 60e6);
+            int left = (int)Math.Floor(area.Left * scale), top = (int)Math.Floor(area.Top * scale);
+            int width = Math.Max(1, (int)Math.Ceiling(area.Right * scale) - left), height = Math.Max(1, (int)Math.Ceiling(area.Bottom * scale) - top);
+            var pixels = new byte[checked(width * height * 4)];
+            nint page = Page(index);
+            var hidden = new List<nint>();
+            try
+            {
+                const int text = 1;
+                for (int i = 0, count = withText ? 0 : Pdfium.FPDFPage_CountObjects(page); i < count; i++)
+                    if (Pdfium.FPDFPage_GetObject(page, i) is var item && Pdfium.FPDFPageObj_GetType(item) == text && Pdfium.FPDFPageObj_SetIsActive(item, 0) != 0)
+                        hidden.Add(item);
+                // In one go, because nobody else may see the page while a part of it is hidden.
+                fixed (byte* first = pixels)
+                {
+                    const int bgrx = 3;
+                    nint bitmap = Pdfium.FPDFBitmap_CreateEx(width, height, bgrx, first, width * 4);
+                    if (bitmap == 0)
+                        throw new OutOfMemoryException();
+                    Pdfium.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, new CULong(0xFFFFFFFF));
+                    Pdfium.FPDF_RenderPageBitmap(bitmap, page, -left, -top, Math.Max(1, (int)Math.Round(shape.Width * scale)), Math.Max(1, (int)Math.Round(shape.Height * scale)), 0, 0);
+                    Pdfium.FPDFBitmap_Destroy(bitmap);
+                }
+            }
+            finally
+            {
+                foreach (nint item in hidden)
+                    Pdfium.FPDFPageObj_SetIsActive(item, 1);
+            }
+
+            return new PageImage(width, height, pixels);
+        }
+    }
 }
 
 /// <summary>Four bytes for each pixel: blue, green, red and one that is not used.</summary>
