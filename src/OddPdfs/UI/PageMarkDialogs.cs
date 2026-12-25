@@ -338,7 +338,7 @@ internal sealed class HeaderFooterDialog : PageMarkDialog
             Choices.Children.Add(Labeled(edge == 0 ? "At the top" : "At the bottom", three, edge == 0 ? 0 : 8));
         }
 
-        var fills = new WrapPanel { Margin = new Thickness(-11, 4, 0, 0) };
+        var fills = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
         foreach (var (name, sign) in ((string, string)[])[("Page number", "{page}"), ("Number of pages", "{pages}"), ("Date", "{date}"), ("Name of the file", "{file}")])
             fills.Children.Add(new ToolButton(null, name, clicked: () => Insert(sign)) { HasFrame = true, ToolTip = T("Puts it where you type"), Margin = new Thickness(0, 0, 4, 0) });
         Choices.Children.Add(fills);
@@ -398,7 +398,7 @@ internal sealed class WatermarkDialog : PageMarkDialog
 
     private WatermarkDialog(FileView view) : base(view, "Watermark", MarkKind.Watermark)
     {
-        var usual = new WrapPanel { Margin = new Thickness(-11, 0, 0, 0) };
+        var usual = new WrapPanel();
         foreach (string words in (string[])["Draft", "Copy", "Confidential", "Sample"])
             usual.Children.Add(new ToolButton(null, words, clicked: () => { _picture = null; _words.Text = T(words); Look(); }) { HasFrame = true, Margin = new Thickness(0, 0, 4, 4) });
         _takePicture = new ToolButton(Icons.Picture, "A picture...", null, ChoosePicture, showText: true);

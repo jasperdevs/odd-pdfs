@@ -158,6 +158,13 @@ internal static class AppThread
         Settle();
     }
 
+    public static void Hover(FrameworkElement element, Point where)
+    {
+        var (top, at) = Place(element, where);
+        top.MouseMove(at);
+        Settle();
+    }
+
     /// <summary>Presses, moves through all of these places, and lets go at the last.</summary>
     public static void Drag(FrameworkElement element, params Point[] places)
     {

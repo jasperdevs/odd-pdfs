@@ -87,20 +87,21 @@ public sealed class PdfDocument : IDisposable
     {
         PdfView view;
         bool isRescued = false;
+        int gone = 0;
         try
         {
             view = new PdfView(source, password);
         }
         catch (PdfFormatException)
         {
-            if (Rescue.Repair(source) is not { } rescued)
+            if (Rescue.Repair(source, out gone) is not { } rescued)
                 throw;
             view = new PdfView(rescued);
             source.Dispose();
             (source, isRescued) = (rescued, true);
         }
 
-        var document = new PdfDocument(source, path, view) { _isRepaired = isRescued, _password = isRescued ? null : password };
+        var document = new PdfDocument(source, path, view) { _isRepaired = isRescued, IsIncomplete = isRescued, LostPages = gone, _password = isRescued ? null : password };
         if (view.IsLocked)
             document.Lock = new PasswordLock(password ?? "", null, view.Rights == Rights.All ? -4 : ToBits(view.Rights));
         return document;
@@ -455,9 +456,18 @@ public sealed class PdfDocument : IDisposable
         _now++;
     }
 
+    /// <summary>The end of the file was missing or broken, as after a download that broke off. What was left of it is shown.</summary>
+    public bool IsIncomplete { get; private init; }
+
+    /// <summary>How many of its pages are gone, or have lost something that was on them.</summary>
+    public int LostPages { get; private init; }
+
     private int _turn;
 
     private PdfView Look(int turn) => new(_file?.IsChanged == true ? new JoinedSource(_source, PdfWriter.WriteChanges(_file)) : _source, _password, _file) { Turn = turn };
+
+    /// <summary>Another version of this file, turned as this one is, to show them beside each other.</summary>
+    public PdfView LookAt(IByteSource other) => new(other) { Turn = _turn };
 
     /// <summary>All pages are shown turned by this, in degrees. That is only a way to look at them, and is not saved.</summary>
     public int Turn

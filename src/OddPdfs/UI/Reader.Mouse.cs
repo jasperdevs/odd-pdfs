@@ -690,14 +690,26 @@ internal sealed partial class Reader
         _file.Edit("Draw", (edit, pages) => Notes.Draw(edit, pages[page], shape, strokes, Ui.ToInk(now.PenColor), now.PenWidth, author: now.Author), Rights.Annotate, onlyNotes: true);
     }
 
+    /// <summary>What someone draws around. Whoever goes along a line, as with a marker, means its letters.</summary>
+    private IReadOnlyList<RectD> AreasToBlackOut()
+    {
+        var area = RectD.Around(_from, _to);
+        var text = _file.Renderer.TextOf(_dragPage);
+        if (area.Width > 2 && text.At(_from, 2) is { } letter && area.Height < text.Areas[letter].Height * 0.7
+            && text.PlaceAt(_from) is { } one && text.PlaceAt(_to) is { } other && one != other
+            && text.LinesOf(Math.Min(one, other), Math.Abs(one - other)) is [var line])
+            return [line.Grow(0.5)];
+        return area.Width > 2 && area.Height > 2 ? [area] : [];
+    }
+
     private void PutShape()
     {
         var area = RectD.Around(_from, _to);
         int page = _dragPage;
         if (_tool == Tool.BlackOut)
         {
-            if (area.Width > 2 && area.Height > 2)
-                _file.AddMarks(page, [area]);
+            if (AreasToBlackOut() is { Count: > 0 } areas)
+                _file.AddMarks(page, areas);
             else
                 Redraw();
             return;

@@ -54,10 +54,10 @@ public static partial class PdfCommands
             Options = [Work.Page, At, Width, Author, .. Work.MakesOne],
             Examples = ["add-picture letter.pdf logo.png --at 20mm,15mm --width 40mm -o letter-logo.pdf"],
         },
-        new("change-note FILE NUMBER", "Changes the text or the place of a note.", InApp(host, "This writing", (run, _) => ChangeNote(run, host), run => run.Has("--text") && (host.AskApp is not null || !IsSimple(TextOf(run)))))
+        new("change-note FILE NUMBER", "Changes the text, the color, or the place of a note.", InApp(host, "This writing", (run, _) => ChangeNote(run, host), run => run.Has("--text") && (host.AskApp is not null || !IsSimple(TextOf(run)))))
         {
-            Options = [new("--text TEXT", "the new text"), At, Width, .. Work.MakesOne],
-            Examples = ["change-note draft.pdf 3 --text \"Done\" -o reviewed.pdf", "change-note draft.pdf 1 --at 72,72 -o reviewed.pdf"],
+            Options = [new("--text TEXT", "the new text"), Color, At, Width, .. Work.MakesOne],
+            Examples = ["change-note draft.pdf 3 --text \"Done\" -o reviewed.pdf", "change-note draft.pdf 2 --color green -o reviewed.pdf", "change-note draft.pdf 1 --at 72,72 -o reviewed.pdf"],
         },
         new("delete-notes FILE [NUMBER...]", "Deletes notes, signatures, and everything else that was put on the pages.", run => DeleteNotes(run, host))
         {
@@ -235,22 +235,26 @@ public static partial class PdfCommands
 
     private static Task ChangeNote(Run run, Host host)
     {
-        if (!run.Has("--text") && !run.Has("--at") && !run.Has("--width"))
-            throw new Mistake("What should change? Add --text, --at, or --width.");
+        if (!run.Has("--text") && !run.Has("--at") && !run.Has("--width") && !run.Has("--color"))
+            throw new Mistake("What should change? Add --text, --color, --at, or --width.");
         return new Work(run, host).OneAsync(run.Words[0], "Change note", Rights.Annotate, (document, edit, pages) =>
         {
             var note = NoteNumber(document, run.Words[1]);
             var shape = document.View.GetShape(note.Page);
             var at = run.Value("--at") is { } place ? Places.Point("--at", place, shape) : new PointD(note.Area.Left, note.Area.Top);
             double scale = run.Value("--width") is { } width ? Places.Length("--width", width, shape.Width) / note.Area.Width : 1;
+            var ink = run.Has("--color") ? Colors.Of(run, "", marks: note.Kind is NoteKind.Highlight or NoteKind.Note) : note.Color;
             if (run.Has("--text") && note.Kind == NoteKind.Text)
             {
                 // Text on the page is drawn, so it is written anew.
-                double size = note.Size > 0 ? note.Size : 12;
-                Notes.Delete(edit, pages[note.Page], note.Reference);
-                Notes.Write(edit, pages[note.Page], shape, new RectD(at.X, at.Y, at.X + RoomFor(TextOf(run), size, run.Has("--width") ? note.Area.Width * scale : null, shape.Width - at.X), at.Y), TextOf(run), note.Color, size, note.Author);
+                Notes.Rewrite(edit, pages[note.Page], shape, note.Reference, new RectD(at.X, at.Y, at.X + RoomFor(TextOf(run), note.Size, run.Has("--width") ? note.Area.Width * scale : null, shape.Width - at.X), at.Y), TextOf(run), ink, note.Size);
                 return;
             }
+
+            if (run.Has("--color") && note is { Kind: NoteKind.Text, IsOurs: false } && !IsSimple(note.Text) && Fields.Shaper is null)
+                throw new Mistake("The letters of this text need the app. Give it another color there.");
+            if (run.Has("--color") && !Notes.Recolor(edit, pages[note.Page], shape, note, ink))
+                throw new Mistake("Pictures, signatures, and some notes of other apps keep their color.");
 
             if (run.Has("--text"))
                 Notes.SetText(edit, note.Reference, TextOf(run));

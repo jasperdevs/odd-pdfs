@@ -289,6 +289,19 @@ internal sealed class PageGrid : Grid
     /// <summary>Chooses these pages once the change that makes them is done.</summary>
     public void SelectNext(IEnumerable<int> pages) => _toSelect = [.. pages];
 
+    /// <summary>Chooses only this page, and shows it.</summary>
+    public void GoTo(int page)
+    {
+        if (page < 0 || page >= _sizes.Length)
+            return;
+        _selected.Clear();
+        _selected.Add(page);
+        (_cursor, _from) = (page, page);
+        Reveal(page);
+        _sheet.InvalidateVisual();
+        SelectionChanged?.Invoke();
+    }
+
     public void SelectAll()
     {
         _selected.UnionWith(Enumerable.Range(0, _sizes.Length));

@@ -76,9 +76,9 @@ internal sealed partial class MainWindow
             else if (e.Key != Key.Enter)
                 return;
             else if (Current is { } view && int.TryParse(_page.Text, out int page))
-                view.Reader.JumpTo(Math.Clamp(page, 1, view.File.PageCount) - 1);
+                view.JumpTo(Math.Clamp(page, 1, view.File.PageCount) - 1);
             e.Handled = true;
-            Current?.Reader.KeyTarget.Focus();
+            Current?.KeyTarget.Focus();
             ShowPage();
         };
         _page.GotKeyboardFocus += (_, _) => _page.SelectAll();
@@ -153,7 +153,7 @@ internal sealed partial class MainWindow
         if (Current is not { } view)
             return;
         if (!_page.IsKeyboardFocusWithin)
-            _page.Text = (view.Reader.CurrentPage + 1).ToString(System.Globalization.CultureInfo.CurrentCulture);
+            _page.Text = (view.CurrentPage + 1).ToString(System.Globalization.CultureInfo.CurrentCulture);
         // Four digits need more room than two.
         _page.Width = 34 + 9 * Math.Max(2, view.File.PageCount.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
         _pageCount.Text = "/ " + view.File.PageCount.ToString(System.Globalization.CultureInfo.CurrentCulture);
@@ -258,12 +258,7 @@ internal sealed partial class MainWindow
         var view = _views[index];
         var menu = new ContextMenu { PlacementTarget = _tabs };
         menu.Items.Add(FileView.Entry("Close", () => _ = CloseAsync(view), "Ctrl+W"));
-        menu.Items.Add(FileView.Entry("Close others", async () =>
-        {
-            foreach (var other in _views.Where(other => other != view).ToList())
-                if (!await CloseAsync(other))
-                    return;
-        }, isEnabled: _views.Count > 1));
+        menu.Items.Add(FileView.Entry("Close others", () => _ = CloseAsync([.. _views.Where(other => other != view)]), isEnabled: _views.Count > 1));
         menu.Items.Add(FileView.Entry("Move to a new window", () => MoveToNewWindow(view), isEnabled: _views.Count > 1 && !view.IsBusy));
         if (view.File.Document.Path is { } path)
         {

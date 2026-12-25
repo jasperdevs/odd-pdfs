@@ -499,6 +499,8 @@ internal sealed class SidePanel : Grid
     {
         _replace.IsOn = !_replace.IsOn;
         _replacing.Visibility = _replace.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        // Beside "Replace all" it would be hit by mistake.
+        _blackOut.Visibility = _replace.IsOn ? Visibility.Collapsed : Visibility.Visible;
         if (_replace.IsOn)
             _instead.Focus();
     }
@@ -809,6 +811,8 @@ internal sealed class SidePanel : Grid
         return words.ToString().Trim();
     }
 
+    public event Action<Note>? NoteMenuWanted;
+
     private async Task ReadNotesAsync()
     {
         _notesAreRead = true;
@@ -858,6 +862,12 @@ internal sealed class SidePanel : Grid
                 lines.Children.Add(Ui.Text(about, Sizes.SmallText, quiet: true));
             var content = new DockPanel { Children = { picture.Docked(Dock.Left), lines } };
             var line = new RowButton(content, Ui.T(name) + ": " + text, () => ShowNote(note));
+            line.MouseRightButtonUp += (_, e) =>
+            {
+                e.Handled = true;
+                ShowNote(note);
+                NoteMenuWanted?.Invoke(note);
+            };
             _noteRows.Add((note, line));
             _notes.Children.Add(line);
         }

@@ -169,8 +169,7 @@ internal sealed partial class Reader
                     return;
                 }
 
-                Notes.Place(edit, old.Reference, shape, place);
-                Notes.SetText(edit, old.Reference, text);
+                Notes.Rewrite(edit, pages[typing.Page], shape, old.Reference, place, text, old.Color, old.Size > 0 ? old.Size : 12);
             }, Rights.Annotate, onlyNotes: true);
             return;
         }

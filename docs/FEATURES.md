@@ -22,7 +22,8 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Chapter, Add a chapter, Add a chapter in it | `oddpdfs add-chapter`, with `--in` for a part of another one |
 | Rename, Let it lead to where I am, Move up, Move down, Move into the one above, Move out | `oddpdfs change-chapter` |
 | Delete chapter | `oddpdfs delete-chapters` |
-| Link | `oddpdfs add-link` |
+| Link, Change link | `oddpdfs add-link`, after `oddpdfs delete-links` when there is one already |
+| Copy address | `oddpdfs links` prints the addresses |
 | Remove link | `oddpdfs delete-links` |
 | Form fields, Choices | `oddpdfs add-field` and `oddpdfs change-field` |
 | Delete field | `oddpdfs delete-fields` |
@@ -49,7 +50,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Strike out | `oddpdfs strike-out` |
 | Note, Add a note here, Previous note, Next note | `oddpdfs note`, and `oddpdfs notes` for a list |
 | Write text | `oddpdfs write` |
-| Change text | `oddpdfs change-note`, which also moves a note |
+| Change text, Color | `oddpdfs change-note`, which also moves a note |
 | Draw, Shapes, Rectangle, Oval, Line, Arrow | `oddpdfs draw`. A signature that is drawn needs a hand, so a command takes its picture. |
 | Picture | `oddpdfs add-picture` |
 | Stamp | `oddpdfs stamp` |

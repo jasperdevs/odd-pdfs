@@ -132,7 +132,7 @@ internal sealed class SmallerDialog : Dialog
                     var made = document.TrySmaller(way.Options, null, _stop.Token);
                     try
                     {
-                        return (made, new PdfView(made));
+                        return (made, document.LookAt(made));
                     }
                     catch
                     {

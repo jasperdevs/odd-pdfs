@@ -331,6 +331,111 @@ public sealed class UseTests
         Assert.Empty(NotesIn(view.File.Document, 1));
     }));
 
+    /// <summary>What someone wrote and changes later is shown with the new words, and not the old ones made wider.</summary>
+    [Fact]
+    public void Text_that_was_written_is_changed_later() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.Reader.Tool = Tool.Text;
+        ClickPage(view, 1, 200, 560);
+        Type(window, "Hello");
+        Press(window, PhysicalKey.Escape);
+        Wait(100);
+        view.Reader.TypeInto(Assert.Single(NotesIn(view.File.Document, 1)));
+        Press(window, PhysicalKey.End);
+        Type(window, " world abc");
+        Press(window, PhysicalKey.Escape);
+        Wait(200);
+        var note = Assert.Single(NotesIn(view.File.Document, 1));
+        Assert.Equal("Hello world abc", note.Text);
+        Save(window, "use-text-changed-later");
+        // It looks just like the same words typed at once.
+        view.Reader.Tool = Tool.Text;
+        ClickPage(view, 1, 200, 620);
+        Type(window, "Hello world abc");
+        Press(window, PhysicalKey.Escape);
+        Wait(200);
+        var both = NotesIn(view.File.Document, 1);
+        Assert.Equal(both[1].Area.Width, both[0].Area.Width, 1.0);
+        var picture = view.File.Document.View.DrawPage(1, 2);
+        int Ink(RectD area)
+        {
+            int count = 0;
+            for (int y = (int)(area.Top * 2); y < area.Bottom * 2; y++)
+                for (int x = (int)(area.Left * 2); x < area.Right * 2; x++)
+                    count += picture.Pixels[(y * picture.Width + x) * 4] < 128 ? 1 : 0;
+            return count;
+        }
+
+        Assert.True(Ink(both[1].Area) > 100);
+        Assert.InRange(Ink(both[0].Area), Ink(both[1].Area) * 0.9, Ink(both[1].Area) * 1.1);
+    }));
+
+    [Fact]
+    public void Going_along_a_line_blacks_out_its_letters() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        var line = view.File.Document.View.GetText(1).LinesOf(0, 8)[0];
+        view.Reader.Tool = Tool.BlackOut;
+        DragPage(view, 1, (line.Left + 1, line.Middle.Y), (line.Middle.X, line.Middle.Y + 0.5), (line.Right - 1, line.Middle.Y));
+        var mark = Assert.Single(view.File.MarksOf(1));
+        Assert.True(mark.Height >= line.Height * 0.9 && mark.Width > line.Width * 0.8, $"{mark} {line}");
+        // Around something it is what was drawn.
+        DragPage(view, 1, (300, 500), (350, 540), (400, 600));
+        Assert.Equal(100, view.File.MarksOf(1)[1].Height, 2.0);
+        view.File.ClearMarks();
+    }));
+
+    /// <summary>Whoever moves the mouse to the edge wants the scroll bar, also when it went away.</summary>
+    [Fact]
+    public void The_scroll_bar_comes_back_for_the_mouse() => Use(() => With(Copy(), (window, view) =>
+    {
+        OddSnap.App.BringScrollBarsBack();
+        view.Reader.Zoom = 1;
+        Wait(1500);
+        var target = (FrameworkElement)view.Reader.KeyTarget;
+        double right = target.ActualWidth - 4;
+        Hover(target, new Point(right, 200));
+        Wait(150);
+        Save(window, "use-scroll-bar");
+        Drag(target, new Point(right, 200), new Point(right, 300), new Point(right, target.ActualHeight - 5));
+        Wait(200);
+        Assert.True(view.Reader.CurrentPage >= 2, $"page {view.Reader.CurrentPage + 1}");
+        Assert.False(view.Reader.HasSelection);
+    }));
+
+    [Fact]
+    public void A_page_number_works_while_all_pages_are_shown() => Use(() => With(Write("Many.pdf", Samples.Pages([.. Enumerable.Range(1, 90).Select(i => "Page " + i)])), (window, view) =>
+    {
+        view.Organize(true);
+        Wait(200);
+        Press(window, PhysicalKey.G, CommandKey);
+        Type(window, "60");
+        Press(window, PhysicalKey.Enter);
+        Wait(200);
+        Assert.Equal(59, view.CurrentPage);
+        Save(window, "use-organizer-page");
+        Press(window, PhysicalKey.G, CommandKey);
+        Type(window, "9999");
+        Press(window, PhysicalKey.Enter);
+        Wait(100);
+        Assert.Equal(89, view.CurrentPage);
+        Assert.Contains(Inside<System.Windows.Controls.TextBox>(window), box => box.Text == "90");
+    }));
+
+    [Fact]
+    public void Files_to_merge_are_dragged_to_another_place() => Use(() => With(Copy(), (window, _) =>
+    {
+        string[] files = [.. new[] { "a.pdf", "b.pdf", "c.pdf" }.Select(name => Write(name, Samples.Pages(name)))];
+        var dialog = MergeDialog.ForTest(window, files);
+        dialog.Show();
+        Wait(100);
+        Drag(dialog.List, new Point(80, 18), new Point(80, 40), new Point(80, 90));
+        Assert.Equal([files[1], files[2], files[0]], dialog.Files);
+        Save(dialog, "use-merge-dragged");
+        dialog.Close();
+    }));
+
     [Fact]
     public void Text_that_was_typed_stays_after_escape() => Use(() => With(Copy(), (window, view) =>
     {
@@ -418,6 +523,17 @@ public sealed class UseTests
         Save(window, "use-many-tabs-small");
         double right = all.TransformToAncestor(window).Transform(new Point(all.ActualWidth, 0)).X;
         Assert.InRange(right, 100, 560);
+    }));
+
+    [Fact]
+    public void Names_that_differ_in_the_middle_can_be_told_apart() => Use(() => With(Copy(), (window, view) =>
+    {
+        Finish(window.OpenAsync([.. new[] { "Book of recipes 100 for every day", "Book of recipes 3000 for every day" }.Concat(Enumerable.Range(1, 6).Select(i => i + " more")).Select(name => Write(name + ".pdf", Samples.Pages(name)))]));
+        Wait(200);
+        var shown = Inside<System.Windows.Controls.TextBlock>(window).Select(text => text.Text).Where(text => text.StartsWith("Book", StringComparison.Ordinal) || text.StartsWith('…')).ToList();
+        Save(window, "use-tabs-alike");
+        Assert.Equal(2, shown.Count);
+        Assert.Equal(2, shown.Distinct().Count());
     }));
 
     [Fact]
@@ -735,6 +851,14 @@ public sealed class UseTests
         Assert.Contains("Empty.pdf", message);
         Assert.Contains("Text.pdf", message);
         Assert.Contains("gone.pdf", message);
+        told.Clear();
+        Finish(window.OpenAsync([Folder]));
+        Assert.Contains("This is a folder", Assert.Single(told));
+        told.Clear();
+        // A download that broke off: empty pages are not shown as if nothing had been on them.
+        var whole = Samples.Pages("One", "Two", "Three");
+        Finish(window.OpenAsync([Write("Half.pdf", whole[..whole.AsSpan().IndexOf("(Two)"u8)])]));
+        Assert.Contains("2 pages are empty", Assert.Single(told));
         CloseWithoutSaving(window);
     });
 
@@ -755,6 +879,24 @@ public sealed class UseTests
         Until(() => !window.IsVisible, "closing");
         Assert.Equal((300d, 400d), Read(path, document => document.View.GetSize(0)));
         Assert.Equal([path], SettingsStore.Now.OpenFiles);
+    });
+
+    /// <summary>Whoever cancels one of the questions still has all files with their changes.</summary>
+    [Fact]
+    public void Cancel_while_closing_keeps_every_file() => Use(() =>
+    {
+        var window = OpenWindow(Write("One.pdf", Samples.Pages("One")), Write("Two.pdf", Samples.Pages("Two")));
+        foreach (var view in window.Views)
+            view.File.Edit("Turn", (edit, pages) => Pages.Rotate(edit, pages[0], 90));
+        int asked = 0;
+        Question.AnswerInstead = (_, _, _) => asked++ == 0 ? 1 : 0;
+        window.Close();
+        Wait(200);
+        Assert.Equal(2, asked);
+        Assert.True(window.IsVisible);
+        Assert.Equal(2, window.Views.Count);
+        Assert.All(window.Views, view => Assert.True(view.File.Document.IsUnsaved));
+        CloseWithoutSaving(window);
     });
 
     [Fact]

@@ -185,7 +185,7 @@ internal sealed partial class FileView
         var document = File.Document;
         if (File.MarkCount > 0)
         {
-            int answer = Question.Ask(Owner, "Some places are only marked", T("They are not blacked out yet. Everything under them would stay in the file."), "Cancel", "Save without black-out", "Black out and save");
+            int answer = Question.Ask(Owner, "Some places are only marked", T("They are not blacked out yet. Everything under them would stay in the file.") + "\n\n" + T("Pages with a black-out become pictures, and their other words can still be searched."), "Cancel", "Save without black-out", "Black out and save");
             if (answer == 0 || answer == 2 && !await BlackOutAsync(ask: false))
                 return false;
         }

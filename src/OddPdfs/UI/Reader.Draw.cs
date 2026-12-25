@@ -281,6 +281,8 @@ internal sealed partial class Reader
             switch (_tool)
             {
                 case Tool.BlackOut:
+                    if (AreasToBlackOut() is [var marked])
+                        area = new Rect(place.X + marked.Left * _scale, place.Y + marked.Top * _scale, marked.Width * _scale, marked.Height * _scale);
                     drawing.DrawRectangle(Paint(Color.FromArgb(150, 0, 0, 0)), new Pen(Paint(Color.FromRgb(0xE0, 0x3A, 0x40)), 1.5), area);
                     break;
                 case Tool.Rectangle:

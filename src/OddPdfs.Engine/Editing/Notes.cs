@@ -56,12 +56,46 @@ public static class Notes
                 continue;
             var color = file.Array(dict.Get("C"));
             byte Part(int i) => (byte)Math.Clamp(Math.Round(255 * PdfValues.Number(file.Resolve(color![color.Count == 3 ? i : 0]))), 0, 255);
+            var (ink, size) = found == NoteKind.Text ? LookOfText(file, dict)
+                : (color is { Count: 1 or 3 } ? new Ink(Part(0), Part(1), Part(2)) : default, file.Number(dict.Get("OddSize"), file.Number(file.Dict(dict.Get("BS"))?.Get("W"), 1)));
             notes.Add(new Note(reference, page, found, shape.ToView(Fields.Rect(file.Array(dict.Get("Rect")))), file.Text(dict.Get("Contents")) ?? "", file.Text(dict.Get("T")) ?? "",
-                color is { Count: 1 or 3 } ? new Ink(Part(0), Part(1), Part(2)) : default, file.Number(dict.Get("OddSize"), file.Number(file.Dict(dict.Get("BS"))?.Get("W"), 1)), dict.ContainsKey("OddSize"), ReadDate(file.Text(dict.Get("M"))),
+                ink, size, dict.ContainsKey("OddSize"), ReadDate(file.Text(dict.Get("M"))),
                 found is NoteKind.Highlight or NoteKind.Underline or NoteKind.StrikeOut ? Quads(file.Array(dict.Get("QuadPoints")), shape) : []));
         }
 
         return notes;
+    }
+
+    /// <summary>For text the color of the note is what is behind it. How the letters look is written somewhere else.</summary>
+    private static (Ink Color, double Size) LookOfText(PdfFile file, PdfDict note)
+    {
+        var (_, said, fill) = Fields.LookOf(file.Text(note.Get("DA")) ?? "");
+        double size = file.Number(note.Get("OddSize"), said > 0 ? said : 12);
+        // Someone may have made it larger with the mouse.
+        if (note.ContainsKey("OddSize") && file.Resolve(file.Dict(note.Get("AP"))?.Get("N")) is PdfStream look)
+        {
+            RectD now = Fields.Rect(file.Array(note.Get("Rect"))), drawn = Fields.Rect(file.Array(look.Dict.Get("BBox")));
+            double scale = drawn.Width * drawn.Height > 0 ? Math.Sqrt(now.Width * now.Height / (drawn.Width * drawn.Height)) : 1;
+            if (Math.Abs(scale - 1) > 0.02)
+                size = Math.Round(size * scale, 1);
+        }
+
+        return (InkOf(fill), Math.Clamp(size, 1, 1000));
+    }
+
+    /// <summary>A color as it is written in a file: "1 0 0 rg", "0.5 g", or "0 0 0 1 k".</summary>
+    private static Ink InkOf(string fill)
+    {
+        var parts = fill.Split(' ');
+        double At(int i) => double.TryParse(parts[i], CultureInfo.InvariantCulture, out double value) ? Math.Clamp(value, 0, 1) : 0;
+        static byte Byte(double value) => (byte)Math.Round(value * 255);
+        return parts.Length switch
+        {
+            2 => new Ink(Byte(At(0)), Byte(At(0)), Byte(At(0))),
+            4 => new Ink(Byte(At(0)), Byte(At(1)), Byte(At(2))),
+            5 => new Ink(Byte((1 - At(0)) * (1 - At(3))), Byte((1 - At(1)) * (1 - At(3))), Byte((1 - At(2)) * (1 - At(3)))),
+            _ => default
+        };
     }
 
     private static List<RectD> Quads(PdfArray? points, PageShape shape)
@@ -354,6 +388,110 @@ public static class Notes
         dict.Remove("RC");
         dict["M"] = PdfString.Date(DateTimeOffset.Now);
     }
+
+    /// <summary>
+    /// Text on a page with other words, another color or size. It stays the same note, with its answers and its author, and
+    /// gets a new picture: every reader shows that and not the words that are written beside it.
+    /// </summary>
+    /// <param name="area">Its upper left corner and how wide it may be.</param>
+    public static void Rewrite(PdfFile.Edit edit, PdfRef page, PageShape shape, PdfRef note, RectD area, string text, Ink color, double size)
+    {
+        var before = edit.Dict(note)!;
+        double width = PdfValues.Number(edit.Get(edit.Dict(before.Get("BS"))?.Get("W")), 1);
+        string? behind = before.ContainsKey("OddSize") ? null : Fields.ColorOf(edit.Array(before.Get("C")), false);
+        bool hasLine = !before.ContainsKey("OddSize") && before.ContainsKey("BS") && width > 0;
+        // Some programs draw a line from the text to what it is about. It becomes a note of its own.
+        var line = (edit.Array(before.Get("CL")) ?? []).Select(value => PdfValues.Number(edit.Get(value))).Chunk(2).Where(pair => pair.Length == 2).Select(pair => shape.ToView(new PointD(pair[0], pair[1]))).ToList();
+        if (line.Count > 1 && shape.Rotation == 0 && edit.Array(before.Get("RD")) is { Count: 4 } inside)
+        {
+            double Side(int i) => PdfValues.Number(edit.Get(inside[i]));
+            area = new RectD(area.Left + Side(0), area.Top + Side(3), Math.Max(area.Left + Side(0) + size * 2, area.Right - Side(2)), area.Bottom);
+        }
+
+        var made = Write(edit, page, shape, area, text, color, size);
+        var drawn = edit.Dict(made)!;
+        if ((behind is not null || hasLine) && edit.Get(edit.Dict(drawn.Get("AP"))!.Get("N")) is PdfStream words)
+        {
+            var box = Fields.Rect(edit.Array(words.Dict.Get("BBox")));
+            if (!hasLine)
+                width = 0;
+            var about = new PdfDict(words.Dict);
+            about.Remove("Filter");
+            string paint = (behind is not null, hasLine) switch { (true, true) => "B", (true, false) => "f", _ => "S" };
+            var all = Encoding.Latin1.GetBytes($"q {behind} {color.Stroke} {N(width)} w {N(width / 2)} {N(width / 2)} {N(box.Width - width)} {N(box.Height - width)} re {paint} Q\n");
+            edit.ChangeDict(made)["AP"] = new PdfDict { ["N"] = edit.Add(PdfStream.Packed([.. all, .. edit.Unpack(words)], about)) };
+            drawn = edit.Dict(made)!;
+        }
+
+        for (int i = 1; i < line.Count; i++)
+            Shape(edit, page, shape, i == 1 ? NoteKind.Arrow : NoteKind.Line, line[i], line[i - 1], color, Math.Max(width, 1));
+        var dict = edit.ChangeDict(note);
+        foreach (string key in (string[])["AP", "Rect", "DA"])
+            dict[key] = drawn.Get(key);
+        if (behind is null && !hasLine)
+            foreach (string key in (string[])["OddSize", "OddColor", "IT", "Border"])
+                dict[key] = drawn.Get(key);
+        foreach (string key in (string[])["RC", "DS", "CL", "RD", "LE"])
+            dict.Remove(key);
+        dict["Contents"] = PdfString.Text(text);
+        dict["M"] = PdfString.Date(DateTimeOffset.Now);
+        Delete(edit, page, made);
+    }
+
+    /// <summary>Gives a note another color. Pictures and signatures keep theirs.</summary>
+    /// <returns>False when nobody knows how to draw this one again.</returns>
+    public static bool Recolor(PdfFile.Edit edit, PdfRef page, PageShape shape, Note note, Ink color)
+    {
+        if (!HasColor(note))
+            return false;
+        if (note.Kind == NoteKind.Text && !note.IsOurs)
+        {
+            Rewrite(edit, page, shape, note.Reference, note.Area, note.Text, color, note.Size);
+            return true;
+        }
+
+        var dict = edit.ChangeDict(note.Reference);
+        var before = (Color: dict.Get("C"), Look: dict.Get("AP"));
+        if (note.Kind == NoteKind.Text)
+        {
+            var (_, size, _) = Fields.LookOf(edit.Text(dict.Get("DA")) ?? "");
+            dict["DA"] = PdfString.Text($"/Helv {N(size)} Tf {color.Fill}");
+            dict["OddColor"] = color.Array;
+        }
+        else
+        {
+            dict["C"] = color.Array;
+        }
+
+        dict["M"] = PdfString.Date(DateTimeOffset.Now);
+        // One of ours names its color in the drawing, and everything else about it stays as it is.
+        if (note.IsOurs && edit.Get(edit.Dict(before.Look)?.Get("N")) is PdfStream look)
+        {
+            string old = Encoding.Latin1.GetString(edit.Unpack(look)), now = old.Replace(note.Color.Fill, color.Fill).Replace(note.Color.Stroke, color.Stroke);
+            if (now != old || note.Color == color || note.Kind == NoteKind.Text)
+            {
+                var about = new PdfDict(look.Dict);
+                about.Remove("Filter");
+                dict["AP"] = new PdfDict { ["N"] = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes(now), about)) };
+                return true;
+            }
+        }
+
+        var owner = edit.ChangeDict(page);
+        var there = owner.Get("Annots");
+        bool isDrawn = Draw(edit, page, note.Reference);
+        // What was drawn for its picture only does not stay on the page.
+        foreach (var extra in (edit.Array(edit.Dict(page)!.Get("Annots")) ?? []).OfType<PdfRef>().Except((edit.Array(there) ?? []).OfType<PdfRef>()).ToList())
+            edit.Set(extra, null);
+        edit.ChangeDict(page)["Annots"] = there;
+        if (!isDrawn)
+            edit.ChangeDict(note.Reference)["C"] = before.Color;
+        return isDrawn;
+    }
+
+    /// <summary>Whether its color can be changed.</summary>
+    public static bool HasColor(Note note) => note.Kind is NoteKind.Highlight or NoteKind.Underline or NoteKind.StrikeOut or NoteKind.Ink or NoteKind.Text or NoteKind.Rectangle or NoteKind.Oval or NoteKind.Line or NoteKind.Arrow
+        || note.Kind == NoteKind.Note && note.IsOurs;
 
     /// <summary>Moves it, and makes it as large as this area. Its picture goes along, which is what the standard says.</summary>
     public static void Place(PdfFile.Edit edit, PdfRef note, PageShape shape, RectD area)

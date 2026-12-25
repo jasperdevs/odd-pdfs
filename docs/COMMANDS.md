@@ -52,7 +52,7 @@ Made from the commands themselves. Don't edit it by hand.
 | [`write`](#write) | Writes text on a page. |
 | [`draw`](#draw) | Draws a rectangle, an oval, a line, or an arrow, or draws with the pen. |
 | [`add-picture`](#add-picture) | Puts a picture on a page. |
-| [`change-note`](#change-note) | Changes the text or the place of a note. |
+| [`change-note`](#change-note) | Changes the text, the color, or the place of a note. |
 | [`delete-notes`](#delete-notes) | Deletes notes, signatures, and everything else that was put on the pages. |
 | [`export`](#export) | Makes a Word file, Markdown, text, or tables of a PDF. |
 | [`info`](#info) | Shows what a file says about itself. |
@@ -1311,7 +1311,7 @@ oddpdfs add-picture letter.pdf logo.png --at 20mm,15mm --width 40mm -o letter-lo
 
 ## change-note
 
-Changes the text or the place of a note.
+Changes the text, the color, or the place of a note.
 
 ```
 oddpdfs change-note FILE NUMBER
@@ -1320,6 +1320,7 @@ oddpdfs change-note FILE NUMBER
 | Option | |
 |---|---|
 | `--text TEXT` | the new text |
+| `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
 | `--at X,Y` | where, from the top left: 72,100 in points, 20mm,30mm, 1in,2in, or 50%,90% |
 | `--width LENGTH` | how wide, such as 150, 50mm, or 30% |
 | `-o, --output PATH` | where the result goes. - writes to a pipe |
@@ -1332,6 +1333,7 @@ oddpdfs change-note FILE NUMBER
 
 ```
 oddpdfs change-note draft.pdf 3 --text "Done" -o reviewed.pdf
+oddpdfs change-note draft.pdf 2 --color green -o reviewed.pdf
 oddpdfs change-note draft.pdf 1 --at 72,72 -o reviewed.pdf
 ```
 

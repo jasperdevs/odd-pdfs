@@ -142,6 +142,61 @@ public class EditingTests
         Assert.Equal(document.InkIn(0, new RectD(190, 160, 210, 172)), saved.InkIn(0, new RectD(190, 160, 210, 172)));
     }
 
+    /// <summary>Other words, another color, and larger letters are what every reader shows, and it stays the same note.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(90)]
+    public void TextOnThePageIsWrittenAnew(int degrees)
+    {
+        using var document = Samples.Open(Samples.Turned(degrees));
+        var shape = document.View.GetShape(0);
+        var red = new Ink(200, 30, 40);
+        document.Change("Text", edit => Notes.Write(edit, document.PageList[0], shape, new RectD(20, 80, 80, 100), "Hello", red, 14, "Jane"), onlyNotes: true);
+        var note = Assert.Single(document.GetNotes(0));
+        Assert.Equal((red, 14, "Jane"), (note.Color, note.Size, note.Author));
+        document.Change("Text", edit => Notes.Rewrite(edit, document.PageList[0], shape, note.Reference, new RectD(20, 80, 250, 100), "Hello world abc", note.Color, note.Size), onlyNotes: true);
+        using var saved = Samples.Open(document.Bytes());
+        var now = Assert.Single(saved.GetNotes(0));
+        Assert.Equal(note.Reference, Assert.Single(document.GetNotes(0)).Reference);
+        Assert.Equal(("Hello world abc", red, 14, "Jane"), (now.Text, now.Color, now.Size, now.Author));
+        // The drawing itself has the new words.
+        saved.Change("Fix", edit => Notes.Flatten(edit, saved.PageList[0]));
+        Assert.Contains("Hello world abc", saved.TextOf(0));
+
+        // Twice as large with the mouse, and then changed: the letters stay as large as they are.
+        document.Change("Size", edit => Notes.Place(edit, note.Reference, shape, new RectD(20, 80, 20 + now.Area.Width * 2, 80 + now.Area.Height * 2)));
+        Assert.Equal(28, Assert.Single(document.GetNotes(0)).Size, 1.0);
+    }
+
+    [Fact]
+    public void NotesGetAnotherColor()
+    {
+        using var document = Samples.Open(Samples.Pages("Hello there"));
+        var shape = document.View.GetShape(0);
+        Ink yellow = new(255, 216, 77), green = new(0, 160, 40);
+        document.Change("Notes", edit =>
+        {
+            var page = document.PageList[0];
+            Notes.Mark(edit, page, shape, NoteKind.Highlight, [new RectD(20, 150, 120, 170)], yellow, "Kept", "Jane");
+            Notes.Draw(edit, page, shape, [[new(20, 220), new(60, 220), new(100, 220)]], yellow, 8);
+            Notes.Shape(edit, page, shape, NoteKind.Rectangle, new PointD(150, 150), new PointD(200, 200), yellow, 6);
+            Notes.Write(edit, page, shape, new RectD(20, 240, 200, 260), "Written", yellow, 14);
+            Notes.StampDrawing(edit, page, shape, new RectD(150, 230, 250, 270), [[new(0.1, 0.9), new(0.9, 0.1)]], yellow, 0.05, "Signature");
+        }, onlyNotes: true);
+        var notes = document.GetNotes(0);
+        document.Change("Color", edit =>
+        {
+            foreach (var note in notes)
+                Assert.Equal(note.Kind != NoteKind.Picture, Notes.Recolor(edit, document.PageList[0], shape, note, green));
+        }, onlyNotes: true);
+        using var saved = Samples.Open(document.Bytes());
+        var now = saved.GetNotes(0);
+        Assert.Equal(notes.Select(note => (note.Text, note.Author, note.Area, note.Size)), now.Select(note => (note.Text, note.Author, note.Area, note.Size)));
+        Assert.All(now.Where(note => note.Kind != NoteKind.Picture), note => Assert.Equal(green, note.Color));
+        foreach (var place in (PointD[])[new(70, 160), new(60, 220), new(150, 175)])
+            Assert.Equal((0, 160, 40), saved.ColorAt(0, place.X, place.Y));
+    }
+
     [Fact]
     public void HighlightsSoThatTheTextCanBeRead()
     {

@@ -229,10 +229,14 @@ internal sealed class TabStrip : Grid
             _side.Children.Add(_dot);
             Child = new DockPanel { Children = { _side.Docked(Dock.Right), _title } };
             MouseEnter += (_, _) => Look();
-            MouseLeave += (_, _) => Look();
+            MouseLeave += (_, _) =>
+            {
+                Look();
+                ToolTip = _tip;
+            };
         }
 
-        private string _name = "";
+        private string _name = "", _tip = "";
         private double _fitted = -1;
 
         public string Title => _name;
@@ -247,10 +251,26 @@ internal sealed class TabStrip : Grid
             if (!double.IsInfinity(room) && Math.Abs(room - _fitted) > 0.5)
             {
                 _fitted = room;
-                _title.Text = Fit(_name, room);
+                string text = Fit(_name, room);
+                // Two names that differ in the middle: this one shows where.
+                if (_strip._tabs.Find(tab => tab != this && tab._name != _name && tab._title.Text == text) is { } other)
+                    text = FitAround(_name, _name.Zip(other._name).TakeWhile(pair => pair.First == pair.Second).Count(), room);
+                _title.Text = text;
             }
 
             return base.MeasureOverride(availableSize);
+        }
+
+        /// <summary>The part of a name with this letter in it.</summary>
+        private static string FitAround(string name, int letter, double room)
+        {
+            int start = 0, end = name.Length;
+            string Cut() => (start > 0 ? "…" : "") + name[start..end].Trim() + (end < name.Length ? "…" : "");
+            while (end > letter + 3 && Wide(Cut()) > room)
+                end--;
+            while (start < letter && Wide(Cut()) > room)
+                start++;
+            return Cut();
         }
 
         private static string Fit(string name, double room)
@@ -272,13 +292,14 @@ internal sealed class TabStrip : Grid
 
             return plain[..least].TrimEnd() + "…" + plain[^end..].TrimStart();
 
-            static double Wide(string text)
-            {
-                var block = Ui.Text(text);
-                block.TextWrapping = TextWrapping.NoWrap;
-                block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                return block.DesiredSize.Width;
-            }
+        }
+
+        private static double Wide(string text)
+        {
+            var block = Ui.Text(text);
+            block.TextWrapping = TextWrapping.NoWrap;
+            block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return block.DesiredSize.Width;
         }
 
         private int Index => _strip._tabs.IndexOf(this);
@@ -287,7 +308,7 @@ internal sealed class TabStrip : Grid
         {
             if (_name != title)
                 (_name, _title.Text, _fitted) = (title, title, -1);
-            ToolTip = path ?? title;
+            ToolTip = _tip = path ?? title;
             (_isUnsaved, _isCurrent) = (isUnsaved, isCurrent);
             AutomationProperties.SetName(this, isUnsaved ? Ui.T("{0}, not saved", title) : title);
             AutomationProperties.SetHelpText(this, isCurrent ? Ui.T("On") : "");
@@ -316,7 +337,11 @@ internal sealed class TabStrip : Grid
             if (e.ChangedButton == MouseButton.Middle)
                 _strip.CloseWanted?.Invoke(Index);
             else if (e.ChangedButton == MouseButton.Right)
+            {
+                // It would lie over the menu.
+                ToolTip = null;
                 _strip.MenuWanted?.Invoke(Index);
+            }
             else if (e.ChangedButton == MouseButton.Left)
             {
                 _isPressed = true;

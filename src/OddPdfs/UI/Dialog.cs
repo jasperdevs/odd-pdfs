@@ -240,6 +240,7 @@ internal sealed class Question : Dialog
     {
         var words = Ui.Text(text);
         words.TextWrapping = TextWrapping.NoWrap;
+        words.FontWeight = FontWeights.SemiBold; // as on a button
         words.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
         return words.DesiredSize.Width;
     }

@@ -381,6 +381,9 @@ public sealed class CommandTests : IDisposable
         await _desk.Works("change-note", In("5.pdf"), NumberOf("Really?").ToString(), "--at", "200,100", "-o", In("7.pdf"));
         Assert.Equal(200, (await _desk.Works("notes", In("7.pdf"), "--json")).Json.Single(note => note.GetProperty("text").GetString() == "Really?").GetProperty("area").GetProperty("left").GetDouble(), 1);
 
+        await _desk.Works("change-note", In("5.pdf"), NumberOf("Added").ToString(), "--color", "red", "-o", In("red.pdf"));
+        Assert.Equal("#E03131", (await _desk.Works("notes", In("red.pdf"), "--json")).Json.Single(note => note.GetProperty("text").GetString() == "Added").GetProperty("color").GetString());
+
         await _desk.Works("delete-notes", In("5.pdf"), "1", "-o", In("8.pdf"));
         Assert.Equal(4, (await _desk.Works("notes", In("8.pdf"))).Lines.Length);
         await _desk.Works("delete-notes", In("5.pdf"), "--all", "-o", In("9.pdf"));

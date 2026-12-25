@@ -30,6 +30,12 @@ internal sealed class ToolOptions : Border
     private static readonly string[] MarkColors = ["#FFD84D", "#A6E36B", "#7FD3FF", "#FF9EC4", "#FFB26B"];
     private static readonly string[] PenColors = ["#1A1A1A", "#E03131", "#0B57D0", "#137A3F", "#E4570F", "#7B2FBE"];
 
+    private static readonly string[] MarkNames = ["Yellow", "Green", "Blue", "Pink", "Orange"], PenNames = ["Black", "Red", "Blue", "Green", "Orange", "Purple"];
+
+    /// <summary>The colors that something of this kind is usually made in.</summary>
+    public static IEnumerable<(string Name, string Color)> ColorsFor(NoteKind kind) =>
+        kind is NoteKind.Highlight or NoteKind.Note ? MarkNames.Zip(MarkColors) : PenNames.Zip(PenColors);
+
     private readonly FileView _view;
 
     public ToolOptions(FileView view)
@@ -139,7 +145,7 @@ internal sealed class ToolOptions : Border
 
     private void AddColors(WrapPanel row, string[] colors, string chosen, Action<string> choose)
     {
-        string[] names = colors == MarkColors ? ["Yellow", "Green", "Blue", "Pink", "Orange"] : ["Black", "Red", "Blue", "Green", "Orange", "Purple"];
+        string[] names = colors == MarkColors ? MarkNames : PenNames;
         for (int i = 0; i < colors.Length; i++)
         {
             string color = colors[i];

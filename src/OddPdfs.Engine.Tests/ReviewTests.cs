@@ -31,6 +31,34 @@ public sealed class ReviewTests : IDisposable
         "<</Type/Annot/Subtype/FileAttachment/FS<</F(a.txt)>>/Rect[300 100 320 120]>>"
     ]);
 
+    /// <summary>What another program wrote is changed too, with its own look.</summary>
+    [Fact]
+    public void NotesOfOthersAreChangedAndGetAnotherColor()
+    {
+        using var document = Samples.Open(WithoutPictures());
+        var (shape, purple) = (document.View.GetShape(0), new Ink(123, 47, 190));
+        var before = document.GetNotes(0);
+        var text = before.Single(note => note.Kind == NoteKind.Text);
+        Assert.Equal((new Ink(0, 128, 0), 14), (text.Color, text.Size));
+        document.Change("Text", edit =>
+        {
+            var page = document.PageList[0];
+            Notes.Rewrite(edit, page, shape, text.Reference, text.Area, "Typed anew", text.Color, text.Size);
+            foreach (var note in before.Where(Notes.HasColor).Where(note => note != text))
+                Assert.True(Notes.Recolor(edit, page, shape, note, purple));
+        }, onlyNotes: true);
+        using var saved = Samples.Open(document.Bytes());
+        var after = saved.GetNotes(0);
+        Assert.Equal(before.Select(note => note.Reference.Number), after.Select(note => note.Reference.Number));
+        Assert.Equal("Typed anew", after.Single(note => note.Kind == NoteKind.Text).Text);
+        Assert.Equal((123, 47, 190), saved.ColorAt(0, 101, 90));
+        Assert.Equal(purple, after.Single(note => note.Kind == NoteKind.Ink).Color);
+        Assert.True(saved.InkIn(0, new RectD(195, 70, 245, 105)) > 20);
+        saved.Change("Fix", edit => Notes.Flatten(edit, saved.PageList[0]));
+        Assert.Contains("Typed anew", saved.TextOf(0));
+        Assert.DoesNotContain("Typed on it", saved.TextOf(0));
+    }
+
     [Fact]
     public void WhatHasNoPictureIsDrawnBeforeItBecomesPartOfThePage()
     {

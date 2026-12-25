@@ -10,9 +10,11 @@ internal static class Rescue
 {
     private const long Most = 1L << 30;
 
+    /// <param name="lost">How many pages are gone, or point to something that is.</param>
     /// <returns>Null when there is nothing to rescue.</returns>
-    public static IByteSource? Repair(IByteSource source)
+    public static IByteSource? Repair(IByteSource source, out int lost)
     {
+        lost = 0;
         if (source.Length is < 32 or > Most)
             return null;
         try
@@ -40,6 +42,11 @@ internal static class Rescue
                 foreach (int page in isPage)
                     objects[page] = new PdfDict((PdfDict)objects[page]!) { ["Parent"] = new PdfRef(next) };
             }
+
+            // What is on a page may be in one piece or in several.
+            object? Get(object? value) => value is PdfRef reference ? objects.GetValueOrDefault(reference.Number) : value;
+            lost = isPage.Count(page => ((PdfDict)objects[page]!).Get("Contents") is { } there && (Get(there) is PdfArray parts ? parts.Any(part => Get(part) is not PdfStream) : Get(there) is not PdfStream))
+                + (int)Math.Clamp(PdfValues.Number(Get((Get(((PdfDict)objects[root]!).Get("Pages")) as PdfDict)?.Get("Count"))) - isPage.Count, 0, 100_000);
 
             using var output = new MemoryStream();
             PdfWriter.WriteAll(PdfFile.Of(objects, new PdfRef(root)), output);

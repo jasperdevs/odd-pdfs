@@ -36,6 +36,7 @@ public sealed class Playground
                 _chosen = [];
                 return answer;
             };
+            OddSnap.App.BringScrollBarsBack();
             var first = new UI.MainWindow { Width = 1180, Height = 780 };
             first.Show();
             var waiting = new Queue<string>();

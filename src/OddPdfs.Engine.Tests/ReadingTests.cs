@@ -136,9 +136,11 @@ public class ReadingTests
         int end = packed ? data.AsSpan().LastIndexOf("/XRef"u8) : data.AsSpan().IndexOf("(Three)"u8);
         using var document = Samples.Open(data[..end]);
         Assert.Equal(["One", "Two"], document.Texts()[..2]);
+        Assert.Equal((true, packed ? 0 : 1), (document.IsIncomplete, document.LostPages));
         document.Change("Turn", edit => Editing.Pages.Rotate(edit, document.PageList[0], 90));
         using var again = Samples.Open(document.Bytes());
         Assert.Equal(3, again.View.PageCount);
+        Assert.False(again.IsIncomplete);
     }
 
     [Fact]

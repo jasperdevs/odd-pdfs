@@ -29,6 +29,13 @@ internal sealed partial class FileView
         _middle.Children.Insert(0, _reading.Docked(Dock.Bottom));
         Panel.ReplaceAllWanted += (find, with, whole, exact) => _ = ReplaceAllAsync(find, with, whole, exact);
         Reader.LinkWanted += ChangeLink;
+        Panel.NoteMenuWanted += note =>
+        {
+            var menu = new ContextMenu { PlacementTarget = Panel };
+            AddNoteEntries(menu, note, new PointD(note.Area.Left, note.Area.Top));
+            LocalizationService.ApplyTo(menu);
+            menu.IsOpen = true;
+        };
         Reader.SnapWanted += (page, area) => _ = SnapAsync(page, area);
     }
 
@@ -175,11 +182,7 @@ internal sealed partial class FileView
         var shape = view.GetShape(page);
         if (wanted.IsRemoved)
         {
-            bool isGone = false;
-            File.Edit("Remove link", (edit, pages) => isGone = Links.Remove(edit, pages[page], shape, area));
-            // PDFium also finds addresses that are only written there.
-            if (!isGone)
-                Say(T("This is an address in the text. It works as a link because of how it is written."));
+            RemoveLink(page, area);
             return;
         }
 
@@ -187,6 +190,15 @@ internal sealed partial class FileView
             File.Edit("Link", (edit, pages) => Links.Add(edit, pages[page], shape, area, address));
         else if (wanted.Page is { } target)
             File.Edit("Link", (edit, pages) => Links.Add(edit, pages[page], shape, area, pages[target], view.GetShape(target)));
+    }
+
+    private void RemoveLink(int page, RectD area)
+    {
+        var shape = File.Document.View.GetShape(page);
+        bool isGone = false;
+        // PDFium also finds addresses that are only written there.
+        if (File.Edit("Remove link", (edit, pages) => isGone = Links.Remove(edit, pages[page], shape, area)) && !isGone)
+            Say(T("This is an address in the text. It works as a link because of how it is written."));
     }
 
     // Cropping

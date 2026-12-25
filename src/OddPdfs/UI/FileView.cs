@@ -241,6 +241,19 @@ internal sealed partial class FileView : Grid
         StateChanged?.Invoke();
     }
 
+    /// <summary>The page that is read, or the one that is chosen while all of them are shown.</summary>
+    public int CurrentPage => _organizer is { Selected: [var first, ..] } ? first : Reader.CurrentPage;
+
+    public UIElement KeyTarget => _organizer?.KeyTarget ?? Reader.KeyTarget;
+
+    public void JumpTo(int page)
+    {
+        if (_organizer is { } organizer)
+            organizer.GoTo(page);
+        else
+            Reader.JumpTo(page);
+    }
+
     private Border OrganizerBar(PageGrid grid)
     {
         var turnLeft = new ToolButton(Icons.RotateLeft, "Turn left", null, () => Turn(-90));
@@ -261,6 +274,7 @@ internal sealed partial class FileView : Grid
         }
 
         grid.SelectionChanged += Update;
+        grid.SelectionChanged += () => StateChanged?.Invoke();
         Update();
         var left = new WrapPanel();
         foreach (var button in (UIElement[])[insert, extract, split, turnLeft, turnRight, copy, delete, smaller, larger])
@@ -315,6 +329,38 @@ internal sealed partial class FileView : Grid
         };
     }
 
+    /// <summary>What can be done with a note, on the page and in the list of them.</summary>
+    public void AddNoteEntries(ItemsControl menu, Note note, PointD at)
+    {
+        if (note.Kind == NoteKind.Text)
+            menu.Items.Add(Entry("Change text", () => Reader.TypeInto(note)));
+        else
+            menu.Items.Add(Entry(note.Text.Length > 0 ? "Read note" : "Write a note on it", () => WriteNote(note.Page, at, note)));
+        if (Notes.HasColor(note))
+        {
+            var colors = Entry("Color", () => { });
+            foreach (var (name, color) in ToolOptions.ColorsFor(note.Kind))
+            {
+                var ink = Ui.ToInk(color);
+                var entry = Entry(name, () => Recolor(note, ink));
+                entry.Icon = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = Theme.Brush(Ui.ToColor(color)) };
+                colors.Items.Add(entry);
+            }
+
+            menu.Items.Add(colors);
+        }
+
+        menu.Items.Add(Entry("Delete", () => { Reader.SelectNote(note); Reader.DeleteNote(); }, "Del"));
+    }
+
+    private void Recolor(Note note, Ink color)
+    {
+        var shape = File.Document.View.GetShape(note.Page);
+        bool isDone = false;
+        if (File.Edit("Color", (edit, pages) => isDone = Notes.Recolor(edit, pages[note.Page], shape, note, color), Rights.Annotate, onlyNotes: true) && !isDone)
+            Say(T("Another app made this one, and its color can't be changed here."));
+    }
+
     private void ShowMenu(int page, PointD at, Note? note)
     {
         var menu = new ContextMenu { PlacementTarget = Reader.KeyTarget };
@@ -335,11 +381,16 @@ internal sealed partial class FileView : Grid
 
         if (note is not null)
         {
-            if (note.Kind == NoteKind.Text)
-                Add("Change text", () => Reader.TypeInto(note));
-            else
-                Add(note.Text.Length > 0 ? "Read note" : "Write a note on it", () => WriteNote(page, at, note));
-            Add("Delete", Reader.DeleteNote, "Del");
+            AddNoteEntries(menu, note, at);
+            menu.Items.Add(new Separator());
+        }
+        else if (File.Document.View.GetLinks(page).LastOrDefault(link => link.Area.Contains(at)) is { } link)
+        {
+            Add(link.Page >= 0 ? Ui.T("Go to page {0}", link.Page + 1) : "Open link", () => Follow(link));
+            if (link.Address is { } address)
+                Add("Copy address", () => _ = CopyAddressAsync(address));
+            Add("Change link...", () => ChangeLink(page, link.Area, link));
+            Add("Remove link", () => RemoveLink(page, link.Area));
             menu.Items.Add(new Separator());
         }
 
@@ -350,6 +401,12 @@ internal sealed partial class FileView : Grid
         Add("Copy a part as a picture", () => Use(Tool.Snap));
         LocalizationService.ApplyTo(menu);
         menu.IsOpen = true;
+    }
+
+    private async Task CopyAddressAsync(string address)
+    {
+        await Copying.SetText(address.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) ? address[7..] : address);
+        Say(T("Copied"));
     }
 
     private void Follow(PageLink link)

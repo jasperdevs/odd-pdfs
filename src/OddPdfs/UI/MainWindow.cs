@@ -238,6 +238,7 @@ internal sealed partial class MainWindow : Window
     public async Task OpenAsync(IReadOnlyList<string> paths, bool isReopening = false)
     {
         var problems = new List<string>();
+        var broken = new List<(string Name, int Lost)>();
         _opening++;
         Update();
         try
@@ -249,6 +250,12 @@ internal sealed partial class MainWindow : Window
                 try
                 {
                     path = Path.GetFullPath(given);
+                    if (Directory.Exists(path))
+                    {
+                        problems.Add(Path.GetFileName(path) + ": " + T("This is a folder. Open the files that are in it."));
+                        continue;
+                    }
+
                     if (All.Reverse().Select(window => (Window: window, View: window._views.Find(view => view.File.Document.Path is { } open && SettingsStore.IsSame(open, path)))).FirstOrDefault(found => found.View is not null) is { View: { } there } where)
                     {
                         where.Window.Select(where.Window._views.IndexOf(there));
@@ -260,6 +267,8 @@ internal sealed partial class MainWindow : Window
                     if (await ReadAsync(path) is not { } document)
                         continue;
                     var view = Add(document, Path.GetFileName(path));
+                    if (document.IsIncomplete)
+                        broken.Add((Path.GetFileName(path), document.LostPages));
                     var before = SettingsStore.Find(path);
                     view.Reader.StartAt(Math.Min(before?.Page ?? 0, view.File.PageCount - 1), before?.Down ?? 0, before?.Zoom ?? SettingsStore.Now.DefaultZoom);
                     if (!isReopening)
@@ -288,6 +297,12 @@ internal sealed partial class MainWindow : Window
             SettingsStore.Save();
         if (problems.Count > 0)
             Question.Tell(this, problems.Count == 1 ? "This file could not be opened" : "Some files could not be opened", string.Join("\n", problems.Take(8)));
+        // Empty pages look as if nothing had ever been on them, so this has to be said, and not only for a moment.
+        if (broken.Any(file => file.Lost > 0))
+            Question.Tell(this, "A part of this file is missing", string.Join("\n", broken.Where(file => file.Lost > 0).Take(8).Select(file => Ui.Count(file.Lost, "1 page is empty, gone, or not complete", "{0} pages are empty, gone, or not complete") + (broken.Count > 1 ? ": " + file.Name : ".")))
+                + "\n\n" + T("This happens when a download breaks off. Get the file again if you can."));
+        else if (broken.Count > 0)
+            Current?.Say(T("The end of this file was damaged. All of its pages are here."));
     }
 
     /// <returns>Null when someone does not know the password.</returns>
@@ -437,21 +452,37 @@ internal sealed partial class MainWindow : Window
         SettingsStore.Remember(path, page, down, view.Reader.Zoom);
     }
 
-    /// <returns>False when it stays open.</returns>
-    public async Task<bool> CloseAsync(FileView view)
+    /// <summary>Asks what to do with the changes. Nothing is closed yet.</summary>
+    /// <returns>False when it should stay open.</returns>
+    private async Task<bool> MayCloseAsync(FileView view)
     {
         if (view.IsBusy)
             return false;
         view.Reader.EndTyping();
         view.Reader.FinishStrokes();
-        if (view.File.Document.IsUnsaved || view.File.MarkCount > 0)
-        {
-            Select(_views.IndexOf(view));
-            int answer = Question.Ask(this, "Save the changes?", Ui.T("{0} was changed. Without saving, that is lost.", view.File.Title), "Cancel", "Don't save", "Save");
-            if (answer == 0 || answer == 2 && !await view.SaveAsync())
-                return false;
-        }
+        if (!view.File.Document.IsUnsaved && view.File.MarkCount == 0)
+            return true;
+        Select(_views.IndexOf(view));
+        int answer = Question.Ask(this, "Save the changes?", Ui.T("{0} was changed. Without saving, that is lost.", view.File.Title), "Cancel", "Don't save", "Save");
+        return answer == 1 || answer == 2 && await view.SaveAsync();
+    }
 
+    /// <returns>False when it stays open.</returns>
+    public Task<bool> CloseAsync(FileView view) => CloseAsync([view]);
+
+    /// <summary>First all questions, then everything is closed. Whoever cancels one of them still has every file.</summary>
+    private async Task<bool> CloseAsync(IReadOnlyList<FileView> views)
+    {
+        foreach (var view in views)
+            if (!await MayCloseAsync(view))
+                return false;
+        foreach (var view in views.Where(_views.Contains))
+            CloseNow(view);
+        return true;
+    }
+
+    private void CloseNow(FileView view)
+    {
         Remember(view);
         SettingsStore.Save();
         if (view.File.Document.Path is { } closed)
@@ -459,7 +490,6 @@ internal sealed partial class MainWindow : Window
         view.StopReading();
         TakeOut(view);
         view.File.Dispose();
-        return true;
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
@@ -483,9 +513,9 @@ internal sealed partial class MainWindow : Window
             now.IsMaximized = WindowState == WindowState.Maximized;
             if (WindowState == WindowState.Normal)
                 (now.WindowWidth, now.WindowHeight) = (Math.Max(MinWidth, ActualWidth), Math.Max(MinHeight, ActualHeight));
-            // First those that ask something. The others stay, in case someone cancels.
-            foreach (var view in _views.Where(view => view.File.Document.IsUnsaved || view.File.MarkCount > 0).ToList())
-                if (!await CloseAsync(view))
+            // Nothing is closed before the last answer, so whoever cancels still has every file with its changes.
+            foreach (var view in _views.ToList())
+                if ((!view.IsBusy || view.File.Document.IsUnsaved || view.File.MarkCount > 0) && !await MayCloseAsync(view))
                     return;
             foreach (var view in _views)
                 Remember(view);

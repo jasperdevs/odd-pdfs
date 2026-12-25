@@ -99,8 +99,10 @@ internal sealed class MergeDialog : Dialog
 {
     private readonly MainWindow _window;
     private readonly List<string> _files = [];
-    private readonly StackPanel _list = new();
+    private readonly StackPanel _list = new() { Background = System.Windows.Media.Brushes.Transparent };
     private readonly Wpf.Ui.Controls.Button _merge;
+    private const double RowHeight = 36;
+    private int _carried = -1;
 
     private MergeDialog(MainWindow window, IEnumerable<string> files) : base(window, "Merge files", 520)
     {
@@ -111,6 +113,34 @@ internal sealed class MergeDialog : Dialog
         _merge = WindowParts.Answer("Merge", Merge, does: true);
         _merge.IsDefault = true;
         Build(WindowParts.Row(4, add, CopyAsCommand(() => Copied.Merge(_files))), WindowParts.Answer("Cancel", Close, cancels: true), _merge);
+        _list.MouseLeftButtonDown += (_, e) =>
+        {
+            int row = (int)(e.GetPosition(_list).Y / RowHeight);
+            if (row >= _files.Count || _files.Count < 2)
+                return;
+            _carried = row;
+            _list.CaptureMouse();
+            ShowFiles();
+        };
+        _list.MouseMove += (_, e) =>
+        {
+            if (_carried < 0)
+                return;
+            int row = Math.Clamp((int)(e.GetPosition(_list).Y / RowHeight), 0, _files.Count - 1);
+            if (row == _carried)
+                return;
+            string file = _files[_carried];
+            _files.RemoveAt(_carried);
+            _files.Insert(row, file);
+            _carried = row;
+            ShowFiles();
+        };
+        _list.MouseLeftButtonUp += (_, _) => _list.ReleaseMouseCapture();
+        _list.LostMouseCapture += (_, _) =>
+        {
+            _carried = -1;
+            ShowFiles();
+        };
         AllowDrop = true;
         DragOver += (_, e) => { e.Handled = true; e.Effects = Dropping.FilesOf(e.Data).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None; };
         Drop += (_, e) => { e.Handled = true; Add(Dropping.FilesOf(e.Data)); };
@@ -131,6 +161,9 @@ internal sealed class MergeDialog : Dialog
         if (first.Length > 0)
             new MergeDialog(window, first).ShowDialog();
     }
+
+    internal IReadOnlyList<string> Files => _files;
+    internal StackPanel List => _list;
 
     internal static MergeDialog ForTest(MainWindow window, IEnumerable<string> files) => new(window, files);
 
@@ -155,7 +188,10 @@ internal sealed class MergeDialog : Dialog
             var down = new ToolButton(Icons.Down, "Down", null, () => Move(number, 1)) { IsEnabled = i < _files.Count - 1 };
             var remove = new ToolButton(Icons.Close, "Remove", null, () => { _files.RemoveAt(number); ShowFiles(); });
             var picture = new IconView(Dropping.IsPicture(_files[i]) ? Icons.Picture : Icons.Document) { Margin = new Thickness(4, 0, 10, 0) };
-            _list.Children.Add(new DockPanel { Height = 36, Children = { picture.Docked(Dock.Left), WindowParts.Row(0, up, down, remove).Docked(Dock.Right), name } });
+            var line = new DockPanel { Height = RowHeight, Cursor = System.Windows.Input.Cursors.Hand, Children = { picture.Docked(Dock.Left), WindowParts.Row(0, up, down, remove).Docked(Dock.Right), name } };
+            if (i == _carried)
+                line.SetResourceReference(System.Windows.Controls.Panel.BackgroundProperty, "SubtleFillColorSecondaryBrush");
+            _list.Children.Add(line);
         }
 
         LocalizationService.ApplyTo(_list);
