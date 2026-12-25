@@ -406,6 +406,9 @@ internal sealed class Sources : IDisposable
 
     public bool IsEmpty => _files.All(file => file.Document is null && file.Picture is null);
 
+    /// <summary>Another program changed one of them while it was read.</summary>
+    public bool IsOvertaken => _files.Any(file => file.Document?.IsOvertaken() == true);
+
     public static Sources Open(IReadOnlyList<string> paths, IProgress<double>? progress, CancellationToken stop)
     {
         var all = new Sources();

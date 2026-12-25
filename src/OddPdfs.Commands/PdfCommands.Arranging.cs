@@ -155,6 +155,14 @@ public static partial class PdfCommands
             return pages;
         }
 
+        /// <summary>After writing: these files were read until then, and another program may have written into one meanwhile.</summary>
+        public void NeedUnchanged()
+        {
+            foreach (var file in _files)
+                if (file.Document?.IsOvertaken() == true)
+                    throw new IOException($"Another program changed {file.File} meanwhile, so nothing was saved.");
+        }
+
         public void Dispose()
         {
             foreach (var file in _files)
@@ -169,7 +177,11 @@ public static partial class PdfCommands
         var files = host.Files(run);
         using var sources = Sources.Open(work, files);
         var (made, count) = PdfDocument.Compose((edit, pages) => pages.AddRange(sources.AddTo(edit, staysOpen: true)));
-        work.Save(stream => PdfWriter.WriteAll(made, stream), count, work.Target(output, files[0], many: false, name: "Merged.pdf"));
+        work.Save(stream =>
+        {
+            PdfWriter.WriteAll(made, stream);
+            sources.NeedUnchanged();
+        }, count, work.Target(output, files[0], many: false, name: "Merged.pdf"));
         if (sources.HasLocked)
             run.Note($"The new file has no password. {Name} lock gives it one.");
         return Task.CompletedTask;

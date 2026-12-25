@@ -39,6 +39,13 @@ public sealed unsafe class PdfView : IDisposable
     public int SignatureCount { get; }
     public bool HasForm { get; }
 
+    /// <exception cref="FileTooLargeException" />
+    internal static void Need(long length)
+    {
+        if (OperatingSystem.IsWindows() && length > uint.MaxValue)
+            throw new FileTooLargeException();
+    }
+
     /// <param name="source">Has to stay open for as long as this is used.</param>
     /// <param name="file">The same, when it was read already.</param>
     /// <exception cref="PasswordNeededException" />
@@ -52,6 +59,7 @@ public sealed unsafe class PdfView : IDisposable
         {
             if (source.Length == 0)
                 throw new PdfFormatException("The file is empty.");
+            Need(source.Length);
             _access->Length = new CULong(checked((nuint)source.Length));
             _access->GetBlock = &Pdfium.ReadBlock;
             _access->Parameter = GCHandle.ToIntPtr(_handle);

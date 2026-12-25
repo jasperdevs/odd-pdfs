@@ -76,6 +76,21 @@ public sealed class CommandTests : IDisposable
         Assert.Equal(["one", "two", "three", ""], _desk.Texts("all.pdf"));
     }
 
+    /// <summary>They are read until the new one is complete, which can be long after they were opened.</summary>
+    [Fact]
+    public async Task Merge_does_not_mix_the_old_and_the_new_of_a_file()
+    {
+        string a = _desk.Pages("a.pdf", "one"), b = _desk.Pages("b.pdf", "two");
+        _desk.Pages("all.pdf", "as before");
+        var said = await _desk.Do(["merge", a, b, "-o", In("all.pdf")], answers: "y\n", whenAsked: () => _desk.Pages("b.pdf", "something else"));
+        Assert.Equal(1, said.Code);
+        Assert.Contains("b.pdf", said.Error);
+        Assert.Equal(["as before"], _desk.Texts("all.pdf"));
+        Assert.Equal(3, Directory.GetFiles(_desk.Folder, "*", SearchOption.TopDirectoryOnly).Length);
+        Assert.Equal(0, (await _desk.Do(["merge", a, b, "-o", In("all.pdf")], answers: "y\n")).Code);
+        Assert.Equal(["one", "something else"], _desk.Texts("all.pdf"));
+    }
+
     [Fact]
     public async Task Split_has_all_ways_of_the_window()
     {

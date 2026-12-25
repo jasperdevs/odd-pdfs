@@ -40,9 +40,9 @@ internal sealed class Desk : IDisposable
     }
 
     /// <summary>In a script, or with <paramref name="answers"/> in a terminal.</summary>
-    public async Task<Said> Do(string[] typed, string? answers = null, byte[]? input = null, CancellationToken stop = default)
+    public async Task<Said> Do(string[] typed, string? answers = null, byte[]? input = null, CancellationToken stop = default, Action? whenAsked = null)
     {
-        var (output, error, piped) = (new StringWriter { NewLine = "\n" }, new StringWriter { NewLine = "\n" }, new MemoryStream());
+        var (output, error, piped) = (new StringWriter { NewLine = "\n" }, new Listener(whenAsked) { NewLine = "\n" }, new MemoryStream());
         using var terminal = new Terminal(output, error, answers, input is null ? null : new MemoryStream(input), piped);
         var host = new Host
         {
@@ -81,6 +81,21 @@ internal sealed class Desk : IDisposable
     }
 
     public void Dispose() => Directory.Delete(Folder, recursive: true);
+}
+
+/// <summary>Does something as soon as a question is there.</summary>
+internal sealed class Listener(Action? asked) : StringWriter
+{
+    private bool _isDone;
+
+    public override void Write(string? value)
+    {
+        base.Write(value);
+        if (_isDone || value?.Contains('?') != true)
+            return;
+        _isDone = true;
+        asked?.Invoke();
+    }
 }
 
 internal sealed record Said(int Code, string Out, string Error, byte[] Piped)

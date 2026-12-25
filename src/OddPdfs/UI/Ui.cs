@@ -91,6 +91,7 @@ internal static class Ui
         PasswordNeededException => T("The password is not right."),
         PdfFormatException => T("This file is damaged, or it is not a PDF."),
         FileChangedException => T("Another program changed this file. Open it again to go on with the new version."),
+        FileTooLargeException => T("On Windows, files can have up to 4 GB."),
         FileNotFoundException or DirectoryNotFoundException => T("The file is not there any more."),
         UnauthorizedAccessException => T("There is no permission to write here."),
         IOException io when (io.HResult & 0xFFFF) is 112 or 39 || io.HResult == 28 => T("There is not enough space on the disk."),

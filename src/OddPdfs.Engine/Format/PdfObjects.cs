@@ -211,6 +211,9 @@ public sealed class FileSource : IByteSource
 
     public long Length { get; }
 
+    /// <summary>It is a temporary file that nobody else knows of.</summary>
+    internal bool IsOurs => _stream is not null;
+
     public int Read(long offset, Span<byte> target)
     {
         _moving.EnterReadLock();

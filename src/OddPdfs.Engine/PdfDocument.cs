@@ -7,6 +7,9 @@ namespace OddPdfs.Engine;
 /// <summary>Somebody else changed the file since it was opened here.</summary>
 public sealed class FileChangedException() : IOException("Another program changed the file since it was opened here.");
 
+/// <summary>PDFium counts the bytes of a file with a number that ends at 4 GB on Windows.</summary>
+public sealed class FileTooLargeException() : IOException("On Windows, files can have up to 4 GB.");
+
 /// <summary>What a digital signature says may still be done with the file.</summary>
 public enum SignedFor { Nothing = 1, FillingIn = 2, FillingInAndNotes = 3 }
 
@@ -20,6 +23,9 @@ public sealed record PasswordLock(string Open, string? Owner, int Permissions = 
 public sealed class PdfDocument : IDisposable
 {
     private sealed record Moment(string Name, PdfFile.State State, PasswordLock? Lock, bool OnlyNotes, bool IsFinal);
+
+    /// <summary>What is larger is not kept in memory.</summary>
+    internal static long Large { get; set; } = 200_000_000;
 
     private readonly System.Threading.Lock _gate = new();
     private IByteSource _source;
@@ -120,8 +126,15 @@ public sealed class PdfDocument : IDisposable
     {
         var file = Compose(fill).File;
         long size = file.Current.Changes.Sum(change => change.Value is PdfStream stream ? stream.Length : 0);
-        var document = Open(size > 256_000_000 ? TemporaryFile.Write(output => PdfWriter.WriteAll(file, output)) : new MemorySource(PdfWriter.ToBytes(file)));
+        PdfView.Need(size);
+        var document = Open(size > Large ? TemporaryFile.Write(output => PdfWriter.WriteAll(file, output)) : new MemorySource(PdfWriter.ToBytes(file)));
         document._saved = -1;
+        if (lockedLike?.IsOvertaken() == true)
+        {
+            document.Dispose();
+            throw new FileChangedException();
+        }
+
         if (lockedLike?.Lock is { } same)
         {
             _ = lockedLike.File;
@@ -211,7 +224,7 @@ public sealed class PdfDocument : IDisposable
 
     private static IByteSource Clean(PdfView view, long length)
     {
-        if (length < 200_000_000)
+        if (length < Large)
         {
             using var output = new MemoryStream();
             view.WriteClean(output);
@@ -268,13 +281,13 @@ public sealed class PdfDocument : IDisposable
     /// </summary>
     private void HoldOn()
     {
-        const long small = 200_000_000;
-        if (_isHeld || Path is null || _source is not FileSource file)
+        // A file of our own can't be changed by others, and what was saved from it lies elsewhere in the file at its place.
+        if (_isHeld || Path is null || _source is not FileSource { IsOurs: false } file)
             return;
         if (IsChangedOnDisk())
             throw new FileChangedException();
         // Of a large one there is no copy where the system can keep others from writing.
-        if (OperatingSystem.IsWindows() && file.Length > small)
+        if (OperatingSystem.IsWindows() && file.Length > Large)
         {
             try
             {
@@ -551,6 +564,9 @@ public sealed class PdfDocument : IDisposable
         var now = new FileInfo(Path);
         return now.Exists && (now.Length, now.LastWriteTimeUtc) != before;
     }
+
+    /// <summary>Whether another program changed the file while this one still reads from it, so what was read may be of both.</summary>
+    public bool IsOvertaken() => !_isHeld && _source is FileSource { IsOurs: false } && IsChangedOnDisk();
 
     /// <summary>Saves it here, or somewhere else. The old file is only replaced once the new one is complete.</summary>
     /// <param name="overwrite">Also when another program changed it, or another file is there.</param>

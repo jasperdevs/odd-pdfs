@@ -611,4 +611,73 @@ public sealed class ReviewTests : IDisposable
         Assert.Contains("22 22 re", all);
         Assert.DoesNotContain("11 11 re", all);
     }
+
+    /// <summary>A new large file is read from a temporary one. What was saved from it is another file, with its parts at other places.</summary>
+    [Theory]
+    [InlineData("lock")]
+    [InlineData("move")]
+    [InlineData("delete")]
+    public void ALargeNewFileCanBeSavedAgainAndAgain(string first)
+    {
+        long before = PdfDocument.Large;
+        PdfDocument.Large = 100;
+        try
+        {
+            using var from = Samples.Open(Samples.Pages("one", "two", "three"));
+            using var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from.Copy(), [0, 1, 2])));
+            string path = Path.Combine(_folder, "large.pdf");
+            string[] left = first switch { "move" => ["three", "one", "two"], "delete" => ["two", "three"], _ => ["one", "two", "three"] };
+            var list = made.PageList;
+            if (first == "lock")
+                made.SetLock("Lock", new PasswordLock("open", null));
+            else
+                made.Change(first, edit => Pages.Set(edit, first == "move" ? [list[2], list[0], list[1]] : [list[1], list[2]]));
+            made.Save(path);
+            for (int i = 0; i < 2; i++)
+            {
+                made.Change("Turn", edit => Pages.Rotate(edit, made.PageList[0], 90));
+                Assert.Equal(left, made.Texts());
+                made.Save();
+                using var saved = PdfDocument.Open(path, first == "lock" ? "open" : null);
+                Assert.Equal(left, saved.Texts());
+            }
+
+            while (made.CanUndo)
+                made.Undo();
+            Assert.Equal(["one", "two", "three"], made.Texts());
+        }
+        finally
+        {
+            PdfDocument.Large = before;
+        }
+    }
+
+    /// <summary>What was read from a file that somebody writes into meanwhile may be half of the old and half of the new.</summary>
+    [Fact]
+    public void KnowsWhenAFileWasChangedWhileItWasRead()
+    {
+        string path = Path.Combine(_folder, "source.pdf");
+        File.WriteAllBytes(path, Samples.Pages("one", "two"));
+        using var from = PdfDocument.Open(path);
+        var part = from.Copy();
+        Assert.False(from.IsOvertaken());
+        File.WriteAllBytes(path, Samples.Pages("six", "ten"));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+        Assert.True(from.IsOvertaken());
+        Assert.Throws<FileChangedException>(() => PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, part, [0], staysOpen: true)), lockedLike: from));
+    }
+
+    private sealed class Huge : IByteSource
+    {
+        public long Length => 5_000_000_000;
+        public int Read(long offset, Span<byte> target) => throw new InvalidOperationException("It is not even looked at.");
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void SaysThatAFileIsTooLargeForWindows()
+    {
+        if (OperatingSystem.IsWindows())
+            Assert.Throws<FileTooLargeException>(() => PdfDocument.Open(new Huge()));
+    }
 }
