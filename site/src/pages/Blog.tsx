@@ -6,7 +6,7 @@ import { dateText, groups, posts, type About } from "../data/blog";
 export function PostCard({ post, first }: { post: About; first?: boolean }) {
   return (
     <article className={`post-card ${first ? "first" : ""}`}>
-      <div className="picture"><AppPicture id={post.picture} playing={false} /></div>
+      <div className="picture"><AppPicture id={post.picture} /></div>
       <div>
         <p className="kind">{post.group}</p>
         <h2><Link to={`/blog/${post.slug}/`}>{post.title}</Link></h2>

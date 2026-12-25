@@ -10,9 +10,10 @@ export default function Get() {
   const text = <><DownloadIcon />{t("home.download")}</>;
   return (
     <div className="get">
+      {/* Until there is something to download, the button only says so. */}
+      {!released && <button type="button" className="button primary" disabled>{t("home.soonButton")}</button>}
       {released && (mine ? <a href={mine.url} className="button primary">{text}</a> : <Link to="/downloads/" className="button primary">{text}</Link>)}
-      <a href={repo} target="_blank" rel="noopener noreferrer" className={`button ${released ? "" : "primary"}`}><GitHubIcon />{released ? "GitHub" : t("home.follow")}</a>
-      {!released && <Link to="/downloads/" className="button">{t("home.when")}</Link>}
+      <a href={repo} target="_blank" rel="noopener noreferrer" className="button"><GitHubIcon />GitHub</a>
     </div>
   );
 }

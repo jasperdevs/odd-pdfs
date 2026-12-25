@@ -7,7 +7,3 @@ declare module "virtual:posts" {
 }
 
 /** The real pictures in public/pictures: their names, and their files. */
-declare module "virtual:pictures" {
-  const files: Record<string, string | undefined>;
-  export default files;
-}

@@ -50,7 +50,7 @@ function asTable(s) {
 function asHtml(s) {
   const { features, facts, questions, missing } = contents(s);
   const list = (items) => `<dl>${items.map(([a, b]) => `<dt>${escape(a)}</dt><dd>${escape(b)}</dd>`).join("")}</dl>`;
-  return `<h1>OddPDFs: ${escape(s["home.tagline"])}</h1><p>${escape(s["home.desc"])} ${released ? "" : escape(s["home.soon"])}</p>`
+  return `<h1>OddPDFs: ${escape(s["home.tagline"])}</h1><p>${escape(s["home.desc"])} ${released ? "" : escape(s["home.soonButton"]) + "."}</p>`
     + `<p>${released ? `<a href="${repo}/releases/latest">${escape(s["home.download"])}</a> ` : ""}<a href="${repo}">GitHub</a></p>`
     + `<h2>${escape(s["home.everything"])}</h2>${list(features)}<h2>${escape(s["not.t"])}</h2>${list(missing)}<h2>${escape(s["home.good"])}</h2>${list(facts)}`
     + `<h2>${escape(s["cli.t"])}</h2><p>${escape(s["cli.d"])}</p>${commands.map(({ id, line }) => `<p>${escape(s[`cli.${id}`])}</p><pre><code>${escape(line)}</code></pre>`).join("")}<p><a href="${repo}/blob/main/docs/COMMANDS.md">${escape(s["cli.all"])}</a></p>`
@@ -119,15 +119,16 @@ const canonical = `<link rel="canonical" href="${site}" />`;
 const openGraphUrl = `<meta property="og:url" content="${site}" />`;
 const attribute = (text) => escape(text).replace(/"/g, "&quot;");
 
-// The files of the font and of the language are asked for right away, not after the script has found out it needs them.
+// The files of the fonts and of the language are asked for right away, not after the script has found out it needs them.
 const built = await readdir(path.join(outDir, "assets"));
 const font = built.find((name) => /^onest-latin-wght-normal-.*\.woff2$/.test(name));
+const name = built.find((file) => /^Oddface-Regular-.*\.woff2$/.test(file)); // the headings
 const systemFont = /const systemFont = \[([^\]]*)\]/.exec(await readFile(path.join(i18nDir, "index.ts"), "utf8"))[1];
 function early(code) {
   const words = built.find((name) => name.startsWith(`${code}-`) && /^-[\w-]{8}\.js$/.test(name.slice(code.length)));
   if (code !== "en" && !words) throw new Error(`The site has no file for ${code}`);
   return [
-    systemFont.includes(`"${code}"`) || !font ? "" : `<link rel="preload" href="${base}assets/${font}" as="font" type="font/woff2" crossorigin />`,
+    ...(systemFont.includes(`"${code}"`) ? [] : [name, font]).filter(Boolean).map((file) => `<link rel="preload" href="${base}assets/${file}" as="font" type="font/woff2" crossorigin />`),
     words ? `<link rel="modulepreload" crossorigin href="${base}assets/${words}" />` : "",
   ].filter(Boolean);
 }

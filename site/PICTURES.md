@@ -1,14 +1,14 @@
 # Pictures
 
-Every picture of the app on the website is drawn in `src/components/Pictures.tsx`, so the site is complete without a single file. When there is a real picture, it takes the drawing's place by itself:
+Every picture shows the real app on a Mac, dark, with the brand's red shining through its glass, as on every website of the Odd family. What the app works on is light. `all-three` shows Windows and Linux too.
 
-1. Name it after the place it is for, like `sign.webp`. `.webp`, `.png`, `.jpg` and `.gif` work.
-2. Put it in `public/pictures/`.
-3. Build the site.
+`scripts/make-pictures.py` makes all of them, with made-up files and nobody's real name:
 
-They are 1200 by 800 (3 to 2), or larger in the same shape. `all-three` is 2400 by 1240. A picture that moves can have a second one that stands still, for people who asked for less motion: `sign-still.webp`.
+1. Start "Pictures" on GitHub Actions. It takes the pictures of the windows on each of the three systems, with the letters that system has.
+2. Put what is in its three downloads into the folder `shots` of the folder that `ODDPDFS_PICTURES_WORK` names.
+3. `python scripts/make-pictures.py place` puts them on the red and saves them in `public/pictures/` and `assets/readme/`.
 
-Take them with made-up files, and nobody's real name, address or signature.
+They are 1200 by 800, and `all-three` is 2400 by 1240.
 
 | Name | What it shows | Where |
 | --- | --- | --- |

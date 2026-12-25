@@ -94,11 +94,15 @@ export default function HeroDemo({ children }: { children: ReactNode }) {
           <div className={`stage hero-app at-${step}`} role="group" aria-label={t("demo.about")}>
             <div className="scene" aria-hidden="true">
               <Win
-                className="whole" files={["Rental agreement.pdf", "Trip to Lisbon.pdf"]} tool={tool}
+                files={["Rental agreement.pdf", "Trip to Lisbon.pdf"]}
                 bar={<>
                   <span className="group wide-only"><Buttons of={["Panel", "Open", "Save", "Print"]} /></span>
                   <span className="group">{TOOLS.map((name) => <Tool key={name} name={name} on={name === tool} pick={pick} />)}</span>
                   <span className="group"><span className="pages wide-only">1 / 6</span><Tool name="Pages" on={tool === "Pages"} pick={pick} /><span className="wide-only group"><Buttons of={["Search", "More"]} /></span></span>
+                </>}
+                side={step !== PAGES && <>
+                  <div className="panel-tabs"><Buttons of={["Pages", "Outline", "Search", "Note"]} on="Pages" /></div>
+                  {pages.slice(0, 3).map((of, i) => <Mini key={of} of={of} className={i ? "" : "chosen"} />)}
                 </>}
               >
                 {step === PAGES ? (
@@ -108,10 +112,6 @@ export default function HeroDemo({ children }: { children: ReactNode }) {
                   </div>
                 ) : (
                   <>
-                    <div className="panel hero-side wide-only">
-                      <div className="panel-tabs"><Buttons of={["Pages", "Outline", "Search", "Note"]} on="Pages" /></div>
-                      {pages.slice(0, 3).map((of, i) => <Mini key={of} of={of} className={i ? "" : "chosen"} />)}
-                    </div>
                     <div className="sheet hero-sheet" onPointerDown={press} onPointerMove={(event) => event.buttons === 1 && drawing.current && mark(event)} onPointerUp={() => { drawing.current = ""; }}>
                       <h4>Rental agreement</h4>
                       {text.map((words, line) => (

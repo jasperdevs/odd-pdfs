@@ -57,7 +57,7 @@ export default function FeatureBrowser() {
       </ul>
       <div ref={shown} className="feature-shown">
         <div key={feature} className="picture">
-          <AppPicture id={feature} playing={playing} about={featureText(feature, "t")} />
+          <AppPicture id={feature} about={featureText(feature, "t")} />
           <PlaybackButton playing={playing} toggle={toggle} about={featureText(feature, "t")} />
         </div>
         <div className="feature-texts" aria-live={playing ? "off" : "polite"}>

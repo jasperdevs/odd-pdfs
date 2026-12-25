@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from "react-router";
 import Get from "../components/Get";
 import Logo from "../components/Logo";
 import AppPicture from "../components/Pictures";
-import { usePlayback } from "../components/Playback";
 import { dateText, nextTo, posts, textOf, type Text } from "../data/blog";
 import { PostCard } from "./Blog";
 import { released } from "../data/release";
@@ -18,7 +17,6 @@ export default function Post() {
   const post = posts.find((item) => item.slug === slug);
   const [text, setText] = useState<Text & { slug: string }>();
   const navigate = useNavigate();
-  const { playing } = usePlayback();
 
   useEffect(() => {
     if (!post) return;
@@ -54,7 +52,7 @@ export default function Post() {
       {text?.slug === post.slug && (
         <div className="post-text" onClick={follow}>
           {text.html.split(picture).map((part, i, all) => i % 3 === 0 ? <div key={i} className="part" dangerouslySetInnerHTML={{ __html: part }} />
-            : i % 3 === 1 && <div key={i} className="picture"><AppPicture id={part} playing={playing} about={all[i + 1]} /></div>)}
+            : i % 3 === 1 && <div key={i} className="picture"><AppPicture id={part} about={all[i + 1]} /></div>)}
         </div>
       )}
       <aside className="post-get on-brand">

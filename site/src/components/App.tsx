@@ -1,15 +1,12 @@
 import type { CSSProperties, ReactNode } from "react";
 import { icons } from "./app-icons";
-import { LOGO } from "./shapes";
 
 /**
  * The parts that pictures of the app are put together from. A picture is 120 units wide, and --u is one of them, so
  * everything grows and shrinks with it.
  */
 export type IconName = keyof typeof icons;
-export const u = (n: number) => `calc(var(--u) * ${n})`;
-export const at = (left: number, top: number, width?: number, height?: number): CSSProperties =>
-  ({ position: "absolute", left: u(left), top: u(top), width: width === undefined ? undefined : u(width), height: height === undefined ? undefined : u(height) });
+const u = (n: number) => `calc(var(--u) * ${n})`;
 /** The how manieth thing it is that happens in a picture. */
 export const nth = (n: number) => ({ "--n": n }) as CSSProperties;
 
@@ -17,50 +14,26 @@ export const Icon = ({ of, size = 2 }: { of: IconName; size?: number }) => (
   <svg className="i" viewBox="0 0 20 20" style={{ width: u(size), height: u(size) }} fill="currentColor"><path d={icons[of]} /></svg>
 );
 
-const Tile = () => (
-  <svg className="tile" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#c2141b" /><path fill="#fff" fillRule="evenodd" transform="translate(512 512) scale(1.7236) translate(-256 -256)" d={LOGO} /></svg>
-);
-
-const LEFT: IconName[] = ["Panel", "Open", "Save", "Print"];
 export const TOOLS = ["Select", "Highlight", "Pen", "Text", "Note", "Shapes", "Sign", "BlackOut"] as const satisfies readonly IconName[];
-const RIGHT: IconName[] = ["Pages", "Search", "More"];
-
 export const Buttons = ({ of, on }: { of: readonly IconName[]; on?: IconName }) => of.map((name) => <span key={name} className={name === on ? "b on" : "b"}><Icon of={name} /></span>);
 
-type System = "windows" | "mac" | "linux";
-type WinProps = { files?: string[]; tool?: IconName; page?: string; dark?: boolean; system?: System; narrow?: boolean; bar?: ReactNode; style?: CSSProperties; className?: string; children: ReactNode };
+const Lights = () => <span className="lights"><i /><i /><i /></span>;
 
-/** The app's window: tabs, the bar with the tools, and what is below them. */
-export function Win({ files = ["Rental agreement.pdf"], tool = "Select", page = "1 / 4", dark, system = "windows", narrow, bar, style, className = "", children }: WinProps) {
-  return (
-    <div className={`win ${dark ? "dark" : ""} ${system} ${className}`} style={style}>
-      <div className="tabs">
-        {system === "mac" && <span className="lights"><i /><i /><i /></span>}
-        {system === "windows" && <Tile />}
-        {files.map((file, i) => <span key={file} className={i ? "tab" : "tab now"}><span>{file}</span><Icon of="Close" size={1.3} /></span>)}
-        <span className="b"><Icon of="Add" size={1.6} /></span>
-        {system !== "mac" && <span className="corner"><i /><i /><i /></span>}
-      </div>
-      <div className="tools">
-        {bar ?? (
-          <>
-            {!narrow && <span className="group"><Buttons of={LEFT} /></span>}
-            <span className="group"><Buttons of={TOOLS} on={tool} /></span>
-            {!narrow && <span className="group"><span className="pages">{page}</span><Buttons of={RIGHT} on={tool} /></span>}
-          </>
-        )}
+/** The app's window on a Mac, as it is: the panel or the bar on glass, beside the tabs, the tools, and the page. */
+export const Win = ({ files, bar, side, children }: { files: string[]; bar: ReactNode; side?: ReactNode; children: ReactNode }) => (
+  <div className={`win ${side ? "" : "no-side"}`}>
+    {side && <div className="panel wide-only"><Lights />{side}</div>}
+    <div className="rest">
+      <div className="top">
+        <div className="tabs">
+          <Lights />
+          {files.map((file, i) => <span key={file} className={i ? "tab" : "tab now"}><span>{file}</span><Icon of="Close" size={1.3} /></span>)}
+          <span className="b"><Icon of="Add" size={1.6} /></span>
+        </div>
+        <div className="tools">{bar}</div>
       </div>
       <div className="below">{children}</div>
     </div>
-  );
-}
-
-/** A dialog of the app. */
-export const Dialog = ({ title, buttons, style, className = "", dark, children }: { title: string; buttons: string[]; style?: CSSProperties; className?: string; dark?: boolean; children?: ReactNode }) => (
-  <div className={`dialog ${dark ? "dark" : ""} ${className}`} style={style}>
-    <b className="dialog-title">{title}</b>
-    {children}
-    <div className="answers">{buttons.map((name, i) => <span key={name} className={i === buttons.length - 1 ? "answer does" : "answer"}>{name}</span>)}</div>
   </div>
 );
 
@@ -92,6 +65,3 @@ export const Signature = ({ className = "", style, of }: { className?: string; s
 export const Pointer = ({ style, className = "" }: { style?: CSSProperties; className?: string }) => (
   <svg className={`pointer ${className}`} viewBox="0 0 14 21" style={style}><path d="M1 1v16l3.8-3.6 2.5 5.9 2.5-1.1-2.5-5.7h5.2z" fill="#000" stroke="#fff" strokeWidth="1.3" strokeLinejoin="round" /></svg>
 );
-
-/** What a picture stands on: the red, with the logo large and faint in it. */
-export const Backdrop = () => <svg className="behind" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice"><path fill="#d6302e" fillRule="evenodd" transform="translate(600 400) rotate(12) scale(3.4) translate(-256 -256)" d={LOGO} opacity="0.45" /></svg>;

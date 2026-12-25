@@ -30,7 +30,7 @@ const marked = new Marked({
       const text = this.parser.parseInline(tokens);
       return `<h${depth} id="${idOf(text)}">${text}</h${depth}>\n`;
     },
-    // ![What it shows](sign) is one of the site's pictures (src/components/Pictures.tsx). The page of the post draws it.
+    // ![What it shows](sign) is one of the site's pictures (public/pictures). The page of the post draws it.
     image: ({ href, text }) => `<figure data-picture="${href}" data-about="${escape(text)}"></figure>`,
     link({ href, tokens }) {
       const outside = /^https?:/.test(href) ? ' target="_blank" rel="noopener noreferrer"' : "";
@@ -64,11 +64,11 @@ export async function readPosts() {
   return posts.sort((a, b) => b.about.date.localeCompare(a.about.date) || a.order - b.order || a.about.title.localeCompare(b.about.title));
 }
 
-/** What is wrong with the posts: links and pictures that are not there, and a long dash, which we don't write. */
+/** What is wrong with the posts and the features: links and pictures that are not there, and a long dash, which we don't write. */
 export async function checkPosts(posts) {
-  const scenes = await readFile(path.resolve(blogDir, "../components/Pictures.tsx"), "utf8");
-  const pictures = new Set([...scenes.matchAll(/^  "?([\w-]+)"?: \(\) => /gm)].map((found) => found[1]));
-  const wrong = [];
+  const pictures = new Set((await readdir(path.resolve(blogDir, "../../public/pictures"))).map((name) => path.parse(name).name));
+  const features = await readFile(path.resolve(blogDir, "../data/features.ts"), "utf8");
+  const wrong = [...features.matchAll(/features: \[([^\]]*)\]/g)].flatMap((group) => [...group[1].matchAll(/"([^"]+)"/g)]).filter(([, id]) => !pictures.has(id)).map(([, id]) => `The feature ${id} has no picture`);
   for (const { about, html } of posts) {
     for (const [, page] of html.matchAll(/href="(\/[^"#]*)/g)) {
       const known = ["", "downloads/", "compare/", "privacy/", "donate/", "blog/", ...posts.map((post) => `blog/${post.about.slug}/`)];

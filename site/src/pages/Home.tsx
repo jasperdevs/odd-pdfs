@@ -9,7 +9,6 @@ import { systemIcons } from "../components/Icons";
 import { Name } from "../components/Logo";
 import { BigLogo, FactPicture, MissingPicture, OddOneOut, PageLine, QuestionTiles, Rings } from "../components/Patterns";
 import AppPicture from "../components/Pictures";
-import { usePlayback } from "../components/Playback";
 import StickerPile from "../components/StickerPile";
 import { featureText, highlights } from "../data/features";
 import { discord, released, repo } from "../data/release";
@@ -27,7 +26,6 @@ function Help() {
 }
 
 export default function Home() {
-  const { playing } = usePlayback();
   const [question, setQuestion] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const [before, odd, after] = linked("about.2");
@@ -55,8 +53,12 @@ export default function Home() {
         watch.unobserve(target);
       }
     }, { rootMargin: "0px 0px -22% 0px", threshold: 1 });
-    document.querySelectorAll(".section > h2, .split h2, .about h2").forEach((heading) => watch.observe(heading));
-    return () => watch.disconnect();
+    // Not before the letters are there, because the highlight is as wide as they are.
+    let gone = false;
+    document.fonts.load("1em Oddface").catch(() => undefined).then(() => {
+      if (!gone) document.querySelectorAll(".section > h2, .split h2, .about h2").forEach((heading) => watch.observe(heading));
+    });
+    return () => { gone = true; watch.disconnect(); };
   }, []);
 
   return (
@@ -64,7 +66,7 @@ export default function Home() {
       <HeroDemo>
         <div className="hero-name"><Name /></div>
         <h1>{t("home.tagline")}</h1>
-        <p>{t("home.desc")} {!released && <strong>{t("home.soon")}</strong>}</p>
+        <p>{t("home.desc")}</p>
         <Get />
         <ul className="systems">
           {systems.map((system) => <li key={system}><Link to="/downloads/">{systemIcons[system]}{system}</Link></li>)}
@@ -74,7 +76,7 @@ export default function Home() {
       <section className="wrap highlights">
         {highlights.map((feature) => (
           <article key={feature}>
-            <div className="picture"><AppPicture id={feature} playing={playing} about={featureText(feature, "t")} /></div>
+            <div className="picture"><AppPicture id={feature} about={featureText(feature, "t")} /></div>
             <div>
               <h2>{featureText(feature, "t")}</h2>
               <p>{featureText(feature, "d")}</p>

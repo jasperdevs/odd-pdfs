@@ -1,9 +1,13 @@
 """Makes the real pictures of the app for the website and the README, and the banner, badges and buttons of the README.
 
     python -m pip install pillow reportlab fonttools brotli playwright
-    python scripts/make-pictures.py shots     on Windows: writes made-up files, opens them in the real windows of the app
+    python scripts/make-pictures.py shots     writes made-up files, opens them in the real windows of the app
                                               (make-pictures.cs) and saves what the windows look like
+                                              (needs the font of the website: npm ci in site)
     python scripts/make-pictures.py place     puts them on the brand's color, and draws banner, badges and buttons
+
+The Actions run "Pictures" makes the shots on each of the three systems, with the letters that system has. They are in the
+download of that run, and go into the folder "shots" in ODDPDFS_PICTURES_WORK before "place".
 
 Everything in the files is made up here, so it can be shown anywhere. The color is the one of assets/oddpdfs-square.svg.
 Nothing opens on the screen: the windows are drawn in memory, on a desktop that nobody sees when .claude/hidden.ps1 is there.
@@ -152,6 +156,12 @@ def filler(paper, y, parts, start=0):
     for i in range(parts):
         y = paper.paragraph(FILLER[(start + i) % len(FILLER)], y)
     return y
+
+
+class ScriptAction:
+    """What a file with a script has inside."""
+    def format(self, document):
+        return b'<</S/JavaScript/JS(app.launchURL("https://example.com/"))>>'
 
 
 def make_files():
@@ -303,6 +313,21 @@ def make_files():
         p.text(66, y - 4, label)
     p.save()
 
+    p = Paper("Order form.pdf")
+    p.head("Order form")
+    y = p.paragraph("The shop put a script into this file. It wants to open a website as soon as somebody reads it.", 104)
+    p.box(40, y, 340, 62, "#FFF4D6", 6)
+    p.text(56, y + 27, "Nothing opened?", font="Medium")
+    p.text(56, y + 47, "Then your app does not run scripts.")
+    for i, (what, price) in enumerate((("Garden chair, green", "48.00"), ("Table, round", "120.00"), ("Lamp", "35.00"))):
+        p.text(40, y + 116 + i * 32, what)
+        p.text(380, y + 116 + i * 32, price, right=True)
+        p.line(40, y + 128 + i * 32, 380, y + 128 + i * 32, RULE)
+    p.text(40, y + 222, "Together", font="Medium")
+    p.text(380, y + 222, "203.00", font="Medium", right=True)
+    p.c._doc.Catalog.OpenAction = ScriptAction()
+    p.save()
+
     p = Paper("Statement.pdf")
     y = p.head("Statement")
     y = p.paragraph("On 3 May, Nora Lindqvist of 14 Harbour Street saw a green car leave the garage.", y)
@@ -400,9 +425,10 @@ def make_letter():
     """A page that is only a picture, as from a scanner."""
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
     from reportlab.lib.utils import ImageReader
+    serif = next(path for path in ("C:/Windows/Fonts/georgia.ttf", "/System/Library/Fonts/Supplemental/Georgia.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf") if os.path.exists(path))
     width, height = 1750, 2475
     sheet = Image.new("RGB", (width, height), "#EFEADD")
-    draw, font, y = ImageDraw.Draw(sheet), ImageFont.truetype("C:/Windows/Fonts/georgia.ttf", 62), 250
+    draw, font, y = ImageDraw.Draw(sheet), ImageFont.truetype(serif, 62), 250
     for part in ("Dear Anna,", "The harvest was better than last year, and the roof has held. Father says the winter will be mild, but he says that every time.",
                  "The red cow had twins in March. We named them after you and your sister, and they do not listen either.",
                  "Come in spring, when the road is dry.", "Your brother, Emil"):
@@ -475,7 +501,7 @@ def take_shots(systems, only):
         failed |= run(["dotnet", "build", str(folder / "pictures.csproj"), "-maxcpucount:4", "-v", "q", "-nologo", "-o", str(folder / "out")], 900)
         if not failed:
             os.environ["ODDPDFS_TEST_PICTURES"] = str(SHOTS)
-            failed |= run([str(folder / "out" / (kinds[kind]["name"] + ".exe")), str(FILES), str(SHOTS), *only], 900)
+            failed |= run([str(folder / "out" / (kinds[kind]["name"] + (".exe" if os.name == "nt" else ""))), str(FILES), str(SHOTS), *only], 900)
     return failed
 
 
@@ -515,7 +541,7 @@ def buttons(system, dark, width):
         x = [width - 94, width - 58, width - 22]
         return "".join(f'<circle cx="{at}" cy="23" r="12" fill="{ring}"/>' for at in x) + (
             f'<path fill="none" stroke="{ink}" stroke-width="1.3" d="M{x[0] - 4} 23.500h8M{x[1] - 3.5} 19.500h7v7h-7zM{x[2] - 3.5} 19.500l7 7m0-7-7 7"/>')
-    return "".join(f'<circle cx="{20 + i * 20}" cy="20" r="6" fill="{color}"/>' for i, color in enumerate(("#ff5f57", "#febc2e", "#28c840")))
+    return "".join(f'<circle cx="{25 + i * 23}" cy="{26 if width > 700 else 16}" r="7" fill="{color}"/>' for i, color in enumerate(("#ff5f57", "#febc2e", "#28c840")))
 
 
 def data(path):
@@ -531,20 +557,23 @@ def window(shot, x, y, scale=1.0, title=None, clip=None, above_another=False):
     dark = look == "dark"
     with Image.open(SHOTS / f"{shot}.png") as image:
         width, height = image.width / SHARP, image.height / SHARP
-    above = 0 if title is None else {"windows": 36, "linux": 46, "mac": 30}[system]
-    radius = {"windows": 8, "linux": 15, "mac": 12}[system]
-    ground, ink = ("#202020" if system == "windows" else "#242424", "#fff") if dark else ("#f3f3f3" if system == "windows" else "#fafafb", "#1b1b1b")
+    above = 0 if title is None else {"windows": 36, "linux": 46, "mac": 32}[system]
+    radius = {"windows": 8, "linux": 15, "mac": 16}[system]
+    ground, ink = ("#202020" if system == "windows" else "#202021", "#fff") if dark else ("#f3f3f3" if system == "windows" else "#fafafb", "#1b1b1b")
     bar = ""
     if title is not None:
         place = {"windows": "text-align:left;padding-left:16px", "linux": "text-align:center;font-weight:700", "mac": "text-align:center;font-weight:600"}[system]
         only_close = f'<path fill="none" stroke="{ink}" d="M{width - 28} 13l10 10m0-10-10 10"/>' if system == "windows" else buttons(system, dark, width)
-        bar = f'<div style="height:{above}px;line-height:{above}px;font:400 12.5px/{above}px Segoe UI Variable Text,Segoe UI;{place};color:{ink}">{title}</div><svg style="position:absolute;top:0;left:0" width="{width}" height="{above}">{only_close}</svg>'
+        face = "Onest" if system == "mac" else "Segoe UI Variable Text,Segoe UI"  # Apple's own letters are not on other computers
+        bar = f'<div style="height:{above}px;line-height:{above}px;font:400 12.5px/{above}px {face};{place};color:{ink}">{title}</div><svg style="position:absolute;top:0;left:0" width="{width}" height="{above}">{only_close}</svg>'
     else:
         bar = f'<svg style="position:absolute;top:0;left:0;z-index:1" width="{width}" height="46">{buttons(system, dark, width)}</svg>'
+    # The shot is see-through where the glass is. There a Mac shows what is behind the window: blurred, and darker.
+    glass = f'<div style="position:absolute;inset:0;backdrop-filter:blur({60 * scale}px) saturate(1.5);background:rgb(30 30 32 / .62)"></div>' if system == "mac" and title is None else ""
     edge = "rgb(255 255 255 / .16)" if dark else "rgb(0 0 0 / .12)"
     return (f'<div style="position:absolute;left:{x}px;top:{y}px;width:{width}px;height:{(clip or height) + above}px;transform:scale({scale});transform-origin:0 0;border-radius:{radius}px;'
-            f'overflow:hidden;background:{ground};box-shadow:0 0 0 1px {edge},0 {30 / scale}px {80 / scale}px {"rgb(0 0 0 / .35)" if above_another else c["shadow"]}">{bar}'
-            f'<img src="{data(SHOTS / f"{shot}.png")}" style="display:block;width:{width}px;height:{height}px"></div>')
+            f'overflow:hidden;background:{"none" if system == "mac" and title is None else ground};box-shadow:0 0 0 1px {edge},0 {30 / scale}px {80 / scale}px {"rgb(0 0 0 / .35)" if above_another else c["shadow"]}">{glass}{bar}'
+            f'<img src="{data(SHOTS / f"{shot}.png")}" style="display:block;position:relative;width:{width}px;height:{height}px"></div>')
 
 
 def pointer(x, y, size=1.0):
@@ -557,26 +586,33 @@ def scenes():
     page = lambda shot, more="": [*behind, window(shot, 60, 64, 1.125), more]
     small = lambda shot, title, x, y, scale, above_another=False: window(shot, x, y, scale, title, above_another=above_another)
     return {
-        "tabs": page("windows-light-tabs"),
-        "search": page("windows-light-search"),
-        "contents": page("windows-light-contents"),
-        "dark-pages": [*page("windows-light-night"), f'<div style="position:absolute;inset:0;clip-path:polygon(58% 0,100% 0,100% 100%,46% 100%)">{page("windows-dark-night")[1]}</div>'],
-        "two-pages": page("windows-light-two-pages"),
-        "reorder": page("windows-light-reorder", pointer(372, 576)),
-        "turn": page("windows-light-turn"),
-        "extract": page("windows-light-extract"),
-        "highlight": page("windows-light-highlight"),
-        "draw": page("windows-light-draw"),
-        "text": page("windows-light-text"),
-        "notes": page("windows-light-notes"),
-        "forms": page("windows-light-forms"),
-        "sign": page("windows-light-sign", small("windows-light-sign-dialog", "New signature", 624, 336, 1.03, True)),
-        "black-out": page("windows-light-black-out"),
-        "password": page("windows-light-password", small("windows-light-password-dialog", "Password", 266, 290, 1.4, True)),
-        "signed": page("windows-light-signed", small("windows-light-signed-dialog", "This file is signed", 266, 290, 1.4, True)),
-        "smaller": [*behind, small("windows-light-smaller-dialog", "Make smaller", 256, 46, 1.17)],
-        "merge": [*behind, small("windows-light-merge-dialog", "Merge files", 210, 130, 1.5)],
-        "scans": page("windows-light-scans"),
+        "tabs": page("mac-dark-tabs"),
+        "search": page("mac-dark-search"),
+        "contents": page("mac-dark-contents"),
+        "dark-pages": [*page("mac-dark-night"), f'<div style="position:absolute;inset:0;clip-path:polygon(62% 0,100% 0,100% 100%,50% 100%)">{page("mac-dark-night-on")[1]}</div>'],
+        "two-pages": page("mac-dark-two-pages"),
+        "reorder": page("mac-dark-reorder", pointer(372, 576)),
+        "turn": page("mac-dark-turn"),
+        "extract": page("mac-dark-extract"),
+        "highlight": page("mac-dark-highlight"),
+        "draw": page("mac-dark-draw"),
+        "text": page("mac-dark-text"),
+        "notes": page("mac-dark-notes"),
+        "forms": page("mac-dark-forms"),
+        "sign": page("mac-dark-sign", small("mac-dark-sign-dialog", "New signature", 624, 336, 1.03, True)),
+        "black-out": page("mac-dark-black-out"),
+        "password": page("mac-dark-password", small("mac-dark-password-dialog", "Password", 266, 290, 1.4, True)),
+        "signed": page("mac-dark-signed", small("mac-dark-signed-dialog", "This file is signed", 266, 290, 1.4, True)),
+        "smaller": [*behind, small("mac-dark-smaller-dialog", "Make smaller", 256, 46, 1.17)],
+        "merge": [*behind, small("mac-dark-merge-dialog", "Merge files", 210, 130, 1.5)],
+        "scans": page("mac-dark-scans"),
+        "remembers": page("mac-dark-remembers"),
+        "split": page("mac-dark-split", small("mac-dark-split-dialog", "Split", 330, 250, 1.4, True)),
+        "insert": page("mac-dark-insert"),
+        "scripts": page("mac-dark-scripts"),
+        "pictures-to-pdf": page("mac-dark-pictures-to-pdf"),
+        "pdf-to-pictures": page("mac-dark-pdf-to-pictures", small("mac-dark-pdf-to-pictures-dialog", "Save pages as pictures", 330, 200, 1.3, True)),
+        "print": page("mac-dark-print", small("mac-dark-print-dialog", "Print", 330, 150, 1.3, True)),
     }
 
 
@@ -607,20 +643,20 @@ def save(image, path, quality=88, most=118_000):
 
 # The names are those of the website, and what the list of the tour says is what the README calls them.
 NAMES = {
-    "Read": {"tabs": "Tabs", "search": "Search", "contents": "Contents and links", "dark-pages": "Dark pages", "two-pages": "Two pages at once"},
-    "Pages": {"reorder": "Move pages", "merge": "Merge files", "turn": "Turn and delete", "extract": "Take pages out"},
+    "Read": {"tabs": "Tabs", "search": "Search", "contents": "Contents and links", "dark-pages": "Dark pages", "remembers": "Remembers the page", "two-pages": "Two pages at once"},
+    "Pages": {"reorder": "Move pages", "merge": "Merge files", "split": "Split a file", "turn": "Turn and delete", "insert": "Add pages", "extract": "Take pages out"},
     "Write": {"highlight": "Highlight and underline", "draw": "Draw", "text": "Write on a page", "notes": "Notes", "forms": "Fill in forms", "sign": "Sign"},
-    "Protect": {"black-out": "Black out for real", "password": "Passwords", "signed": "Careful with signed files"},
-    "Convert": {"smaller": "Make files smaller", "scans": "Search scanned pages"},
+    "Protect": {"black-out": "Black out for real", "password": "Passwords", "signed": "Careful with signed files", "scripts": "Scripts never run"},
+    "Convert": {"smaller": "Make files smaller", "scans": "Search scanned pages", "pictures-to-pdf": "Pictures to PDF", "pdf-to-pictures": "PDF to pictures", "print": "Print"},
 }
 README = ROOT / "assets/readme"
 
 
-def all_three(width=2400, height=1240):
-    return [backdrop(width, height, (1880, 330, 1500, 14), (150, 1130, 1100, 14)),
-            window("windows-dark-extract", 70, 70, 1.12, clip=700),
-            window("linux-dark-forms", 1255, 70, 1.12, clip=700),
-            window("mac-dark-sign", 580, 430, 1.29, clip=590)]
+def all_three():
+    """The one arrangement of the family: Windows behind at the left, Linux behind at the right, the Mac in front."""
+    k = 705 / WINDOW
+    return [backdrop(1600, 827, (800, 560, 1500, 14)),
+            window("windows-dark-three", 47, 47, k), window("linux-dark-three", 847, 47, k), window("mac-dark-three", 388, 195, 825 / WINDOW, above_another=True)]
 
 
 def name_mark(height):
@@ -633,7 +669,7 @@ def banner(width=1920, height=720):
     return [backdrop(width, height, (1500, 180, 1000, 14), (60, 640, 640, 14)),
             f'<div style="position:absolute;left:92px;top:196px">{name_mark(200)}</div>',
             '<div style="position:absolute;left:100px;top:432px;font:600 46px/60px Onest;color:#fff">A free PDF app for<br>Windows, Mac, and Linux</div>',
-            window("windows-light-highlight", 1010, 96, 1.3)]
+            window("mac-dark-three", 1010, 96, 1.3)]
 
 
 def social(width=1280, height=640):
@@ -642,7 +678,7 @@ def social(width=1280, height=640):
             f'<div style="position:absolute;left:62px;top:132px">{name_mark(122)}</div>',
             '<div style="position:absolute;left:64px;top:290px;font:600 46px/51px Onest;color:#fff">A free and open source<br>PDF app</div>',
             '<div style="position:absolute;left:64px;top:412px;font:400 26px/36px Onest;color:#fff">Windows, Mac, and Linux</div>',
-            window("windows-light-black-out", 590, 92, 1.12)]
+            window("mac-dark-three", 590, 92, 1.12)]
 
 
 def tour(page):
@@ -736,6 +772,7 @@ def write_svg(name, width, height, round_by, ground, inside, text):
 def place():
     make_buttons()
     order = {name for features in NAMES.values() for name in features}
+    told = (ROOT / "README.md").read_text("utf8")
     with browser() as playwright:
         chrome = playwright.chromium.launch()
         page = chrome.new_page()
@@ -743,9 +780,10 @@ def place():
             assert name in order, name
             image = draw(page, parts, W, H)
             save(image, ROOT / "site/public/pictures" / f"{name}.webp")
-            save(image.resize((600, 400), 1), README / "features" / f"{name}.webp", 86)
-        three = draw(page, all_three(), 2400, 1240)
-        save(three, ROOT / "site/public/pictures/all-three.webp")
+            if f"features/{name}.webp" in told:
+                save(image.resize((600, 400), 1), README / "features" / f"{name}.webp", 86)
+        three = draw(chrome.new_page(device_scale_factor=1.5), all_three(), 1600, 827)
+        save(three, ROOT / "site/public/pictures/all-three.webp", most=170_000)
         save(three.resize((1600, 827), 1), README / "all-three.webp")
         save(draw(page, banner(), 1920, 720), README / "banner.webp", 90)
         draw(page, social(), 1280, 640).save(ROOT / "site/public/assets/site/social.png", optimize=True)

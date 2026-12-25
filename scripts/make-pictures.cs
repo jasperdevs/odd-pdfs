@@ -20,41 +20,45 @@ const double sharp = 2.125;
 const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
 
 int failed = 0;
+// Every picture is of the dark app on a Mac. The two others are only in the one that shows all three.
 #if WPF
 foreach (var (system, mac) in new[] { ("windows", false) })
 #else
+KeepsGlassOpen = TitleBar.IsNewest = true;
 foreach (var (system, mac) in new[] { ("linux", false), ("mac", true) })
 #endif
-    foreach (bool dark in new[] { false, true })
-        foreach (var (name, make) in Scenes())
+    foreach (var (name, make) in Scenes())
+    {
+        if (only.Count > 0 && !only.Contains(name) || !mac && name != "three")
+            continue;
+        string shown = $"{system}-dark-{name}";
+        try
         {
-            if (only.Count > 0 && !only.Contains(name))
-                continue;
-            string shown = $"{system}-{(dark ? "dark" : "light")}-{name}";
-            try
+            Run(() =>
             {
-                Run(() =>
-                {
-                    Look(mac, dark);
-                    make(shown);
-                });
-                Console.WriteLine(shown);
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                Console.WriteLine($"{shown}: {ex.GetType().Name} {ex.Message}\n{ex.StackTrace}");
-            }
+                Look(mac, dark: true);
+                SettingsStore.Now.DarkPages = DarkPages.Off;
+                make(shown);
+            });
+            Console.WriteLine(shown);
         }
+        catch (Exception ex)
+        {
+            failed++;
+            Console.WriteLine($"{shown}: {ex.GetType().Name} {ex.Message}\n{ex.StackTrace}");
+        }
+    }
 
 return failed;
 
 IEnumerable<(string, Action<string>)> Scenes()
 {
-    yield return ("tabs", shown => With(["Trip to Lisbon.pdf", "Rental agreement.pdf", "Bread recipes.pdf"], shown, (window, _) => { window.Select(0); At(window.Current!, 0); }));
+    yield return ("three", shown => With(["Trip to Lisbon.pdf"], shown, (_, view) => At(view, 0), panel: true, height: shown.StartsWith("mac") ? 680 : 760));
+    yield return ("tabs", shown => With(["Trip to Lisbon.pdf", "Rental agreement.pdf", "Bread recipes.pdf"], shown, (window, _) => { window.Select(0); At(window.Current!, 0); }, panel: true));
     yield return ("search", shown => With(["Rental agreement.pdf"], shown, (_, view) => Search(view, 1, "deposit"), panel: true));
     yield return ("contents", shown => With(["Coffee machine manual.pdf"], shown, (_, view) => { At(view, 11); view.Panel.Show(PanelPart.Outline); }, panel: true));
-    yield return ("night", shown => { SettingsStore.Now.DarkPages = DarkPages.WithApp; With(["A long night.pdf"], shown, (_, view) => At(view, 3)); });
+    yield return ("night", shown => With(["A long night.pdf"], shown, (_, view) => At(view, 3), panel: true));
+    yield return ("night-on", shown => { SettingsStore.Now.DarkPages = DarkPages.On; With(["A long night.pdf"], shown, (_, view) => At(view, 3), panel: true); });
     yield return ("two-pages", shown => With(["Bread recipes.pdf"], shown, (_, view) => { view.Reader.TwoPages = true; At(view, 0, Reader.FitWidth); }));
     yield return ("reorder", shown => With(["Report.pdf"], shown, (_, view) => Hold(view, 1, 6)));
     yield return ("turn", shown => With(["Report.pdf"], shown, (_, view) =>
@@ -64,6 +68,33 @@ IEnumerable<(string, Action<string>)> Scenes()
         typeof(FileView).GetMethod("Turn", hidden)!.Invoke(view, [90]);
     }));
     yield return ("extract", shown => With(["Report.pdf"], shown, (_, view) => { view.Organize(true); Choose(view, 1, 3, 4); }));
+    yield return ("remembers", shown =>
+    {
+        foreach (var (name, page, days) in new[] { ("Coffee machine manual.pdf", 30, 0), ("Trip to Lisbon.pdf", 1, 0), ("Rental agreement.pdf", 0, 1), ("Bread recipes.pdf", 4, 3), ("Report.pdf", 2, 6) })
+            SettingsStore.Now.Recent.Add(new RecentFile { Path = "/Users/nora/Documents/" + name, Page = page, Opened = DateTime.Now.AddDays(-days) });
+        With([], shown, (_, _) => { });
+    });
+    yield return ("split", shown =>
+    {
+        With(["Bread recipes.pdf"], shown, (_, view) =>
+        {
+            view.Organize(true);
+            Choose(view);
+            ShowDialog((Window)Activator.CreateInstance(typeof(SplitDialog), hidden, null, [view], null)!, shown + "-dialog");
+        });
+    });
+    yield return ("insert", shown => With(["Report.pdf"], shown, (_, view) =>
+    {
+        view.Organize(true);
+        Finish((Task)typeof(FileView).GetMethod("InsertFilesAsync", hidden)!.Invoke(view, [new[] { Path.Combine(files, "Photo 2.jpg"), Path.Combine(files, "Trip to Lisbon.pdf") }, 2])!);
+        Choose(view, 2, 3, 4, 5);
+    }));
+    yield return ("scripts", shown => With(["Order form.pdf"], shown, (_, view) => At(view, 0)));
+    yield return ("pictures-to-pdf", shown => With(["Photo 2.jpg", "Photo 1.jpg", "Photo 3.jpg"], shown, (window, view) => At(view, 0, Reader.FitWidth), panel: true));
+    yield return ("pdf-to-pictures", shown => With(["Trip to Lisbon.pdf"], shown, (_, view) => { At(view, 0); ShowDialog(PicturesDialog.ForTest(view), shown + "-dialog"); }, panel: true));
+#if !WPF
+    yield return ("print", shown => With(["Bread recipes.pdf"], shown, (_, view) => { At(view, 0); ShowDialog(Printing.ForTest(view, ["Office", "Living room"]), shown + "-dialog"); }, panel: true));
+#endif
     yield return ("highlight", shown => With(["Rental agreement.pdf"], shown, (_, view) =>
     {
         At(view, 1);
@@ -157,16 +188,16 @@ IEnumerable<(string, Action<string>)> Scenes()
     }));
     yield return ("password", shown =>
     {
-        With(["Rental agreement.pdf"], shown, (_, view) => At(view, 0));
+        With(["Rental agreement.pdf"], shown, (_, view) => At(view, 0), panel: true);
         var dialog = (Window)Activator.CreateInstance(typeof(PasswordDialog), hidden, null, [null, Ui.T("{0} has a password.", "Tax 2026.pdf"), (Func<string, bool>)(_ => false)], null)!;
         var box = (System.Windows.Controls.PasswordBox)Private(dialog, "_box")!;
         box.Password = "12345678";
-        typeof(System.Windows.Controls.PasswordBox).GetMethod("Select", hidden, [typeof(int), typeof(int)])!.Invoke(box, [8, 0]);
+        typeof(System.Windows.Controls.PasswordBox).GetMethod("Select", hidden, [typeof(int), typeof(int)])?.Invoke(box, [8, 0]);
         ShowDialog(dialog, shown + "-dialog");
     });
     yield return ("signed", shown =>
     {
-        With(["Contract, signed.pdf"], shown, (_, view) => At(view, 0));
+        With(["Contract, signed.pdf"], shown, (_, view) => At(view, 0), panel: true);
         ShowDialog(Question.ForTest(null, "This file is signed",
             Ui.T("It has a digital signature that shows nobody changed it. After this change the signature is no longer valid. Notes and filled in forms are fine."), "Cancel", "Change it anyway"), shown + "-dialog");
     });
@@ -176,7 +207,6 @@ IEnumerable<(string, Action<string>)> Scenes()
         ShowDialog(SmallerDialog.ForTest(view), shown + "-dialog", wait: 12000);
     }));
     yield return ("merge", shown => ShowDialog(MergeDialog.ForTest(new OddPdfs.UI.MainWindow(), ["Letter.pdf", "Bills.pdf", "Photo.jpg", "Rental agreement.pdf"]), shown + "-dialog"));
-#if WPF // The others read with Vision and Tesseract, which are not on this computer.
     yield return ("scans", shown => With(["Old letter, scanned.pdf"], shown, (_, view) =>
     {
         At(view, 0);
@@ -185,7 +215,6 @@ IEnumerable<(string, Action<string>)> Scenes()
         Edit(view, 0, (edit, page, shape) => Scans.AddWords(edit, page, shape, words[0]));
         Search(view, 0, "harvest");
     }, panel: true));
-#endif
 }
 
 void Look(bool mac, bool dark)
@@ -207,11 +236,11 @@ void Look(bool mac, bool dark)
 #endif
 }
 
-void With(string[] names, string shown, Action<OddPdfs.UI.MainWindow, FileView> set, bool panel = false)
+void With(string[] names, string shown, Action<OddPdfs.UI.MainWindow, FileView> set, bool panel = false, double height = 760)
 {
     SettingsStore.Now.ShowsPanel = panel;
     SettingsStore.Now.PanelWidth = 244;
-    var window = new OddPdfs.UI.MainWindow { Width = 960, Height = 760 };
+    var window = new OddPdfs.UI.MainWindow { Width = 960, Height = height };
     window.Show();
     Sharpen(window);
     Settle();
@@ -221,7 +250,7 @@ void With(string[] names, string shown, Action<OddPdfs.UI.MainWindow, FileView> 
     {
         set(window, window.Current!);
         Wait(900);
-        Until(() => window.Current!.IsOrganizing || window.Current!.Reader.IsSharp, "sharp pages");
+        Until(() => window.Current is null || window.Current.IsOrganizing || window.Current!.Reader.IsSharp, "sharp pages");
         Wait(300);
         SaveSharp(window, shown);
     }
