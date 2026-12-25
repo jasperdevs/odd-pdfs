@@ -16,6 +16,13 @@ internal static class Shapes
         return string.Create(CultureInfo.InvariantCulture, $"{N(cx + rx)} {N(cy)} m {N(cx + rx)} {N(cy + ry * k)} {N(cx + rx * k)} {N(cy + ry)} {N(cx)} {N(cy + ry)} c {N(cx - rx * k)} {N(cy + ry)} {N(cx - rx)} {N(cy + ry * k)} {N(cx - rx)} {N(cy)} c {N(cx - rx)} {N(cy - ry * k)} {N(cx - rx * k)} {N(cy - ry)} {N(cx)} {N(cy - ry)} c {N(cx + rx * k)} {N(cy - ry)} {N(cx + rx)} {N(cy - ry * k)} {N(cx + rx)} {N(cy)} c h");
     }
 
+    public static string Rounded(double x, double y, double width, double height, double radius)
+    {
+        double k = radius * (1 - 0.5522847498), right = x + width, top = y + height;
+        return $"{N(x + radius)} {N(y)} m {N(right - radius)} {N(y)} l {N(right - k)} {N(y)} {N(right)} {N(y + k)} {N(right)} {N(y + radius)} c {N(right)} {N(top - radius)} l {N(right)} {N(top - k)} {N(right - k)} {N(top)} {N(right - radius)} {N(top)} c "
+            + $"{N(x + radius)} {N(top)} l {N(x + k)} {N(top)} {N(x)} {N(top - k)} {N(x)} {N(top - radius)} c {N(x)} {N(y + radius)} l {N(x)} {N(y + k)} {N(x + k)} {N(y)} {N(x + radius)} {N(y)} c h";
+    }
+
     /// <summary>A line drawn by hand, through all of its points and without corners.</summary>
     public static string Curve(IReadOnlyList<PointD> points)
     {

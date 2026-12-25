@@ -1,0 +1,184 @@
+using OddPdfs.Engine.Format;
+
+namespace OddPdfs.Engine.Editing;
+
+public enum ChapterMove { Up, Down, In, Out }
+
+/// <summary>
+/// The chapters of a file, which other programs call bookmarks or outline. A chapter is named by its path: its place in the
+/// list, then its place in the list of that chapter, and so on. The order is that of <see cref="Viewing.PdfView.GetOutline"/>.
+/// </summary>
+public static class Chapters
+{
+    private sealed class Node(PdfRef reference)
+    {
+        public PdfRef Reference => reference;
+        public List<Node> Children { get; } = [];
+        public bool IsOpen { get; set; } = true;
+    }
+
+    private static Node Read(PdfFile.Edit edit)
+    {
+        if (edit.Catalog.Get("Outlines") is not PdfRef root || edit.Dict(root) is null)
+            edit.Catalog["Outlines"] = root = edit.Add(new PdfDict { ["Type"] = new PdfName("Outlines") });
+        var seen = new HashSet<int> { root.Number };
+        Node Load(PdfRef reference, int depth)
+        {
+            var node = new Node(reference);
+            var dict = edit.Dict(reference)!;
+            node.IsOpen = depth == 0 || PdfValues.Number(edit.Get(dict.Get("Count")), 1) >= 0;
+            for (var item = dict.Get("First"); depth < 32 && item is PdfRef child && edit.Dict(child) is { } about && seen.Add(child.Number); item = about.Get("Next"))
+                node.Children.Add(Load(child, depth + 1));
+            return node;
+        }
+
+        return Load(root, 0);
+    }
+
+    /// <summary>Only what holds the list together is written. A color or a style that a chapter has stays.</summary>
+    private static void Write(PdfFile.Edit edit, Node root)
+    {
+        int Finish(Node node, bool isRoot)
+        {
+            int shown = node.Children.Count;
+            for (int i = 0; i < node.Children.Count; i++)
+            {
+                var child = node.Children[i];
+                int inside = Finish(child, false);
+                shown += child.IsOpen ? inside : 0;
+                var about = edit.ChangeDict(child.Reference);
+                about["Parent"] = node.Reference;
+                Set(about, "Prev", i > 0 ? node.Children[i - 1].Reference : null);
+                Set(about, "Next", i + 1 < node.Children.Count ? node.Children[i + 1].Reference : null);
+            }
+
+            var dict = edit.ChangeDict(node.Reference);
+            Set(dict, "First", node.Children.Count > 0 ? node.Children[0].Reference : null);
+            Set(dict, "Last", node.Children.Count > 0 ? node.Children[^1].Reference : null);
+            Set(dict, "Count", shown == 0 ? null : (long)(node.IsOpen || isRoot ? shown : -shown));
+            return shown;
+        }
+
+        Finish(root, true);
+        if (root.Children.Count == 0)
+            edit.Catalog.Remove("Outlines");
+        static void Set(PdfDict dict, string key, object? value)
+        {
+            if (value is null)
+                dict.Remove(key);
+            else
+                dict[key] = value;
+        }
+    }
+
+    private static (Node Parent, int Index) Find(Node root, IReadOnlyList<int> path)
+    {
+        var parent = root;
+        for (int i = 0; i < path.Count - 1; i++)
+            parent = parent.Children[path[i]];
+        return path.Count > 0 && path[^1] >= 0 && path[^1] < parent.Children.Count ? (parent, path[^1]) : throw new ArgumentOutOfRangeException(nameof(path));
+    }
+
+    private static PdfArray Target(PdfRef page, PageShape shape, double y)
+    {
+        var at = shape.ToFile(new PointD(0, Math.Max(0, y)));
+        return PdfArray.Of(page, new PdfName("XYZ"), Math.Round(at.X, 2), Math.Round(at.Y, 2), null);
+    }
+
+    /// <summary>Adds a chapter behind this one, or as the first one in it. Without a path it is the last one.</summary>
+    /// <param name="y">Where on the page as it is shown.</param>
+    /// <returns>Its path.</returns>
+    public static IReadOnlyList<int> Add(PdfFile.Edit edit, string title, PdfRef page, PageShape shape, double y, IReadOnlyList<int>? behind = null, bool isInside = false)
+    {
+        var root = Read(edit);
+        var made = new Node(edit.Add(new PdfDict { ["Title"] = PdfString.Text(title), ["Dest"] = Target(page, shape, y) }));
+        IReadOnlyList<int> path;
+        if (behind is not { Count: > 0 })
+        {
+            path = [root.Children.Count];
+            root.Children.Add(made);
+        }
+        else
+        {
+            var (parent, index) = Find(root, behind);
+            if (isInside)
+            {
+                parent.Children[index].Children.Insert(0, made);
+                parent.Children[index].IsOpen = true;
+                path = [.. behind, 0];
+            }
+            else
+            {
+                parent.Children.Insert(index + 1, made);
+                path = [.. behind.Take(behind.Count - 1), index + 1];
+            }
+        }
+
+        Write(edit, root);
+        return path;
+    }
+
+    public static void Rename(PdfFile.Edit edit, IReadOnlyList<int> path, string title)
+    {
+        var (parent, index) = Find(Read(edit), path);
+        edit.ChangeDict(parent.Children[index].Reference)["Title"] = PdfString.Text(title);
+    }
+
+    /// <summary>Lets a chapter lead somewhere else.</summary>
+    public static void Aim(PdfFile.Edit edit, IReadOnlyList<int> path, PdfRef page, PageShape shape, double y)
+    {
+        var (parent, index) = Find(Read(edit), path);
+        var dict = edit.ChangeDict(parent.Children[index].Reference);
+        dict.Remove("A");
+        dict["Dest"] = Target(page, shape, y);
+    }
+
+    /// <summary>Takes it out, with everything that is in it.</summary>
+    public static void Delete(PdfFile.Edit edit, IReadOnlyList<int> path)
+    {
+        var root = Read(edit);
+        var (parent, index) = Find(root, path);
+        parent.Children.RemoveAt(index);
+        Write(edit, root);
+    }
+
+    /// <summary>One place up or down, into the chapter above it, or out of the one it is in.</summary>
+    /// <returns>Its new path, or null when it can't go there.</returns>
+    public static IReadOnlyList<int>? Move(PdfFile.Edit edit, IReadOnlyList<int> path, ChapterMove where)
+    {
+        var root = Read(edit);
+        var (parent, index) = Find(root, path);
+        var node = parent.Children[index];
+        int[] above = [.. path.Take(path.Count - 1)];
+        IReadOnlyList<int>? to = null;
+        switch (where)
+        {
+            case ChapterMove.Up when index > 0:
+                parent.Children.RemoveAt(index);
+                parent.Children.Insert(index - 1, node);
+                to = [.. above, index - 1];
+                break;
+            case ChapterMove.Down when index + 1 < parent.Children.Count:
+                parent.Children.RemoveAt(index);
+                parent.Children.Insert(index + 1, node);
+                to = [.. above, index + 1];
+                break;
+            case ChapterMove.In when index > 0:
+                parent.Children.RemoveAt(index);
+                parent.Children[index - 1].Children.Add(node);
+                parent.Children[index - 1].IsOpen = true;
+                to = [.. above, index - 1, parent.Children[index - 1].Children.Count - 1];
+                break;
+            case ChapterMove.Out when above.Length > 0:
+                var (grand, at) = Find(root, above);
+                parent.Children.RemoveAt(index);
+                grand.Children.Insert(at + 1, node);
+                to = [.. above.Take(above.Length - 1), at + 1];
+                break;
+        }
+
+        if (to is not null)
+            Write(edit, root);
+        return to;
+    }
+}

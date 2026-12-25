@@ -382,6 +382,90 @@ public static class Fields
         widget["AP"] = new PdfDict { ["N"] = new PdfDict { [on] = Form($"q {frame} Q q 0 g 0 G {mark} Q"), ["Off"] = Form($"q {frame} Q") } };
     }
 
+    // Making new ones
+
+    /// <summary>Makes a place on a page where something can be written or chosen.</summary>
+    /// <param name="area">On the page as it is shown.</param>
+    /// <param name="options">What can be chosen from a list.</param>
+    /// <returns>The field, and the name it got, which no other field has.</returns>
+    public static (PdfRef Field, string Name) Create(PdfFile.Edit edit, PdfRef page, PageShape shape, FieldKind kind, RectD area, string name, bool isMultiline = false, IReadOnlyList<string>? options = null)
+    {
+        var form = edit.ChangeIn<PdfDict>(edit.Catalog, "AcroForm");
+        var fields = edit.ChangeIn<PdfArray>(form, "Fields");
+        form.TryAdd("DA", PdfString.Text("/Helv 0 Tf 0 g"));
+        edit.ChangeIn<PdfDict>(edit.ChangeIn<PdfDict>(form, "DR"), "Font").TryAdd("Helv", edit.Add(StandardFont.Helvetica()));
+        name = FreeName(edit, fields, name, null);
+        var box = shape.ToFile(area);
+        var about = new PdfDict { ["BC"] = PdfArray.Numbers(0.45, 0.45, 0.5), ["BG"] = PdfArray.Numbers(1, 1, 1) };
+        if (shape.Rotation != 0)
+            about["R"] = (long)shape.Rotation;
+        var dict = new PdfDict
+        {
+            ["Type"] = new PdfName("Annot"), ["Subtype"] = new PdfName("Widget"), ["FT"] = new PdfName(kind switch { FieldKind.CheckBox => "Btn", FieldKind.Combo or FieldKind.List => "Ch", FieldKind.Signature => "Sig", _ => "Tx" }),
+            ["T"] = PdfString.Text(name), ["TU"] = PdfString.Text(name), ["Rect"] = PdfArray.Numbers(box.Left, box.Top, box.Right, box.Bottom), ["F"] = 4L, ["P"] = page,
+            ["MK"] = about, ["BS"] = new PdfDict { ["W"] = 1L }, ["DA"] = PdfString.Text(kind == FieldKind.Text && isMultiline ? "/Helv 11 Tf 0 g" : "/Helv 0 Tf 0 g")
+        };
+        if (kind == FieldKind.Text && isMultiline)
+            dict["Ff"] = 1L << 12;
+        if (kind == FieldKind.Combo)
+            dict["Ff"] = 1L << 17;
+        if (kind is FieldKind.Combo or FieldKind.List)
+            dict["Opt"] = new PdfArray((options ?? []).Select(option => (object?)PdfString.Text(option)));
+        if (kind == FieldKind.CheckBox)
+            (dict["V"], dict["AS"]) = (new PdfName("Off"), new PdfName("Off"));
+        var made = edit.Add(dict);
+        fields.Add(made);
+        Notes.AddTo(edit, page, made);
+        Draw(edit, made);
+        return (made, name);
+    }
+
+    /// <summary>Two fields with one name would always have the same value.</summary>
+    private static string FreeName(PdfFile.Edit edit, PdfArray fields, string name, PdfRef? own)
+    {
+        // A dot stands between the names of fields that are in each other.
+        name = name.Replace('.', ' ').Trim() is { Length: > 0 } typed ? typed : "Field";
+        var names = fields.Where(field => field is not PdfRef reference || reference != own).Select(field => edit.Get(edit.Dict(field)?.Get("T"))?.ToString()).ToHashSet();
+        string free = name;
+        for (int i = 2; names.Contains(free); i++)
+            free = $"{name} {i}";
+        return free;
+    }
+
+    /// <summary>Gives a field another name, or other things to choose from.</summary>
+    public static void Describe(PdfFile.Edit edit, FieldPlace place, string name, IReadOnlyList<string>? options = null)
+    {
+        var form = edit.ChangeIn<PdfDict>(edit.Catalog, "AcroForm");
+        var field = edit.ChangeDict(place.Field);
+        name = FreeName(edit, edit.Array(form.Get("Fields")) ?? [], name, place.Field);
+        field["T"] = PdfString.Text(name);
+        field["TU"] = PdfString.Text(name);
+        if (options is null)
+            return;
+        field["Opt"] = new PdfArray(options.Select(option => (object?)PdfString.Text(option)));
+        if (!options.Contains(place.Value))
+            field.Remove("V");
+        Draw(edit, place.Reference);
+    }
+
+    /// <summary>Moves a field, and makes it as large as this area.</summary>
+    public static void Place(PdfFile.Edit edit, FieldPlace place, PageShape shape, RectD area)
+    {
+        var box = shape.ToFile(area);
+        var dict = edit.ChangeDict(place.Reference);
+        dict["Rect"] = PdfArray.Numbers(box.Left, box.Top, box.Right, box.Bottom);
+        if (place.Kind is FieldKind.CheckBox or FieldKind.Radio)
+            dict.Remove("AP");
+        Draw(edit, place.Reference);
+    }
+
+    public static void Delete(PdfFile.Edit edit, PdfRef page, FieldPlace place)
+    {
+        var owner = edit.ChangeDict(page);
+        owner["Annots"] = new PdfArray((edit.Array(owner.Get("Annots")) ?? []).Where(item => item is not PdfRef reference || reference != place.Reference));
+        ForgetPlaces(edit, node => node == place.Reference);
+    }
+
     internal static string? ColorOf(PdfArray? color, bool line)
     {
         if (color is null || color.Count is not (1 or 3 or 4))
