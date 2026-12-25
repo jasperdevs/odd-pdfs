@@ -1,0 +1,22 @@
+name: Feature request
+description: Something OddPDFs should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: What is hard, slow, or annoying today? Leave out private files and names. Everybody can read this page.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should OddPDFs do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: How do you do it now?
+      description: Another app that does it well is a good example.

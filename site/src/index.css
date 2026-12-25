@@ -508,6 +508,7 @@ details[open] > summary::after { transform: translateY(2px) rotate(225deg); }
 .downloads li > span { min-width: 0; }
 .downloads li { display: flex; align-items: center; justify-content: space-between; gap: 10px 24px; padding-block: 10px; }
 .all-three { margin-bottom: 40px; overflow: hidden; border-radius: 16px; }
+.all-three img { display: block; width: 100%; height: auto; }
 .all-three .stage { aspect-ratio: 120 / 62; }
 /* The blog: a list with room, and posts in one column that is easy to read. */
 .blog, .post { padding-bottom: 32px; }

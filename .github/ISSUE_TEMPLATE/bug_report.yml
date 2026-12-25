@@ -1,0 +1,76 @@
+name: Bug report
+description: Something in OddPDFs doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read this page. Don't attach a PDF, a screenshot, or a log with private things in it: names, addresses, signatures, contracts, bills. If the problem needs a file, make a small one with made-up text that shows it too, or describe the file in words.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What went wrong?
+      placeholder: The pages were empty when I...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      description: The fewest steps that show the problem.
+      placeholder: |
+        1. Open a file
+        2. Press...
+        3. Look at...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS with Apple silicon
+        - macOS with Intel
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: system-version
+    attributes:
+      label: Version of the system
+      description: On Windows from winver, on a Mac from "About This Mac". On Linux the distribution, the desktop, and whether it is Wayland or X11.
+      placeholder: Fedora 43, GNOME, Wayland
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of OddPDFs
+      description: It is in settings, under About.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: About the file
+      description: Does it happen with every PDF or only with one? What made that one, how many pages does it have, is it a scan, does it have a password or a signature?
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Pictures
+      description: A screenshot helps. Black out what is private first.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: There is nothing private in the text, the pictures, or the files.
+          required: true
