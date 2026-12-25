@@ -1,0 +1,7 @@
+[
+  {"id": "merge", "line": "oddpdfs merge contract.pdf annex.pdf -o complete.pdf"},
+  {"id": "smaller", "line": "oddpdfs smaller *.pdf -o small/"},
+  {"id": "black", "line": "oddpdfs black-out letter.pdf --text \"Jane Doe\" -o public.pdf"},
+  {"id": "lock", "line": "oddpdfs lock contract.pdf -o locked.pdf"},
+  {"id": "find", "line": "oddpdfs find invoice *.pdf --json"}
+]

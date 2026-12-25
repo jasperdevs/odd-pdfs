@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using OddPdfs.Commands;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Editing;
 using OddPdfs.Engine.Format;
@@ -109,7 +110,7 @@ internal sealed class MergeDialog : Dialog
         var add = new ToolButton(Icons.Add, "Add files", null, () => Add(FilePicking.Open(this, "Add files", many: true)), showText: true);
         _merge = WindowParts.Answer("Merge", Merge, does: true);
         _merge.IsDefault = true;
-        Build(add, WindowParts.Answer("Cancel", Close, cancels: true), _merge);
+        Build(WindowParts.Row(4, add, CopyAsCommand(() => Copied.Merge(_files))), WindowParts.Answer("Cancel", Close, cancels: true), _merge);
         AllowDrop = true;
         DragOver += (_, e) => { e.Handled = true; e.Effects = Dropping.FilesOf(e.Data).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None; };
         Drop += (_, e) => { e.Handled = true; Add(Dropping.FilesOf(e.Data)); };
@@ -195,7 +196,8 @@ internal sealed class PicturesDialog : Dialog
         _save = WindowParts.Answer("Choose a folder", () => _ = SaveAsync(), does: true);
         _save.IsDefault = true;
         _pages.TextChanged += (_, _) => Update();
-        Build(null, WindowParts.Answer("Cancel", () => { _stop.Cancel(); if (!_isWorking) Close(); }, cancels: true), _save);
+        Build(CopyAsCommand(() => _view.File.Document.Path is { } path ? Copied.Pictures(path, _kind.SelectedIndex == 1, Dpis[Math.Max(0, _dpi.SelectedIndex)], _pages.Text) : null),
+            WindowParts.Answer("Cancel", () => { _stop.Cancel(); if (!_isWorking) Close(); }, cancels: true), _save);
         Update();
     }
 
@@ -238,12 +240,8 @@ internal sealed class PicturesDialog : Dialog
                 {
                     if (_stop.IsCancellationRequested)
                         break;
-                    var (width, height) = view.GetSize(page);
-                    // What no program could open any more.
-                    double scale = Math.Min(dpi / 72, Math.Sqrt(120e6 / Math.Max(1, width * height)));
-                    var picture = view.DrawPage(page, scale);
                     string to = SafeFile.FreeName(Path.Combine(folder, $"{name} {(page + 1).ToString(digits)}{(jpeg ? ".jpg" : ".png")}"));
-                    byte[] data = jpeg ? Pictures.ToJpeg(picture) : Pictures.ToPng(picture);
+                    byte[] data = PdfCommands.PageAsPicture(view, page, dpi, jpeg);
                     SafeFile.Write(to, stream => stream.Write(data), replace: false);
                     progress.Report(++done);
                 }

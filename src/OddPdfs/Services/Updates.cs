@@ -58,8 +58,33 @@ internal static class Updates
         limit.Token.ThrowIfCancellationRequested();
     }
 
-    /// <summary>Puts it in place once this program has ended, and starts it.</summary>
-    public static void InstallAfterExit(UpdateInfo update) => Manager().WaitExitThenApplyUpdates(update, silent: false, restart: true);
+    /// <summary>Puts it in place once this program has ended.</summary>
+    /// <param name="opens">The window comes back then. Not after a command, which had none.</param>
+    public static void InstallAfterExit(UpdateInfo update, bool opens = true) => Manager().WaitExitThenApplyUpdates(update, silent: !opens, restart: opens);
+
+    /// <summary>The newest version, as the file for updates names it.</summary>
+    public static async Task<string> NewestAsync()
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppIdentity.Name}/{Version}");
+        using var response = await http.GetAsync($"{Source}/releases.{Channel}.json", HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        using var list = JsonDocument.Parse(await HttpContentReader.ReadLimitedBytesAsync(response.Content, 2L * 1024 * 1024).ConfigureAwait(false));
+        return list.RootElement.GetProperty("Assets").EnumerateArray().Select(asset => asset.GetProperty("Version").GetString() ?? "").MaxBy(version => System.Version.TryParse(version, out var number) ? number : new Version(0, 0)) ?? "";
+    }
+
+    /// <summary>For a command: only learns where the app is installed, and changes nothing. Then the folder of the settings is the same as in the window.</summary>
+    public static void KnowInstall()
+    {
+        try
+        {
+            Velopack.VelopackApp.Build().SetArgs([]).SetAutoApplyOnStartup(false).Run();
+        }
+        catch (Exception)
+        {
+            // Not installed: a development build.
+        }
+    }
 }
 
 /// <summary>A heading, or one change: its short label in bold, if it has one, and the text.</summary>

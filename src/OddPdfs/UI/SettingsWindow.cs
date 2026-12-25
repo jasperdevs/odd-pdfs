@@ -105,6 +105,34 @@ internal static class SettingRows
         return card;
     }
 
+    /// <summary>The command oddpdfs in every new terminal.</summary>
+    public static Border InTerminalRow()
+    {
+        string about = InTerminal.NeedsProfile ? "Type oddpdfs in any new terminal. This adds a line to ~/.zprofile." : "Type oddpdfs in any new terminal.";
+        var button = Switch(InTerminal.IsOn, on => SettingsStore.Now.UseInTerminal = on);
+        var card = Card(Icons.Terminal, "Use in the terminal", about, button);
+        button.Click += (_, _) =>
+        {
+            string? answer;
+            try
+            {
+                answer = InTerminal.Set(button.IsChecked == true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                AppDiagnostics.LogError("in-terminal", ex);
+                answer = Ui.Explain(ex);
+            }
+
+            if (answer is not null && ((DockPanel)card.Child!).Children.OfType<StackPanel>().Last().Children is [.., TextBlock line])
+            {
+                AutomationProperties.SetLiveSetting(line, AutomationLiveSetting.Polite);
+                line.Text = answer;
+            }
+        };
+        return card;
+    }
+
     public static Border DarkPagesRow() => Card(Icons.Moon, "Dark pages", "Easier on the eyes at night. Pictures keep their colors, and the file stays as it is.",
         Choice((int)SettingsStore.Now.DarkPages, [Ui.T("Off"), Ui.T("When the app is dark"), Ui.T("Always")], index => SettingsStore.Now.DarkPages = (DarkPages)index));
 
@@ -239,6 +267,8 @@ internal sealed class SettingsWindow : Window
             if (!on)
                 now.Recent.Clear();
         })));
+        if (InTerminal.IsPossible)
+            Add(SettingRows.InTerminalRow());
     }
 
     private void Reading()
@@ -385,6 +415,9 @@ internal sealed class SetupWindow : Window
             SettingRows.Card(Icons.Refresh, "Look for updates by itself", "Once a day, from GitHub. Nothing is installed without asking.", SettingRows.Switch(SettingsStore.Now.CheckForUpdates, on => SettingsStore.Now.CheckForUpdates = on)) } };
         if (SettingRows.OpenWithRow() is { } openWith)
             body.Children.Insert(body.Children.Count - 1, openWith);
+        // A Mac needs a line in a file of this person for it, so it is only offered. The other systems do it by themselves.
+        if (InTerminal.IsPossible && InTerminal.NeedsProfile)
+            body.Children.Insert(body.Children.Count - 1, SettingRows.InTerminalRow());
         var done = WindowParts.Answer("Start", Close, does: true, cancels: true);
         done.IsDefault = true;
         var layout = new DockPanel { Children = { WindowParts.Footer(null, done).Docked(Dock.Bottom), body } };

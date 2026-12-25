@@ -22,6 +22,12 @@ public partial class App : Application
     [STAThread]
     public static void Main(string[] args)
     {
+        if (CommandMode.WordsOf(args) is { } words)
+        {
+            Environment.ExitCode = CommandMode.Run(words);
+            return;
+        }
+
         var install = Velopack.VelopackApp.Build();
         PrepareInstall(install);
         install.Run();
@@ -161,6 +167,7 @@ public partial class App : Application
             return;
         }
 
+        InTerminal.Refresh();
         await WhatsNewWindow.ShowIfDueAsync(isNewHere);
         _daily = new DispatcherTimer { Interval = TimeSpan.FromHours(24) };
         _daily.Tick += (_, _) => _ = LookForUpdateAsync();
@@ -198,11 +205,28 @@ public partial class App : Application
     {
         if (_window is not { } window)
             return;
+        if (files is [RunningWindow.Setting, var name, var value])
+        {
+            TakeSetting(name, value);
+            return;
+        }
+
         if (window.WindowState == WindowState.Minimized)
             window.WindowState = WindowState.Normal;
         window.Activate();
         if (files.Length > 0)
             _ = window.OpenAsync(files);
+    }
+
+    /// <summary>The command changed a setting. This window would write its own over it, so it takes it instead.</summary>
+    internal static void TakeSetting(string name, string value)
+    {
+        var settings = SettingsStore.Now;
+        if (SettingNames.Find(name) is not { } setting || !SettingNames.Set(settings, setting, value))
+            return;
+        LocalizationService.ApplyCurrentCulture(settings.Language);
+        OddSnap.UI.UiScale.Set(settings.Scale);
+        SettingsStore.SaveAndTell();
     }
 
     private void WatchProblems()

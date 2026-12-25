@@ -66,6 +66,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\OddPdfs.Commands\OddPdfs.Commands.csproj" />
     <ProjectReference Include="..\OddPdfs.Engine\OddPdfs.Engine.csproj" />
   </ItemGroup>
 
@@ -74,6 +75,13 @@
     <PackageReference Include="System.Text.Json" Version="9.0.10" NoWarn="NU1605" />
     <PackageReference Include="Velopack" Version="0.0.1298" />
   </ItemGroup>
+
+  <!-- PDFium stays beside the app, where the command finds it too. Otherwise it would be in the download twice. -->
+  <Target Name="KeepPdfiumBeside" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'pdfium.dll'" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
 
   <!-- While WPF compiles its windows, the generator behind SettingsJson is there twice: from .NET and from the package. -->
   <Target Name="UseOneJsonGenerator" BeforeTargets="CoreCompile">

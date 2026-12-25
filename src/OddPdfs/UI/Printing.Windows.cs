@@ -4,6 +4,8 @@ using System.Drawing.Imaging;
 using System.Drawing.Printing;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using OddPdfs.Commands;
+using OddPdfs.Engine;
 using OddPdfs.Engine.Viewing;
 using OddSnap.Services;
 
@@ -45,6 +47,38 @@ internal static class Printing
             _ => [.. Enumerable.Range(0, count)],
         };
         _ = PrintAsync(view, settings, pages);
+    }
+
+    /// <summary>The one that is usually used comes first.</summary>
+    internal static string[] Printers()
+    {
+        string usual = new PrinterSettings().PrinterName;
+        return [.. PrinterSettings.InstalledPrinters.Cast<string>().OrderBy(name => name != usual)];
+    }
+
+    /// <summary>For a command: without any window, also not that of the printer.</summary>
+    internal static void Send(PdfDocument document, string title, PrintJob job, IProgress<double>? progress, CancellationToken stop)
+    {
+        var settings = new PrinterSettings { Copies = (short)job.Copies };
+        if (job.Printer is { } name)
+            settings.PrinterName = name;
+        if (!settings.IsValid)
+            throw new System.IO.IOException("This printer is not there any more.");
+        if (job.Sides is { } sides)
+            settings.Duplex = sides switch { "both" => Duplex.Vertical, "short" => Duplex.Horizontal, _ => Duplex.Simplex };
+        if (job.File is { } file)
+            (settings.PrintToFile, settings.PrintFileName) = (true, file);
+        try
+        {
+            using var paper = Prepare(document.View, title, settings, job.Pages, progress, stop);
+            paper.Print();
+        }
+        catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception)
+        {
+            throw new System.IO.IOException(ex.Message, ex);
+        }
+
+        stop.ThrowIfCancellationRequested();
     }
 
     private static async Task PrintAsync(FileView view, PrinterSettings settings, int[] pages)

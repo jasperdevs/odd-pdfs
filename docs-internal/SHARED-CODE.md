@@ -29,6 +29,11 @@ copies with our name and compiles those (`NameFiles` in `OddPdfs.Desktop.csproj`
 | `UI/WhatsNewWindow.cs`, `Services/Updates.cs` | the same names | the same window and source of updates, for our repository |
 | `scripts/desktop/pack.sh`, `scripts/desktop/Info.plist`, `scripts/windows/try.ps1` | the same names | our name, opening PDFs, and a test that updates and removes it |
 
+## The commands
+
+`cli/Odd.Commands` is a copy from [odd-suite](https://github.com/jasperdevs/odd-suite), as its `cli/README.md` says. It is
+never changed here. A newer one is copied over it. `site/src/components/Commands.tsx` comes from there too, with our texts.
+
 ## The design language
 
 The look of the logo, the website and the words follows `design/` of [odd-suite](https://github.com/jasperdevs/odd-suite).

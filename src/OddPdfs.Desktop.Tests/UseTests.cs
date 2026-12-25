@@ -469,6 +469,32 @@ public sealed class UseTests
     });
 
     [Fact]
+    public void The_switch_for_the_terminal_and_the_command_for_settings_reach_the_window() => Use(() =>
+    {
+        var said = new List<bool>();
+        InTerminal.Instead = on => { said.Add(on); return "Done"; };
+        try
+        {
+            var row = SettingRows.InTerminalRow();
+            var button = ((System.Windows.Controls.DockPanel)row.Child!).Children.OfType<Wpf.Ui.Controls.ToggleSwitch>().Single();
+            button.IsChecked = false;
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.Equal([false], said);
+            Assert.False(SettingsStore.Now.UseInTerminal);
+            Assert.False(InTerminal.IsOn);
+        }
+        finally
+        {
+            InTerminal.Instead = null;
+        }
+
+        string before = SettingsStore.Now.Author;
+        OddSnap.App.TakeSetting("name", "Otto");
+        Assert.Equal("Otto", SettingsStore.Now.Author);
+        OddSnap.App.TakeSetting("name", before);
+    });
+
+    [Fact]
     public void Another_start_hands_over_its_files()
     {
         _ = Folder; // the settings of the test and not of somebody

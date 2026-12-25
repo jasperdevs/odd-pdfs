@@ -4,17 +4,22 @@ One app for three systems, on the look of [OddSnap](https://github.com/jasperdev
 
 ```
 src/OddPdfs.Engine          everything about PDFs, without a window
-src/OddPdfs.Cli             the engine on the command line
+src/OddPdfs.Commands        everything the app does as commands, without a window
+src/OddPdfs.Cli             the program for the terminal on Windows: one line that starts the commands
+cli/Odd.Commands            how a command looks and behaves in all Odd apps, copied from odd-suite and not changed here
 src/OddPdfs                 the app for Windows (WPF), and the source of the other two
 src/OddPdfs.Desktop         the app for Linux and macOS: compiles src/OddPdfs again
 src/OddPdfs.Toolkit         compiles OddSnap's Toolkit: WPF's names, drawn with Skia
 src/OddPdfs.Generator       compiles OddSnap's generator, which does for XAML what WPF's build does
 src/OddPdfs.Engine.Tests    the engine, with broken, locked, signed and large files
+src/OddPdfs.Commands.Tests  every command, and that the pages about them are true
 src/OddPdfs.Desktop.Tests   the Linux and macOS app in memory: used like a person would, with pictures of every window
 src/OddPdfs.Tests           the windows of Windows, and what only Windows does
 external/odd-snap           OddSnap's source, pinned to one commit and never changed here
 site                        the website, built and published by GitHub
 docs/CHANGELOG.md           what is new in the next release
+docs/COMMANDS.md            all commands, written by a test: UPDATE_COMMANDS=1 dotnet test src/OddPdfs.Commands.Tests
+docs/FEATURES.md            which command does what the window does
 docs-internal               research, plan, what is shared with OddSnap
 ```
 
@@ -53,6 +58,19 @@ Drawing over something or taking letters out of a page leaves traces: other lett
 - **`*.Windows.cs`** is only for Windows. Its counterpart in `src/OddPdfs.Desktop` has the same class for the other two: printing, reading text in scans, letters as outlines, opening PDFs by a double-click.
 
 A type or member that the Toolkit doesn't have is a compile error in `src/OddPdfs.Desktop`. Use something it has, because the Toolkit is OddSnap's. Anything that should react to the mouse has to be a `Panel` with a background there.
+
+### In the terminal
+
+`PdfCommands` in `src/OddPdfs.Commands` is the list of commands. The program for the terminal, the window ("Copy as command"), and the tests use it. `Host` is what is around it: the folder of the settings, the window, the path. Tests have one of their own, so none of them touches a printer or this computer.
+
+- **Windows** takes `oddpdfs.exe` and `OddPDFs.exe` for the same name, so the command is in a folder of its own, `command\oddpdfs.exe`. It uses the PDFium of the app and does nearly everything itself, because a small program starts sooner than the app. Fonts, reading scans, printers, updates, and pictures that only Windows can read are in the app (`IAppParts`). For these it starts the app with `--terminal-file`, without a window and in the same terminal, and gives back its exit code.
+- **Linux and macOS**: the app is the command. A link with the name `oddpdfs` starts it, and `CommandMode` sees that before anything with a window is made.
+- **On the path**: setup and updates on Windows, and the first start of an AppImage. On a Mac somebody is asked first, because it changes `~/.zprofile`. Removing the app on Windows takes it off again. The switch in Settings is `InTerminal`.
+- **Settings**: a window that is open gets a change through `RunningWindow`, or it would write its own over it.
+
+`--terminal` in front makes the app a command everywhere, and `ODDPDFS_DATA` gives the command a folder of its own for settings. Then it can't change the path.
+
+A new button, menu entry, or setting needs a line in `docs/FEATURES.md`. A test fails until it has one.
 
 ### The look
 

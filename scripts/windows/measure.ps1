@@ -33,3 +33,11 @@ function Measure-App([string] $name, [string] $setup, [string] $arguments, [stri
 Measure-App OddPDFs $Setup '' 'empty window'
 Measure-App OddPDFs $Setup "`"$guide`"" 'with a file'
 Measure-App OddSnap $Other 'settings' 'settings open'
+
+# The command in the terminal, next to the app.
+$command = "$env:LOCALAPPDATA/JasperDevs.OddPDFs/current/command/oddpdfs.exe"
+foreach ($typed in @('--version'), @('info', $guide), @('printers')) {
+    $times = foreach ($n in 1..9) { (Measure-Command { & $command @typed | Out-Null }).TotalMilliseconds }
+    'oddpdfs {0}: {1:0} ms' -f $typed[0], ($times | Sort-Object)[4]
+}
+'oddpdfs: {0:0.0} MB on the disk' -f ((Get-Item $command).Length / 1MB)

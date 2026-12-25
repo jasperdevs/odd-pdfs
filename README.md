@@ -244,33 +244,43 @@ What it does not do:
 - **Run scripts in forms.** Fields that fill in or add up by themselves stay as they are.
 - **Talk to screen readers on Mac and Linux.** On Windows every button has a name that they can read. On the other two they find nothing yet.
 
-## Command line
+## In the terminal too
 
-There is also a small program without a window, for scripts. It is not part of the downloads. [Build from source](#build-from-source) shows how to start it. It never changes the original, and it overwrites nothing.
+Everything OddPDFs does, a script can do as well. The command `oddpdfs` comes with every download and works in any new terminal. It replaces no file without asking.
 
-<details>
-<summary>All commands</summary>
+Make one file of several:
 
-```text
-oddpdfs info FILE                          pages, size, rights, signatures, fields
-oddpdfs text FILE [--pages 1-3]            the text
-oddpdfs find FILE TEXT                     where a text is
-oddpdfs merge OUT FILE...                  PDFs and pictures, one after the other
-oddpdfs pages OUT FILE --pages 3,1,5-7     only these pages, in this order
-oddpdfs split FOLDER FILE [--every 1]      a file for every so many pages
-oddpdfs rotate OUT FILE DEGREES [--pages]  turned to the right
-oddpdfs smaller OUT FILE [light|medium|strong|lossless]
-oddpdfs black-out OUT FILE TEXT...         takes every place with this text out for good
-oddpdfs fill OUT FILE NAME=VALUE...        fills in a form
-oddpdfs flatten OUT FILE                   makes notes and form fields a part of the pages
-oddpdfs lock OUT FILE                      asks for the new password in ODDPDFS_NEW_PASSWORD
-oddpdfs unlock OUT FILE                    takes the password away
-oddpdfs pictures FOLDER FILE [--dpi 150] [--jpeg] [--pages]
+```bash
+oddpdfs merge contract.pdf annex.pdf -o complete.pdf
 ```
 
-A locked file needs its password in `ODDPDFS_PASSWORD`.
+Make every PDF in a folder smaller:
 
-</details>
+```bash
+oddpdfs smaller *.pdf -o small/
+```
+
+Black out a name wherever it stands:
+
+```bash
+oddpdfs black-out letter.pdf --text "Jane Doe" -o public.pdf
+```
+
+Put a password on a file. It asks for one:
+
+```bash
+oddpdfs lock contract.pdf -o locked.pdf
+```
+
+Find a word in many files, with the results for a script:
+
+```bash
+oddpdfs find invoice *.pdf --json
+```
+
+[All commands](docs/COMMANDS.md)
+
+A portable copy leaves your terminal alone until you switch on **Use in the terminal** in Settings.
 
 ## Languages
 

@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using OddPdfs.Commands;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Editing;
 using OddPdfs.Engine.Format;
@@ -33,7 +34,7 @@ internal sealed class SplitDialog : Dialog
     private SplitDialog(FileView view) : base(view.File.Window, "Split")
     {
         _view = view;
-        _chapters = [.. view.File.Document.View.GetOutline().Where(item => item.Page >= 0).DistinctBy(item => item.Page).OrderBy(item => item.Page)];
+        _chapters = SplitParts.ChaptersOf(view.File.Document.View);
         _way = _chapters.Count > 1 ? Choice(0, "Every page on its own", "After every few pages", "By page numbers", "At every chapter") : Choice(0, "Every page on its own", "After every few pages", "By page numbers");
         Body.Children.Add(Labeled("How", _way, top: 0));
         _number.Width = 96;
@@ -45,7 +46,7 @@ internal sealed class SplitDialog : Dialog
         _way.SelectionChanged += (_, _) => Update();
         _number.TextChanged += (_, _) => Update();
         _ranges.TextChanged += (_, _) => Update();
-        Build(null, WindowParts.Answer("Cancel", Close, cancels: true), _split);
+        Build(CopyAsCommand(() => _view.File.Document.Path is { } path ? Copied.Split(path, _way.SelectedIndex, _number.Text, _ranges.Text) : null), WindowParts.Answer("Cancel", Close, cancels: true), _split);
         Update();
     }
 
@@ -67,52 +68,15 @@ internal sealed class SplitDialog : Dialog
     }
 
     /// <summary>The pages of every file, and what its name ends with. Null when what was typed makes no sense.</summary>
-    internal static List<(string Name, IReadOnlyList<int> Pages)>? Parts(int way, int count, string number, string ranges, IReadOnlyList<OutlineItem> chapters)
+    internal static List<(string Name, IReadOnlyList<int> Pages)>? Parts(int way, int count, string number, string ranges, IReadOnlyList<OutlineItem> chapters) => way switch
     {
-        string digits = new('0', count.ToString().Length);
-        switch (way)
-        {
-            case 1:
-                if (!int.TryParse(number, out int each) || each < 1)
-                    return null;
-                return [.. Enumerable.Range(0, (count + each - 1) / each).Select(part =>
-                {
-                    int first = part * each, last = Math.Min(count, first + each) - 1;
-                    return ((first + 1).ToString(digits) + (last > first ? "-" + (last + 1).ToString(digits) : ""), (IReadOnlyList<int>)[.. Enumerable.Range(first, last - first + 1)]);
-                })];
-            case 2:
-                var parts = new List<(string, IReadOnlyList<int>)>();
-                foreach (string part in ranges.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-                {
-                    if (PageRanges.Read(part, count) is not { Count: > 0 } pages)
-                        return null;
-                    parts.Add((PageRanges.Write(pages), pages));
-                }
+        1 => int.TryParse(number, out int each) && each > 0 ? SplitParts.Every(each, count) : null,
+        2 => SplitParts.Ranges(ranges, count),
+        3 => SplitParts.Chapters(chapters, count),
+        _ => SplitParts.Every(1, count),
+    };
 
-                return parts.Count == 0 ? null : parts;
-            case 3:
-                var starts = chapters.Select(chapter => chapter.Page).ToList();
-                var all = new List<(string, IReadOnlyList<int>)>();
-                if (starts[0] > 0)
-                    all.Add((0.ToString(digits), [.. Enumerable.Range(0, starts[0])]));
-                for (int i = 0; i < starts.Count; i++)
-                {
-                    int end = i + 1 < starts.Count ? starts[i + 1] : count;
-                    all.Add(((i + 1).ToString(digits) + " " + SafeName(chapters[i].Title), [.. Enumerable.Range(starts[i], end - starts[i])]));
-                }
-
-                return all;
-            default:
-                return [.. Enumerable.Range(0, count).Select(page => ((page + 1).ToString(digits), (IReadOnlyList<int>)[page]))];
-        }
-    }
-
-    internal static string SafeName(string title)
-    {
-        // What no system lets into a file name, whichever this one is: files travel.
-        var kept = string.Concat(title.Select(letter => letter < ' ' || "<>:\"/\\|?*".Contains(letter) ? ' ' : letter)).Trim(' ', '.');
-        return kept.Length > 60 ? kept[..60].TrimEnd(' ', '.') : kept;
-    }
+    internal static string SafeName(string title) => SplitParts.SafeName(title);
 
     private async Task SplitAsync()
     {

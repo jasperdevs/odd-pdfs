@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using OddPdfs.Commands;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Viewing;
 using OddSnap.Services;
@@ -66,28 +67,17 @@ internal static class Printing
 
         private async Task PrintAsync()
         {
-            var arguments = new List<string> { "-d", (string)_printer.SelectedItem!, "-n", _copies.Text.Trim(), "-t", _view.File.Title, "-o", "fit-to-page" };
-            if (_pages.Text.Trim().Length > 0)
-                arguments.AddRange(["-P", PageRanges.Write(PageRanges.Read(_pages.Text, _view.File.PageCount)!)]);
-            if (_sides.SelectedIndex > 0)
-                arguments.AddRange(["-o", "sides=" + ((string[])["one-sided", "two-sided-long-edge", "two-sided-short-edge"])[_sides.SelectedIndex - 1]]);
+            int count = _view.File.PageCount;
+            var job = new PrintJob((string)_printer.SelectedItem!, int.Parse(_copies.Text), _pages.Text.Trim().Length > 0 ? PageRanges.Read(_pages.Text, count)! : [.. Enumerable.Range(0, count)],
+                _sides.SelectedIndex > 0 ? ((string[])["one", "both", "short"])[_sides.SelectedIndex - 1] : null, null);
             _isWorking = true;
             _print.IsEnabled = false;
             Say(T("Printing..."), working: true);
             var document = _view.File.Document;
-            string path = Path.Combine(Path.GetTempPath(), $"oddpdfs-{Guid.NewGuid():N}.pdf");
+            string title = _view.File.Title;
             try
             {
-                await Task.Run(() =>
-                {
-                    // Without the password, or the printer could not read it. Only this account can open it, and it is deleted right after.
-                    var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-                    if (!OperatingSystem.IsWindows())
-                        options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-                    using (var file = new FileStream(path, options))
-                        document.WriteUnlocked(file);
-                    Run("lp", [.. arguments, "--", path]);
-                });
+                await Task.Run(() => Send(document, title, job, null, CancellationToken.None));
                 _isWorking = false;
                 Close();
                 _view.Say(T("Sent to the printer"));
@@ -99,11 +89,34 @@ internal static class Printing
                 _print.IsEnabled = true;
                 Say(Ui.Explain(ex));
             }
-            finally
-            {
-                try { File.Delete(path); }
-                catch (IOException) { }
-            }
+        }
+    }
+
+    internal static void Send(PdfDocument document, string title, PrintJob job, IProgress<double>? progress, CancellationToken stop)
+    {
+        var arguments = new List<string> { "-n", job.Copies.ToString(System.Globalization.CultureInfo.InvariantCulture), "-t", title, "-o", "fit-to-page" };
+        if (job.Printer is { } printer)
+            arguments.AddRange(["-d", printer]);
+        if (!job.Pages.SequenceEqual(Enumerable.Range(0, document.View.PageCount)))
+            arguments.AddRange(["-P", PageRanges.Write(job.Pages).Replace(" ", "")]);
+        if (job.Sides is { } sides)
+            arguments.AddRange(["-o", "sides=" + sides switch { "both" => "two-sided-long-edge", "short" => "two-sided-short-edge", _ => "one-sided" }]);
+        string path = Path.Combine(Path.GetTempPath(), $"oddpdfs-{Guid.NewGuid():N}.pdf");
+        try
+        {
+            // Without the password, or the printer could not read it. Only this account can open it, and it is deleted right after.
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var file = new FileStream(path, options))
+                document.WriteUnlocked(file);
+            stop.ThrowIfCancellationRequested();
+            Run("lp", [.. arguments, "--", path]);
+        }
+        finally
+        {
+            try { File.Delete(path); }
+            catch (IOException) { }
         }
     }
 

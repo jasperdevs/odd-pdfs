@@ -20,6 +20,7 @@ for (const { code } of languages) {
 }
 
 const { apps, rows, notes, checked } = JSON.parse(await readFile(path.resolve(scriptDir, "../src/data/comparison.json"), "utf8"));
+const commands = JSON.parse(await readFile(path.resolve(scriptDir, "../src/data/commands.json"), "utf8"));
 const { released } = JSON.parse(await readFile(path.resolve(scriptDir, "../src/data/release.json"), "utf8"));
 const repo = "https://github.com/jasperdevs/odd-pdfs";
 const posts = await readPosts();
@@ -52,6 +53,7 @@ function asHtml(s) {
   return `<h1>OddPDFs: ${escape(s["home.tagline"])}</h1><p>${escape(s["home.desc"])} ${released ? "" : escape(s["home.soon"])}</p>`
     + `<p>${released ? `<a href="${repo}/releases/latest">${escape(s["home.download"])}</a> ` : ""}<a href="${repo}">GitHub</a></p>`
     + `<h2>${escape(s["home.everything"])}</h2>${list(features)}<h2>${escape(s["not.t"])}</h2>${list(missing)}<h2>${escape(s["home.good"])}</h2>${list(facts)}`
+    + `<h2>${escape(s["cli.t"])}</h2><p>${escape(s["cli.d"])}</p>${commands.map(({ id, line }) => `<p>${escape(s[`cli.${id}`])}</p><pre><code>${escape(line)}</code></pre>`).join("")}<p><a href="${repo}/blob/main/docs/COMMANDS.md">${escape(s["cli.all"])}</a></p>`
     + `<h2>${escape(s["home.compare"])}</h2>${asTable(s)}<p>${escape(s["home.compareNote"])} ${released ? "" : escape(s["home.compareSoon"])}</p>`
     + `<h2>${escape(s["home.questions"])}</h2>${list(questions)}`;
 }
@@ -214,6 +216,14 @@ ${items(missing)}
 ## Good to know
 
 ${items(facts)}
+
+## ${en["cli.t"]}
+
+${en["cli.d"]} The command comes with every download.
+
+${commands.map(({ id, line }) => `${en[`cli.${id}`]}:\n\n    ${line}`).join("\n\n")}
+
+- [${en["cli.all"]}](${repo}/blob/main/docs/COMMANDS.md)
 
 ## Compared with ${apps.slice(1).join(", ")} (checked on ${dateText(checked)})
 

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The engine without a window: for scripts, and for checking it on systems without a screen. -->
+  <!-- The program that people type on Windows. On Linux and macOS it is the app itself, see ARCHITECTURE.md. -->
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -7,9 +7,27 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>oddpdfs</AssemblyName>
     <RootNamespace>OddPdfs.Cli</RootNamespace>
-    <InvariantGlobalization>false</InvariantGlobalization>
+    <RuntimeIdentifiers>win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64</RuntimeIdentifiers>
+    <SelfContained>false</SelfContained>
+    <RollForward>Major</RollForward>
+    <!-- A command ends before code that watches itself could pay off. -->
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('win'))">
+    <ApplicationIcon>..\OddPdfs\Assets\oddpdfs.ico</ApplicationIcon>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../OddPdfs.Engine/OddPdfs.Engine.csproj" />
+    <ProjectReference Include="../OddPdfs.Commands/OddPdfs.Commands.csproj" />
   </ItemGroup>
+  <!-- In the download it takes the PDFium of the app. -->
+  <Target Name="LeaveOutPdfium" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(BesideTheApp)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'pdfium.dll'" />
+    </ItemGroup>
+  </Target>
 </Project>

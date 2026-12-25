@@ -35,8 +35,6 @@ namespace OddPdfs.UI;
 /// <summary>Puts signatures and other pictures on a page.</summary>
 internal static class Signing
 {
-    private const double UsualWidth = 150;
-
     public static void ShowMenu(FileView view, UIElement from)
     {
         var kept = SignatureStore.List();
@@ -86,20 +84,10 @@ internal static class Signing
             return;
         if (view.IsOrganizing)
             view.Organize(false);
-        double width = signature.Ratio > 0.8 ? UsualWidth * 0.8 / signature.Ratio : UsualWidth;
-        view.Reader.Take(new Placeable("Signature", signature.Ratio, width, (drawing, area) => SignatureView.Draw(drawing, signature, area), (edit, page, shape, area) => Put(edit, page, shape, area, signature)));
+        view.Reader.Take(new Placeable("Signature", signature.Ratio, signature.UsualWidth, (drawing, area) => SignatureView.Draw(drawing, signature, area), (edit, page, shape, area) => Put(edit, page, shape, area, signature)));
     }
 
-    internal static PdfRef Put(PdfFile.Edit edit, PdfRef page, PageShape shape, RectD area, Signature signature)
-    {
-        string name = Ui.T("Signature");
-        if (signature.Strokes is not null)
-            return Notes.StampDrawing(edit, page, shape, area, signature.Lines(), Ui.ToInk(signature.Color), signature.Pen, name, SettingsStore.Now.Author);
-        if (signature.Path is { } path)
-            return Notes.StampPath(edit, page, shape, area, Letters.ToPdf(path, signature.Height), signature.Width, signature.Height, Ui.ToInk(signature.Color), name, SettingsStore.Now.Author);
-        var picture = Pictures.Add(edit, signature.Picture!) ?? throw new PdfFormatException("The picture can't be read.");
-        return Notes.Stamp(edit, page, shape, area, picture.Reference, name, SettingsStore.Now.Author);
-    }
+    internal static PdfRef Put(PdfFile.Edit edit, PdfRef page, PageShape shape, RectD area, Signature signature) => signature.Put(edit, page, shape, area, Ui.T("Signature"), SettingsStore.Now.Author);
 
     /// <summary>Any picture, which stays as it is.</summary>
     public static void AddPicture(FileView view)
@@ -214,7 +202,7 @@ internal sealed class SignatureDialog : Dialog
     private readonly StackPanel _inks = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
     private string _ink = Inks[0];
     private int _font;
-    private Pictures.Raw? _ofPhoto;
+    private Signature? _ofPhoto;
     private Signature? _made;
     private int _way;
 
@@ -295,7 +283,7 @@ internal sealed class SignatureDialog : Dialog
         for (int i = 0; i < _fonts.Count; i++)
             _fonts[i].IsOn = i == _font;
         _pad.Ink = _ink;
-        _made = _way switch { 0 => _pad.Make(_ink), 1 => Typed(_name.Text.Trim(), Letters.Handwriting[_font].Family, _ink), _ => FromPhoto(_ofPhoto) };
+        _made = _way switch { 0 => _pad.Make(_ink), 1 => Typed(_name.Text.Trim(), Letters.Handwriting[_font].Family, _ink), _ => _ofPhoto };
         _view.Signature = _made;
         _use.IsEnabled = _made is not null;
     }
@@ -311,10 +299,8 @@ internal sealed class SignatureDialog : Dialog
         if (around.IsEmpty || around.Width <= 0 || around.Height <= 0)
             return null;
         // Moved so that it begins at the top left of its own space.
-        return new Signature { Path = Letters.Move(path, -around.X, -around.Y), Width = around.Width, Height = around.Height, Color = ink };
+        return new Signature { Path = LetterPath.Move(path, -around.X, -around.Y), Width = around.Width, Height = around.Height, Color = ink };
     }
-
-    private static Signature? FromPhoto(Pictures.Raw? photo) => photo is null ? null : new Signature { Picture = Pictures.ToPng(photo), Width = photo.Width, Height = photo.Height };
 
     private void ChoosePhoto()
     {
@@ -326,8 +312,7 @@ internal sealed class SignatureDialog : Dialog
     {
         try
         {
-            byte[] data = File.ReadAllBytes(path);
-            _ofPhoto = Pictures.Read(data) is { } read ? SignaturePhoto.Clean(Pictures.Shrink(Pictures.Turn(read, Pictures.TurnOf(data)), 1600)) : null;
+            _ofPhoto = Signature.OfPhoto(File.ReadAllBytes(path));
             Say(_ofPhoto is null ? T("No signature was found in this picture.") : "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OutOfMemoryException)
