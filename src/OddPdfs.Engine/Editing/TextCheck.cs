@@ -51,8 +51,7 @@ internal static class TextCheck
 
         // The letters have to be there, for searching and for copying.
         var text = after.GetText(page);
-        var moved = changes.Select(change => change.Moved).FirstOrDefault(move => move is not null);
-        if (moved is not null && !TextRoom.IsFine(old, now, before.GetText(page), text, old.Height / before.GetShape(page).Height, moved))
+        if (changes.Select(change => change.Moved).OfType<TextRoom.Move>().Any(moved => !TextRoom.IsFine(old, now, before.GetText(page), text, old.Height / before.GetShape(page).Height, moved)))
             return false;
         foreach (var (_, _, _, area, wanted, _) in changes)
         {

@@ -203,6 +203,62 @@ public sealed class WindowsTests
     });
 
     [Fact]
+    public void Menus_and_lists_grow_with_the_app() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(false, false);
+        MenuSizes.Register();
+        double High(System.Windows.FrameworkElement element) => Math.Abs(element.PointToScreen(new System.Windows.Point(0, element.ActualHeight)).Y - element.PointToScreen(default).Y);
+        (double Menu, double Inner, double List, double Tip) Look()
+        {
+            var main = LookTests.OpenWindow(LookTests.Guide);
+            // Below something that is larger itself, as all of them are.
+            var from = main.Current!.Reader.KeyTarget;
+            var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = from, Items = { new System.Windows.Controls.MenuItem { Header = "One", Items = { new System.Windows.Controls.MenuItem { Header = "Two" } } } } };
+            menu.IsOpen = true;
+            AppThread.Wait(200);
+            var outer = (System.Windows.Controls.MenuItem)menu.Items[0]!;
+            outer.IsSubmenuOpen = true;
+            AppThread.Wait(300);
+            double inner = High((System.Windows.FrameworkElement)outer.Items[0]!);
+            double entry = High((System.Windows.FrameworkElement)menu.Items[0]!);
+            menu.IsOpen = false;
+            var words = new System.Windows.Controls.TextBlock { Text = "Words" };
+            var tip = new System.Windows.Controls.ToolTip { PlacementTarget = from, Content = words, IsOpen = true };
+            AppThread.Wait(200);
+            double told = High(words);
+            tip.IsOpen = false;
+            var dialog = PageNumberDialog.ForTest(main.Current!);
+            dialog.Show();
+            AppThread.Wait(200);
+            System.Windows.Controls.ComboBox? Box(System.Windows.DependencyObject from) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i)).Select(child => child as System.Windows.Controls.ComboBox ?? Box(child)).FirstOrDefault(box => box is not null);
+            var box = Box(dialog)!;
+            box.IsDropDownOpen = true;
+            AppThread.Wait(300);
+            double item = High((System.Windows.FrameworkElement)box.ItemContainerGenerator.ContainerFromIndex(1));
+            Assert.True(MenuSizes.CloseList(dialog));
+            Assert.False(box.IsDropDownOpen);
+            dialog.Close();
+            LookTests.CloseWithoutSaving(main);
+            return (entry, inner, item, told);
+        }
+
+        try
+        {
+            var usual = Look();
+            OddSnap.UI.UiScale.Set(1.5);
+            var large = Look();
+            Assert.Equal(1.5, large.Menu / usual.Menu, 0.08);
+            Assert.Equal(1.5, large.Inner / usual.Inner, 0.08);
+            Assert.Equal(1.5, large.List / usual.List, 0.08);
+            Assert.Equal(1.5, large.Tip / usual.Tip, 0.08);
+        }
+        finally
+        {
+            OddSnap.UI.UiScale.Set(1);
+        }
+    });
+
+    [Fact]
     public void Everything_that_can_be_used_has_a_name() => AppThread.Run(() =>
     {
         AppThread.UseLook(false, false);

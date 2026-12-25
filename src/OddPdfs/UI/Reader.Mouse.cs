@@ -625,6 +625,15 @@ internal sealed partial class Reader
     /// <summary>Somebody waits over a link, and wants to know where it leads.</summary>
     public event Action<PageLink, Point>? LinkTold;
 
+    private double _toldAt;
+
+    private void StopTelling()
+    {
+        (_under, _underLink) = (null, null);
+        _rest?.Stop();
+        NoteTold?.Invoke(null, default);
+    }
+
     private void LookForNote(Point? p)
     {
         Note? under = null;
@@ -1065,7 +1074,9 @@ internal sealed partial class Reader
             case Key.C or Key.Insert when control && Chosen is { What: FieldPlace }:
                 CopyField();
                 break;
-            case Key.V when control && _tool == Tool.Field && HasCopiedField:
+            case Key.V when control && HasCopiedField:
+                // In another file, the tool for fields may not be on yet. With it, the new one can be seen and moved.
+                Tool = Tool.Field;
                 PasteField();
                 break;
             case Key.C or Key.Insert when control && HasSelection:

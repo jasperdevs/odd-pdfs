@@ -13,9 +13,12 @@ namespace OddPdfs.Commands.Tests;
 internal sealed class Desk : IDisposable
 {
     /// <summary>The shared options read their names the first time somebody asks. Two tests at once would get in each other's way.</summary>
-    static Desk()
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void ReadNames()
     {
-        foreach (var option in PdfCommands.Create(new Host { Data = "" }).Commands.SelectMany(command => command.Options).Concat([Option.Output, Option.Json, Option.Quiet, Option.Yes, Option.DryRun, Option.FilesFrom]))
+        // Two of them, --help and --version, can only be found by looking.
+        var shared = typeof(Option).GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).Select(field => field.GetValue(null)).OfType<Option>();
+        foreach (var option in PdfCommands.Create(new Host { Data = "" }).Commands.SelectMany(command => command.Options).Concat(shared))
             _ = option.Name + option.Short + option.HasValue + option.Many;
     }
 

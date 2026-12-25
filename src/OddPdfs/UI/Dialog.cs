@@ -58,7 +58,8 @@ internal class Dialog : Window
             if (e.Key != Key.Escape || !CanClose)
                 return;
             e.Handled = true;
-            Close();
+            if (!MenuSizes.CloseList(this))
+                Close();
         };
         // Without this the keys would still go to the window behind it.
         Focusable = true;
@@ -176,7 +177,7 @@ internal class Dialog : Window
         foreach (string name in names)
             box.Items.Add(T(name));
         box.SelectedIndex = selected;
-        return box;
+        return MenuSizes.Follow(box);
     }
 
     protected static System.Windows.Controls.CheckBox Check(string text)

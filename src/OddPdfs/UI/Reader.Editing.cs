@@ -523,6 +523,23 @@ internal sealed partial class Reader
             Begin(Drag.Box);
         else if (_tool == Tool.Edit && EditableOf(page) is { } editable && editable.Pictures.Any(picture => picture.Area.Contains(at) && IsWholePage(page, picture.Area)) && editable.Lines.All(line => line.Problem == TextProblem.Hidden))
             _file.Say(OpenFile.Explain(TextProblem.Hidden, ""));
+        else if (_tool == Tool.Edit && IsOnPage(page, at) && EditableOf(page) is not null)
+            _ = SayWhatIsDrawn(page, at);
+    }
+
+    /// <summary>A drawing looks like a picture. Whoever clicks it hears why nothing happens.</summary>
+    private async Task SayWhatIsDrawn(int page, PointD at)
+    {
+        var document = _file.Document;
+        try
+        {
+            if (await Task.Run(() => PagePictures.IsDrawn(document.View, page, at)) && _tool == Tool.Edit && Chosen is null && _typing is null)
+                _file.Say(Ui.T("This is drawn with lines and shapes, and isn't a picture. It can't be moved."));
+        }
+        catch (Exception ex) when (ex is PdfFormatException or ObjectDisposedException)
+        {
+            // The file changed or was closed meanwhile.
+        }
     }
 
     private Note? OwnAt(int page, PointD at) => NoteAt(page, at) is { Kind: NoteKind.Text or NoteKind.Picture or NoteKind.Ink or NoteKind.Rectangle or NoteKind.Oval or NoteKind.Line or NoteKind.Arrow } note ? note : null;

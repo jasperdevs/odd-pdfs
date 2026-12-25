@@ -42,6 +42,9 @@ internal sealed partial class Reader
     private Typing? _typing;
     private bool _isEnding, _hasTyped;
 
+    /// <summary>How much more room the words need in the box than on the page. What fits on the page should not go to the next line here, and lie over it.</summary>
+    private double _wider = 1.05;
+
     /// <summary>Whether something was typed that is not in the file yet. It gets there when the box is left, and before the file is saved.</summary>
     public bool HasTyped => _typing is { } typing && (typing is { Look: null, Line: null } ? typing.Box.Text != typing.Before : typing.Box.Text.TrimEnd() != typing.Before.TrimEnd());
 
@@ -70,7 +73,7 @@ internal sealed partial class Reader
         }
 
         // Text of one's own grows with what is typed, until the edge of the page.
-        double most = Math.Max(40, (typing.Line is { } line ? Math.Min(page.Right, area.X + (Math.Max(line.Room, line.Area.Width) + 9) * _scale) : page.Right) - area.X);
+        double most = Math.Max(40, (typing.Line is { } line ? Math.Min(page.Right, area.X + (Math.Max(line.Room, line.Area.Width) * _wider + 9) * _scale) : page.Right) - area.X);
         typing.Box.MaxWidth = most;
         return new Rect(area.X + _shift.X, area.Y + _shift.Y, Math.Min(most, Math.Max(area.Width, typing.Box.DesiredSize.Width)), Math.Max(area.Height, typing.Box.DesiredSize.Height));
     }
@@ -125,8 +128,9 @@ internal sealed partial class Reader
             box.MaxWidth = double.PositiveInfinity;
             box.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
             double around = box.Padding.Left + box.Padding.Right + 2, now = box.DesiredSize.Width - around;
-            if (now > 1)
-                box.FontSize *= Math.Clamp(LengthOf(wide) * _scale / now, 0.75, 1.15);
+            double fits = now > 1 ? LengthOf(wide) * _scale / now : 1, taken = Math.Clamp(fits, 0.75, 1.15);
+            box.FontSize *= taken;
+            _wider = 1.05 * Math.Clamp(taken / fits, 1, 1.5);
             box.TextWrapping = TextWrapping.Wrap;
             _panel.InvalidateMeasure();
             _panel.UpdateLayout();

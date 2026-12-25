@@ -130,6 +130,7 @@ internal static class AppThread
             OddSnap.Presentation.Theme.OnSystemThemeChanged();
             App.ApplyFluentControlTheme();
             app.InitializeComponent();
+            OddPdfs.UI.MenuSizes.Register();
         }
 
         OddSnap.Presentation.Theme.OnSystemThemeChanged();

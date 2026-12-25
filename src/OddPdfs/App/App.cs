@@ -136,6 +136,7 @@ public partial class App : Application
         Theme.Refresh();
         ApplyFluentControlTheme();
         PrepareWindows();
+        MenuSizes.Register();
         Theme.Changed += ApplyFluentControlTheme;
 
         bool isNewHere = !settings.IsSetUp;

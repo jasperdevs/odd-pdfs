@@ -802,7 +802,9 @@ public static partial class TextLines
         var problem = TextProblem.None;
         int twice = 0;
         double size = letters.Max(letter => letter.Size), across = letters.Find(letter => !raised.Contains((letter.Show, letter.Index))) is { Show: not null } main ? main.Across : letters[0].Across;
-        var riders = others.Where(other => IsRider(other, across, size) && !raised.Contains((other.Show, other.Index))).ToList();
+        // One large word doesn't make the lines above and below it a part of its own line.
+        double usual = letters.GroupBy(letter => Math.Round(letter.Size, 1)).MaxBy(alike => alike.Count())!.First().Size;
+        var riders = others.Where(other => IsRider(other, across, usual) && !raised.Contains((other.Show, other.Index))).ToList();
         // In a title with wide letters, the gap between two words is what is wider than the others.
         bool IsLetter(Placed letter) => letter.Show.Glyphs[letter.Index].Text is { Length: > 0 } said && !string.IsNullOrWhiteSpace(said);
         var gaps = letters.Zip(letters.Skip(1)).Where(pair => IsLetter(pair.First) && IsLetter(pair.Second)).Select(pair => pair.Second.Along - pair.First.End).Order().ToList();
@@ -881,7 +883,12 @@ public static partial class TextLines
         return new RectD(corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y));
     }
 
+    /// <summary>Letters of lines that stand for themselves, so they never go along with the one above or below.</summary>
+    private static HashSet<(Show, int)> OnTheirOwn(IEnumerable<TextLine> lines, TextLine line) => [.. lines.Where(other => other.Inner.Length >= 6 || other.Inner.Length >= 3 && other.Start <= line.Start + 0.1 * line.UsualSize)
+        .SelectMany(other => other.Cells).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index))];
+
     /// <summary>A small letter above or below the line that goes along with it, such as the number of a footnote.</summary>
+    /// <param name="size">The usual one of the line, not that of its largest word.</param>
     private static bool IsRider(Placed letter, double across, double size) =>
         letter.Size < size * 0.86 && Math.Abs(letter.Across - across) is var away && away < size * 0.65 && away >= 0.12 * letter.Size + 0.05;
 
@@ -1148,8 +1155,9 @@ public static partial class TextLines
         var led = back == 0 ? [] : cells.Take(first).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
         double tail = cells[^1].End;
         var own = cells.Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
+        own.UnionWith(OnTheirOwn(lines, now));
         foreach (var other in all)
-            if (!own.Contains((other.Show, other.Index)) && other.Angle == all.First(one => ReferenceEquals(one.Show, show)).Angle && IsRider(other, now.Baseline, now.Size) && other.Along >= (back == 0 ? start : cells[0].Start) - now.Size * 0.1 && other.Along <= tail + now.Size)
+            if (!own.Contains((other.Show, other.Index)) && other.Angle == all.First(one => ReferenceEquals(one.Show, show)).Angle && IsRider(other, now.Baseline, now.UsualSize) && other.Along >= (back == 0 ? start : cells[0].Start) - now.Size * 0.1 && other.Along <= tail + now.Size)
                 (other.Along < start - now.Size * 0.1 ? led : other.Along >= end - now.Size * 0.1 ? moved : gone).Add((other.Show, other.Index));
 
         var part = show.Part;

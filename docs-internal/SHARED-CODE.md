@@ -53,6 +53,9 @@ logo.
 - The Toolkit tells the system nothing about its controls: `AutomationProperties` are only stored. So screen readers work
   with OddPDFs on Windows, where every control has a name (`Everything_that_can_be_used_has_a_name`), and find an empty
   window on Mac and Linux. That needs peers for Avalonia's automation in the Toolkit, for every app of the family.
+- `UiScale` makes windows larger, and not what opens over them. Menus and tips stay small, and so do dropdown lists on Mac and
+  Linux. On Windows those lists grow twice, once by Windows and once by WPF-UI. Our `UI/MenuSizes.cs` does all of it right and
+  could be in `UiScale` itself, for every app of the family.
 - `Option` in `cli/Odd.Commands` keeps one `Match` for all threads and reads its groups when somebody asks for the name. The
   groups of a `Match` are filled in at the first question, so two command lines at the same time in one program can find an
   empty one (`NullReferenceException` in `Option.Name`). Reading name, short form, and value once in the constructor would

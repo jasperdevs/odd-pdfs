@@ -1394,4 +1394,176 @@ public sealed partial class UseTests
         SaveWithPopup("low-menu");
         Press(window, PhysicalKey.Escape);
     }));
+
+    [Fact]
+    public void The_watermark_window_shows_the_one_that_is_there() => Use(() => With(Copy(), (window, view) =>
+    {
+        WatermarkDialog Show()
+        {
+            var dialog = WatermarkDialog.ForTest(view);
+            dialog.Show();
+            Until(() => dialog.IsReady, "the preview");
+            return dialog;
+        }
+
+        void Put(WatermarkDialog dialog)
+        {
+            Press(dialog, PhysicalKey.Enter);
+            Until(() => !dialog.IsVisible, "the dialog to close");
+            Wait(200);
+        }
+
+        var first = Show();
+        first.ForTest("#C2141B");
+        Put(first);
+        var second = Show();
+        Assert.Equal(("Draft", "#C2141B", null), second.ForTest());
+        byte[] logo = Samples.Photo(200, 100);
+        second.ForTest(picture: logo);
+        Put(second);
+        Assert.DoesNotContain("Draft", view.File.Document.TextOf(0));
+
+        // Only on two pages now. The others keep theirs, and that is said.
+        var third = Show();
+        Assert.Equal("", third.ForTest().Words);
+        Assert.Equal(logo, third.ForTest().Picture);
+        Save(third, "watermark-again");
+        Inside<System.Windows.Controls.TextBox>(third).Last().Text = "1-2";
+        Wait(100);
+        Put(third);
+        Assert.Equal("2 pages changed. The other pages keep what they had.", view.SaidLast);
+        for (int page = 0; page < view.File.PageCount; page++)
+            Assert.True(PageMarks.Has(view.File.Document.File, [view.File.Document.PageList[page]]).HasFlag(MarkKind.Watermark));
+    }));
+
+    [Fact]
+    public void A_larger_app_has_larger_menus_and_the_same_pages() => Use(() => With(Copy(), (window, view) =>
+    {
+        static double High(FrameworkElement element)
+        {
+            DependencyObject top = element;
+            while (System.Windows.Media.VisualTreeHelper.GetParent(top) is { } above)
+                top = above;
+            return element.TransformToAncestor((System.Windows.Media.Visual)top).TransformBounds(new Rect(element.RenderSize)).Height;
+        }
+
+        (double Menu, double Page) Look()
+        {
+            Wait(200);
+            Go(view, 0);
+            view.Reader.Zoom = 100;
+            view.Reader.GoTo(0);
+            Wait(100);
+            double page = view.Reader.OnScreen(0, 0, 100).Y - view.Reader.OnScreen(0, 0, 0).Y;
+            Click((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(0, 30, 30), MouseButton.Right);
+            Wait(200);
+            double menu = High(view.PageMenu!.Items.OfType<System.Windows.Controls.MenuItem>().First());
+            SaveWithPopup("menu-size-" + OddSnap.UI.UiScale.Current.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            view.PageMenu.IsOpen = false;
+            return (menu, page * OddSnap.UI.UiScale.Current);
+        }
+
+        try
+        {
+            var usual = Look();
+            OddSnap.UI.UiScale.Set(1.5);
+            var large = Look();
+            Assert.Equal(usual.Menu * 1.5, large.Menu, 1.0);
+            Assert.Equal(usual.Page, large.Page, 1.0);
+            Assert.Equal(100, view.Reader.Percent, 0.5);
+        }
+        finally
+        {
+            OddSnap.UI.UiScale.Set(1);
+        }
+
+        Assert.Equal(Look().Page, 100 * 96 / 72d, 1.0);
+    }));
+
+    [Fact]
+    public void Where_a_link_leads_is_told_beside_the_mouse() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        var links = view.File.Document.View.GetLinks(1).OrderBy(link => link.Area.Top).ToList();
+        Assert.True(links.Count > 1);
+        foreach (var link in links.Append(links[0]).Append(links[^1]))
+        {
+            var at = view.Reader.OnScreen(1, link.Area.Middle.X, link.Area.Middle.Y);
+            Hover((FrameworkElement)view.Reader.KeyTarget, at);
+            Until(() => view.Told is not null, "the words");
+            Wait(50);
+            var told = view.Told!.Value;
+            Assert.InRange(told.Top, at.Y - told.Height - 30, at.Y + 30);
+            Assert.InRange(told.Left, 0, at.X + 30);
+            Hover((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(1, 5, 5));
+            Until(() => view.Told is null, "the words to go");
+        }
+
+        Hover((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(1, links[0].Area.Middle.X, links[0].Area.Middle.Y));
+        Until(() => view.Told is not null, "the words");
+        view.Reader.GoTo(3);
+        Wait(100);
+        Assert.Null(view.Told);
+    }));
+
+    [Fact]
+    public void In_the_smallest_window_every_tool_can_be_reached() => Use(() => With(Copy(), (window, view) =>
+    {
+        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        Wait(200);
+        Click(Button(window, "Tools"));
+        Wait(300);
+        SaveWithPopup("small-tools");
+        var menu = PopupSurface.All.Last();
+        Assert.True(menu.Root.DesiredSize.Height <= window.ActualHeight, $"{menu.Root.DesiredSize.Height} in {window.ActualHeight}");
+        Press(window, PhysicalKey.Escape);
+    }));
+
+    [Fact]
+    public void Escape_closes_a_list_and_not_its_window() => Use(() => With(Copy(), (window, view) =>
+    {
+        var dialog = PageNumberDialog.ForTest(view);
+        dialog.Show();
+        Until(() => dialog.IsReady, "the preview");
+        var box = Inside<System.Windows.Controls.ComboBox>(dialog).First();
+        box.IsDropDownOpen = true;
+        Wait(150);
+        Press(dialog, PhysicalKey.Escape);
+        Wait(150);
+        Assert.False(box.IsDropDownOpen);
+        Assert.True(dialog.IsVisible);
+        Press(dialog, PhysicalKey.Escape);
+        Wait(150);
+        Assert.False(dialog.IsVisible);
+    }));
+
+    [Fact]
+    public void A_copied_field_is_pasted_into_another_file() => Use(() => With(Write("Form.pdf", Samples.Pages(["One"])), (window, view) =>
+    {
+        view.File.Edit("Add", (edit, pages) => Fields.Create(edit, pages[0], view.File.Document.View.GetShape(0), FieldKind.Text, new RectD(60, 100, 200, 120), "Name", false, null));
+        view.Use(Tool.Field);
+        Wait(200);
+        ClickPage(view, 0, 120, 110);
+        Press(window, PhysicalKey.C, CommandKey);
+        var other = window.Add(PdfDocument.Open(Write("Other.pdf", Samples.Pages(["Two"]))), null);
+        Wait(300);
+        Assert.Equal(Tool.Select, other.Reader.Tool);
+        other.Reader.KeyTarget.Focus();
+        Press(window, PhysicalKey.V, CommandKey);
+        Wait(200);
+        Assert.Single(other.File.Document.GetFields());
+        Assert.Equal(Tool.Field, other.Reader.Tool);
+        other.File.Undo();
+    }));
+
+    [Fact]
+    public void A_drawing_says_that_it_is_none_of_the_pictures() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 0);
+        view.Use(Tool.Edit);
+        Until(() => view.Reader.KnowsLinesOf(0), "the lines");
+        // The green hill of the cover.
+        ClickPage(view, 0, 100, view.File.Document.View.GetShape(0).Height - 60);
+        Until(() => view.SaidLast.StartsWith("This is drawn", StringComparison.Ordinal), "the reason");
+    }));
 }

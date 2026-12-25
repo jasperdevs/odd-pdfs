@@ -50,7 +50,7 @@ internal sealed partial class Reader : Grid
     private double[] _tops = [];
     private int[] _rowOf = [];
     private (double Top, double Width, double Height, int First, int Count)[] _rows = [];
-    private double _extentWidth, _extentHeight, _scale = 96 / 72d, _zoom = SettingsStore.Now.DefaultZoom;
+    private double _extentWidth, _extentHeight, _scale = Unit, _zoom = SettingsStore.Now.DefaultZoom;
     private int _current, _fitted;
     private Size _room;
     private bool _twoPages = SettingsStore.Now.TwoPages, _coverAlone = SettingsStore.Now.CoverAlone, _isActive = true;
@@ -89,6 +89,10 @@ internal sealed partial class Reader : Grid
                 Resized();
             }
 
+            // What was under the mouse goes away with the page.
+            if (_scroller.VerticalOffset != _toldAt)
+                StopTelling();
+            _toldAt = _scroller.VerticalOffset;
             _panel.InvalidateArrange();
             _surface.InvalidateVisual();
             Ask();
@@ -127,7 +131,10 @@ internal sealed partial class Reader : Grid
     public OpenFile File => _file;
     public UIElement KeyTarget => _surface;
     public double Scale => _scale;
-    public double Percent => _scale * 72 / 96 * 100;
+    public double Percent => _scale / Unit * 100;
+
+    /// <summary>A point of the page in its real size. "Size of the app" makes buttons and texts larger, and not the pages.</summary>
+    private static double Unit => 96 / 72d / Math.Max(0.1, UiScale.Current);
     public int CurrentPage => _current;
 
     /// <summary>The page that is looked at, or the size, is another one now.</summary>
@@ -317,7 +324,7 @@ internal sealed partial class Reader : Grid
     private double ScaleFor(double zoom)
     {
         if (zoom > 0)
-            return Math.Clamp(zoom, SmallestZoom, LargestZoom) / 100 * 96 / 72;
+            return Math.Clamp(zoom, SmallestZoom, LargestZoom) / 100 * Unit;
         if (_sizes.Length == 0 || _scroller.ViewportWidth <= 0)
             return _scale;
         int across = _twoPages ? 2 : 1;
@@ -329,8 +336,8 @@ internal sealed partial class Reader : Grid
         if (_sizes.Length > 1)
             width *= (double)across / Math.Max(1, count);
         double wide = (_scroller.ViewportWidth - (_isShow ? 0 : 2 * Edge) - (across - 1) * Gap) / Math.Max(1, width);
-        double scale = zoom == FitPage ? Math.Min(wide, (_scroller.ViewportHeight - (_isShow ? 0 : 2 * Gap)) / height) : Math.Min(wide, 2 * 96 / 72d);
-        return Math.Clamp(scale, SmallestZoom / 100 * 96 / 72, LargestZoom / 100 * 96 / 72);
+        double scale = zoom == FitPage ? Math.Min(wide, (_scroller.ViewportHeight - (_isShow ? 0 : 2 * Gap)) / height) : Math.Min(wide, 2 * Unit);
+        return Math.Clamp(scale, SmallestZoom / 100 * Unit, LargestZoom / 100 * Unit);
     }
 
     private void SetZoom(double zoom, Point? around)

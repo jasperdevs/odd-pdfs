@@ -101,7 +101,7 @@ internal static class SettingRows
             set(box.SelectedIndex);
             SettingsStore.SaveAndTell();
         };
-        return box;
+        return MenuSizes.Follow(box);
     }
 
     /// <summary>Opening PDFs here by a double-click. What the system answers takes the place of the explanation.</summary>
@@ -246,6 +246,8 @@ internal sealed class SettingsWindow : Window
                 return;
             e.Handled = true;
             // What is typed in a row is kept already.
+            if (MenuSizes.CloseList(this))
+                return;
             if (_search.IsKeyboardFocusWithin && _search.Text.Length > 0)
                 _search.Text = "";
             else

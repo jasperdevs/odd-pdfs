@@ -53,6 +53,9 @@ public static partial class TextLines
         var fonts = new Dictionary<PageFont, StyleFont?>(ReferenceEqualityComparer.Instance);
         var before = List(edit.Get, edit.ChangeDict(page), shape, out _);
         Flow? wrap = null;
+        double sunk = 0;
+        TextRoom.Move? pushed = null;
+        var (alone, some) = (chosen, range);
         var (now, laid) = Lay(before);
         if (flow is not null && now is [var only] && laid[0].End > Math.Max(only.End, flow.Edge) + 0.02 * only.Size && SideOf(before, only) == 0)
         {
@@ -61,13 +64,36 @@ public static partial class TextLines
             (now, laid) = Lay(before);
         }
 
+        // A word that is much larger now would run into the line above, so its own line goes down, with all that is below. In a row with other cells it can't.
+        if (isEmpty is not null && range is not null && laid[0].Size > 1.15 * now[0].Size && Math.Abs(now[0].Angle) < 0.1 && style is { Right: 0, Down: 0 })
+        {
+            double way = now[0].IsMirrored ? 1 : -1;
+            var beside = before.Where(line => !now.Contains(line) && line.IsMirrored == now[0].IsMirrored && Math.Abs(line.Angle - now[0].Angle) < 0.6).ToList();
+            var row = beside.Where(line => Math.Abs(line.Baseline - now[0].Baseline) < 0.5 * Math.Max(line.UsualSize, now[0].UsualSize)).ToList();
+            double Needed(TextLine line) => 0.95 * laid[0].Size + 0.2 * line.Size - (now[0].Baseline - line.Baseline) * way;
+            // The dot or the number of a list goes along.
+            if (row.TrueForAll(line => line.Inner.Length <= 4 && line.End <= now[0].Start && now[0].Start - line.End < 3 * now[0].UsualSize)
+                && beside.Except(row).Where(line => line.Start < laid[0].End && line.End > laid[0].Start && (now[0].Baseline - line.Baseline) * way > 0).MaxBy(Needed) is { } over && Needed(over) > 0.5)
+            {
+                var (_, drawings, _) = Read(edit.Get, edit.ChangeDict(page));
+                var column = (now.Concat(row).Append(over).Min(line => line.Start), Math.Max(now.Append(over).Max(line => line.End), laid.Max(line => line.End)));
+                if (TextRoom.Find(before, drawings, shape, over, column, Needed(over)) is { } move && now.TrueForAll(line => move.Band.Contains(line.Area.Middle)) && now[^1].Area.Bottom < move.Band.Bottom)
+                {
+                    TextRoom.Do(edit, page, shape, move);
+                    (pushed, sunk) = (move, move.By * way);
+                    (now, laid) = Lay(before = List(edit.Get, edit.ChangeDict(page), shape, out _));
+                }
+            }
+        }
+
         if (now[0].Cells.Concat(now.SelectMany(line => line.Cells)).Any(cell => cell.Show is { Mode: not 0 }) && (style.Color is not null || style.HasFont))
             throw new TextProblemException(TextProblem.Special);
 
         // What is below makes room when a paragraph gets higher.
         double down = now[0].IsMirrored ? 1 : -1, lower = 0;
-        if (now.Count > 1 || laid.Count > 1)
+        if (now.Count > 1 || laid.Count > 1 || pushed is not null)
             lower = (laid[^1].Baseline - now[^1].Baseline) * down + 0.2 * (laid[^1].Size - now[^1].Size);
+        bool isFull = isEmpty is null && lower > 0.5;
         var under = now.Select(line => line.Area).Aggregate((a, b) => a.Union(b));
         under = under with { Top = now[^1].Area.Bottom + 0.12 * now[0].Size, Bottom = Math.Min(shape.Height, now[^1].Area.Bottom + lower + 0.5 * now[0].Size) };
         if (isEmpty is not null && lower > 0.5 && Math.Abs(now[0].Angle) < 0.1 && style is { Right: 0, Down: 0 } && !isEmpty(under))
@@ -75,10 +101,22 @@ public static partial class TextLines
             var (_, drawings, _) = Read(edit.Get, edit.ChangeDict(page));
             if (TextRoom.Find([.. before.Where(line => !now.Contains(line) || line == now[^1])], drawings, shape, now[^1], (now.Min(line => line.Start), Math.Max(now.Max(line => line.End), laid.Max(line => line.End))), lower) is { } move)
             {
-                changed.Add(new TextFlow.Changed(double.NaN, double.NaN, move.Band.Union(move.After).Grow(1), move.After, "", move));
+                Tell(move);
                 TextRoom.Do(edit, page, shape, move);
+                pushed = null;
                 (now, laid) = Lay(before = List(edit.Get, edit.ChangeDict(page), shape, out _));
             }
+            else
+                isFull = true;
+        }
+
+        if (pushed is not null)
+            Tell(null);
+        // Without room below, everything else stays as it is. The line gets too long, and somebody is told.
+        if (isFull && wrap is not null)
+        {
+            (wrap, chosen, range) = (null, alone, some);
+            (now, laid) = Lay(before);
         }
 
         var dict = edit.ChangeDict(page);
@@ -103,7 +141,8 @@ public static partial class TextLines
                 double factor = range is null ? made.Size / line.Size : 1;
                 double Along(double at) => At(made, at) + alongBy;
                 // Small letters above the line that are not a part of the words, such as the dots of some accents.
-                foreach (var other in all.Where(other => !puts.ContainsKey((other.Show, other.Index)) && ReferenceEquals(other.Show.Part, part) && IsRider(other, line.Baseline, line.Size) && other.Along >= line.Start - 0.1 * line.Size && other.End <= line.End + line.Size && other.Angle == all.First(one => ReferenceEquals(one.Show, line.Last)).Angle).ToList())
+                var own = OnTheirOwn(before.Where(one => !now.Contains(one)), line);
+                foreach (var other in all.Where(other => !puts.ContainsKey((other.Show, other.Index)) && !own.Contains((other.Show, other.Index)) && ReferenceEquals(other.Show.Part, part) && IsRider(other, line.Baseline, line.UsualSize) && other.Along >= line.Start - 0.1 * line.Size && other.End <= line.End + line.Size && other.Angle == all.First(one => ReferenceEquals(one.Show, line.Last)).Angle).ToList())
                     puts[(other.Show, other.Index)] = new Placing(other.Show, other.Index, Along(other.Along), made.Baseline + (other.Across - line.Baseline) * factor + acrossBy, factor, null, null, range is null);
                 double[] turn = [ux, -uy, uy, ux, 0, 0], unturn = [ux, uy, -uy, ux, 0, 0];
                 double[] Moved(double from, double until)
@@ -147,8 +186,27 @@ public static partial class TextLines
 
         (List<TextLine> Now, List<Laid> Laid) Lay(List<TextLine> lines)
         {
-            var found = chosen.Select(line => lines.Find(other => other.Inner == line.Inner && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Start - line.Start) < 0.01) ?? throw new TextProblemException(TextProblem.Unsafe)).ToList();
+            var found = chosen.Select(line => lines.Find(other => other.Inner == line.Inner && Math.Abs(other.Baseline - line.Baseline - sunk) < 0.02 && Math.Abs(other.Start - line.Start) < 0.02) ?? throw new TextProblemException(TextProblem.Unsafe)).ToList();
             return (found, LayOut(edit, edit.ChangeDict(page), lines, found, style, range, fonts, wrap));
+        }
+
+        // What moved, seen from the page as it was: all that is below the lines that change.
+        void Tell(TextRoom.Move? next)
+        {
+            var (moves, by) = (new List<TextRoom.Move>(), pushed?.By ?? 0);
+            if (next is not null)
+                moves.Add(new TextRoom.Move(next.Band with { Top = next.Band.Top - by, Bottom = next.Band.Bottom - by }, by + next.By));
+            if (pushed is not null)
+            {
+                // Where the lines go further down into what was free, there is nothing of what moved.
+                double from = next is not null ? next.Band.Bottom - by + 0.5 : now[^1].Area.Bottom + Math.Max(0, lower) - by + 1;
+                // The rest of the row, such as its dot, went along too.
+                changed.Add(new TextFlow.Changed(double.NaN, double.NaN, pushed.Band.Union(pushed.After).Grow(1), pushed.After, ""));
+                if (pushed.Band.Bottom > from + 1)
+                    moves.Add(pushed with { Band = pushed.Band with { Top = from } });
+            }
+
+            changed.AddRange(moves.Select(move => new TextFlow.Changed(double.NaN, double.NaN, move.Band.Union(move.After).Grow(1), move.After, "", move)));
         }
     }
 
@@ -164,7 +222,7 @@ public static partial class TextLines
     {
         bool IsIn(int letter) => range is not { } only || letter >= only.Start && letter < only.Start + only.Length;
         // How big the letters are now that get another size. The largest ones of those that are chosen, or what most of the line has.
-        double was2 = now[0].UsualSize, high = 0;
+        double was2 = now[0].UsualSize;
         if (range is not null)
         {
             var (sizes, at) = (new List<double>(), 0);
@@ -247,7 +305,6 @@ public static partial class TextLines
                 at += width;
             }
 
-            high = Math.Max(high, tall);
             double from = start - side * (at - (line.End - line.Start));
             return new Laid([.. makes.Zip(cells).Select(one => one.First(one.Second.Item2 + from, baseline)).OfType<Placing>()], [.. cells.Select(one => (one.Item1, one.Item2 + from, one.Item3 + from))], baseline, range is null ? line.Size * factor : tall > 0 ? tall : line.Size, line.Inner);
         }
@@ -273,12 +330,13 @@ public static partial class TextLines
         var made = new List<Laid>();
         double leading = wrap is null ? (now[^1].Baseline - now[0].Baseline) / (now.Count - 1) * step : wrap.Leading, second = wrap?.Second ?? now[1].Start, x = now[0].Start, space = 0;
         var (puts, places, words) = (new List<Placing>(), new List<(Cell, double, double)>(), new StringBuilder());
-        // Letters that are much larger now don't run into the line above them.
-        if (range is not null && Math.Abs(leading) < 1.15 * high)
-            leading = 1.15 * high * Math.Sign(leading);
         void Finish()
         {
-            made.Add(new Laid([.. puts], [.. places], now[0].Baseline + made.Count * leading, range is null ? now[0].Size * factor : high, words.ToString()));
+            double high = range is null ? now[0].Size * factor : puts.Select(put => put.Show.Height * put.Factor).DefaultIfEmpty(now[0].Size).Max();
+            // Only a line with much larger letters goes further down, so that they don't run into the line above them.
+            double baseline = made.Count == 0 ? now[0].Baseline
+                : made[^1].Baseline + (range is null ? leading : Math.Sign(leading) * Math.Max(Math.Abs(leading), 0.95 * high + 0.2 * made[^1].Size));
+            made.Add(new Laid([.. puts.Select(put => put with { Across = put.Across + baseline })], [.. places], baseline, high, words.ToString()));
             puts.Clear();
             places.Clear();
             words.Clear();
@@ -299,7 +357,7 @@ public static partial class TextLines
                     (x, space) = (second, 0);
                 }
 
-                double by = x + space - was.Cells[i].Start, baseline = now[0].Baseline + made.Count * leading;
+                double by = x + space - was.Cells[i].Start;
                 if (places.Count > 0)
                 {
                     words.Append(' ');
@@ -310,7 +368,7 @@ public static partial class TextLines
                 {
                     foreach (var (cell, start, stop) in was.Cells.Skip(from).Take(until - from))
                         if (cell.Show is { } show && was.Letters.Find(put => ReferenceEquals(put.Show, show) && put.Index == cell.Index) is { } put)
-                            puts.Add(put with { Along = put.Along + by, Across = put.Across - was.Baseline + baseline });
+                            puts.Add(put with { Along = put.Along + by, Across = put.Across - was.Baseline });
                 }
 
                 Take(i, end);

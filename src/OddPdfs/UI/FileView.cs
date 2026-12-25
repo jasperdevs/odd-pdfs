@@ -60,6 +60,8 @@ internal sealed partial class FileView : Grid
             words.Children.Add(Ui.Text(who, Sizes.SmallText, quiet: true));
         words.Children.Add(Ui.Text(what));
         _told.Child = words;
+        // Where it was the last time would count as a part of its size.
+        _told.Margin = default;
         _told.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
         double x = Math.Max(4, Math.Min(at.X + 14, Reader.ActualWidth - _told.DesiredSize.Width - 24)), y = at.Y + 18;
         if (y + _told.DesiredSize.Height > Reader.ActualHeight - 8)
@@ -230,6 +232,11 @@ internal sealed partial class FileView : Grid
                 _organizerSide.Margin = _middle.Margin;
         }
     }
+
+    internal string SaidLast => _messageText.Text;
+
+    /// <summary>Where the words beside the mouse are, or null. For tests.</summary>
+    internal Rect? Told => _told.Visibility == Visibility.Visible ? new Rect(_told.Margin.Left, _told.Margin.Top, _told.ActualWidth, _told.ActualHeight) : null;
 
     public void Say(string text)
     {

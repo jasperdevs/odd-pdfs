@@ -303,7 +303,7 @@ internal sealed class ToolOptions : Border
         AddColors(row, PenColors, now.Color, color => reader.StyleLine(new TextStyle { Color = Ui.ToInk(color) }));
         row.Children.Add(Space());
         AddSizes(row, now.Size, size => reader.StyleLine(new TextStyle { Size = size }));
-        var fonts = new ComboBox { Width = 170, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, Margin = new Thickness(8, 0, 8, 0) };
+        var fonts = MenuSizes.Follow(new ComboBox { Width = 170, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, Margin = new Thickness(8, 0, 8, 0) });
         fonts.Items.Add(now.Family.Length > 0 ? now.Family : T("Font of the file"));
         foreach (var (_, name) in LetterNames)
             fonts.Items.Add(T(name));
@@ -335,7 +335,7 @@ internal sealed class ToolOptions : Border
             Again();
         }
 
-        var box = new ComboBox { Width = 140, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, Margin = new Thickness(8, 0, 8, 0) };
+        var box = MenuSizes.Follow(new ComboBox { Width = 140, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, Margin = new Thickness(8, 0, 8, 0) });
         foreach (var (_, name) in LetterNames)
             box.Items.Add(T(name));
         box.SelectedIndex = (int)now.Kind;
@@ -510,7 +510,7 @@ internal sealed class ToolOptions : Border
     {
         // One that was pulled larger has a size of its own.
         double[] sizes = [.. TextSizes.Append(now > 0 ? Math.Round(now, 1) : 12).Distinct().Order()];
-        var box = new ComboBox { Width = 84, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text };
+        var box = MenuSizes.Follow(new ComboBox { Width = 84, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text });
         foreach (double size in sizes)
             box.Items.Add(size.ToString(System.Globalization.CultureInfo.CurrentCulture));
         box.SelectedIndex = Math.Max(0, Array.FindIndex(sizes, size => size >= Math.Round(now, 1)));

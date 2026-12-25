@@ -138,13 +138,17 @@ internal abstract class PageMarkDialog : Dialog
     /// <summary>What can be chosen in this window, and under which name the file keeps it.</summary>
     protected virtual IEnumerable<(string Name, System.Windows.Controls.Control Box)> Kept => [("pages", _pages), ("skips", _skips)];
 
+    /// <summary>What is chosen without a box.</summary>
+    protected virtual IEnumerable<(string Name, string Value)> KeptToo => [];
+    protected virtual void TakeToo(IReadOnlyDictionary<string, string> known) { }
+
     private string KeptChoices() => string.Join('&', Kept.Select(one => one.Name + "=" + Uri.EscapeDataString(one.Box switch
     {
         System.Windows.Controls.TextBox box => box.Text,
         ComboBox box => box.SelectedIndex.ToString(System.Globalization.CultureInfo.InvariantCulture),
         System.Windows.Controls.CheckBox box => box.IsChecked == true ? "1" : "",
         _ => ""
-    })));
+    })).Concat(KeptToo.Select(one => one.Name + "=" + Uri.EscapeDataString(one.Value))));
 
     /// <summary>Whoever corrects something finds it as it was, and doesn't begin again.</summary>
     private void TakeKept()
@@ -164,6 +168,8 @@ internal abstract class PageMarkDialog : Dialog
             else if (box is System.Windows.Controls.CheckBox check)
                 check.IsChecked = value == "1";
         }
+
+        TakeToo(known);
     }
 
     /// <summary>The last thing that the constructor of a dialog does.</summary>
@@ -311,7 +317,12 @@ internal abstract class PageMarkDialog : Dialog
         options = Filled(options);
         var view = file.Document.View;
         if (file.Edit(_name, (edit, pages) => PageMarks.Add(edit, pages, view.GetShape, on, options)))
-            View.Say(Ui.Count(on.Count - (Skips ? 1 : 0), "1 page changed", "{0} pages changed"));
+        {
+            // Somebody who corrects only some pages may think that it is gone from the others.
+            string changed = Ui.Count(on.Count - (Skips ? 1 : 0), "1 page changed", "{0} pages changed");
+            var others = Enumerable.Range(0, file.PageCount).Except(on).Select(page => file.Document.PageList[page]);
+            View.Say(PageMarks.Has(file.Document.File, others).HasFlag(_kind) ? Ui.T("{0}. The other pages keep what they had.", changed) : changed);
+        }
     }
 
     private void Remove()
@@ -517,8 +528,21 @@ internal sealed class WatermarkDialog : PageMarkDialog
     }
 
     protected override string CommandName => "watermark";
-    // Which picture it was is not kept, only how it lies there.
     protected override IEnumerable<(string, System.Windows.Controls.Control)> Kept => [.. base.Kept, .. _picture is null ? [("words", _words)] : (IEnumerable<(string, System.Windows.Controls.Control)>)[], ("turn", _turn), ("strength", _strength), ("behind", _behind)];
+    protected override IEnumerable<(string, string)> KeptToo => _picture is null ? [("color", _color)] : [("picture", "1")];
+
+    protected override void TakeToo(IReadOnlyDictionary<string, string> known)
+    {
+        if (known.TryGetValue("color", out string? color) && StampDialog.Inks.Any(ink => ink.Item1 == color))
+            _color = color;
+        var document = View.File.Document;
+        if (known.ContainsKey("words") || PageMarks.PictureOf(document.File, document.View, document.PageList) is not { } data)
+            return;
+        _words.Text = "";
+        // Where it came from is not in the file, so a command gets a name to fill in.
+        _picture = (data, "picture.png");
+    }
+
     private string Text => _words.Text.Trim();
 
     protected override MarkOptions? Options() => _picture is null && Text.Length == 0 ? null : new MarkOptions(MarkKind.Watermark)
@@ -542,6 +566,16 @@ internal sealed class WatermarkDialog : PageMarkDialog
     }
 
     internal static WatermarkDialog ForTest(FileView view) => new(view);
+
+    internal (string Words, string Color, byte[]? Picture) ForTest(string? color = null, byte[]? picture = null)
+    {
+        if (color is not null)
+            _color = color;
+        if (picture is not null)
+            (_words.Text, _picture) = ("", (picture, "Logo.jpg"));
+        Look();
+        return (Text, _color, _picture?.Data);
+    }
 }
 
 /// <summary>Several pages on a sheet, or a booklet, as a new file.</summary>

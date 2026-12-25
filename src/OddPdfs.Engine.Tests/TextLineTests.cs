@@ -434,6 +434,37 @@ public class TextLineTests
     }
 
     [Fact]
+    public void ALargeWordAndBackLeavesTheOtherLinesAsTheyWere()
+    {
+        var sheet = new Sheet().Text(11, 60, 80, "Above it stays.");
+        string[] texts = ["The rent is paid on the first day of each month and", "the tenant keeps the rooms clean and in good order.", "Small repairs are done by the tenant, and large ones", "are done by the owner within two weeks."];
+        for (int i = 0; i < texts.Length; i++)
+            sheet.Text(11, 60, 110 + i * 14, texts[i]);
+        using var document = Samples.Open(sheet.Text(11, 60, 200, "Below it moves.").Pdf());
+        string[] before = [.. document.GetTextLines(0).Select(line => line.Text)];
+        for (int at = 1; at <= 4; at++)
+        {
+            foreach (double size in (double[])[48, 11])
+            {
+                var line = document.GetTextLines(0)[at];
+                string word = texts[at - 1].Split(' ')[2];
+                document.StyleText("Look", 0, line, new TextStyle { Size = size }, range: (line.Text.IndexOf(word, StringComparison.Ordinal), word.Length));
+                var lines = document.GetTextLines(0);
+                Assert.Equal(string.Join(' ', before), string.Join(' ', lines.Select(one => one.Text)));
+                Assert.Equal("Above it stays.", lines[0].Text);
+                Assert.All(lines.Zip(lines.Skip(1)), pair => Assert.True(pair.Second.Area.Top > pair.First.Area.Bottom - 3, $"{word} {size}: {pair.First.Text} / {pair.Second.Text}"));
+                for (int i = 0; i < before.Length; i++)
+                    if (i != at && i < lines.Count)
+                        Assert.All(lines.Where(one => one.Text == before[i]), one => Assert.Equal(11, one.UsualSize, 0.1));
+            }
+
+            document.Undo();
+            document.Undo();
+            Assert.Equal(before, document.GetTextLines(0).Select(line => line.Text));
+        }
+    }
+
+    [Fact]
     public void NumbersAndTitlesGetMoreLinesToo()
     {
         static double Wide(double size, string text) => StandardFont.Width(text) * size;

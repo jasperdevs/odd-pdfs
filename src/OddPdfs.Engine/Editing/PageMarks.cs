@@ -176,6 +176,16 @@ public static class PageMarks
         return null;
     }
 
+    /// <summary>The picture that <see cref="Add"/> made a watermark of. Null when there is none.</summary>
+    public static byte[]? PictureOf(PdfFile file, Viewing.PdfView view, IReadOnlyList<PdfRef> pages)
+    {
+        for (int i = 0; i < pages.Count; i++)
+            if (file.Resolve(file.Dict(pages[i])?.Get("Contents")) is PdfArray parts && parts.Any(part => KindOf(file.Resolve(part)) == MarkKind.Watermark)
+                && file.Dict(file.Dict(Pages.Inherit(file.Resolve, file.Dict(pages[i])!, "Resources"))?.Get("XObject"))?.Get(new Names(MarkKind.Watermark).Picture) is PdfRef picture)
+                return PagePictures.Save(file, view, i, new PagePicture(new RectD(0, 0, 1, 1), 1, 1) { Reference = picture, IsUpright = true }).Data;
+        return null;
+    }
+
     /// <summary>Takes away what <see cref="Add"/> put on these pages, and nothing else.</summary>
     /// <returns>On how many pages there was something.</returns>
     public static int Remove(PdfFile.Edit edit, IReadOnlyList<PdfRef> pages, MarkKind kind)

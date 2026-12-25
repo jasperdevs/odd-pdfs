@@ -262,18 +262,25 @@ internal sealed partial class MainWindow
         Open(menu);
     }
 
+    /// <summary>In a low window all of a menu must still fit, so that its last entries can be reached.</summary>
+    private bool IsLow => ActualHeight / Math.Max(0.5, UiScale.Current) < 640;
+
     private void ShowToolMenu()
     {
         if (Current is not { } view)
             return;
         var menu = Menu(_toolMenu);
+        IEnumerable<MenuItem?> shapes = Shapes.Select(shape => (MenuItem?)Checked(FileView.Entry(shape.Name, () => view.Reader.Tool = shape.Tool, KeyOf(shape.Tool)), view.Reader.Tool == shape.Tool));
         foreach (var (tool, button) in _tools)
         {
             menu.Items.Add(Checked(FileView.Entry(button.Name, button.Press, KeyOf(tool)), view.Reader.Tool == tool));
             if (tool != Tool.Note)
                 continue;
-            foreach (var (shape, _, name) in Shapes)
-                menu.Items.Add(Checked(FileView.Entry(name, () => view.Reader.Tool = shape, KeyOf(shape)), view.Reader.Tool == shape));
+            if (IsLow)
+                menu.Items.Add(Submenu("Shapes", shapes));
+            else
+                foreach (var shape in shapes)
+                    menu.Items.Add(shape!);
         }
 
         menu.Items.Add(FileView.Entry("Sign", () => Signing.ShowMenu(view, _toolMenu)));
@@ -365,8 +372,7 @@ internal sealed partial class MainWindow
             FileView.Entry("Copy a part as a picture", () => view.Use(Tool.Snap)),
         ]));
         Add("Print...", () => Printing.Open(view), "Ctrl+P");
-        // In a low window all of it must still fit, so that Settings can be reached.
-        bool isLow = ActualHeight / Math.Max(0.5, UiScale.Current) < 640;
+        bool isLow = IsLow;
         MenuItem?[] whole = [FileView.Entry("Merge with other files...", () => MergeDialog.Open(this, view)), FileView.Entry("Make smaller...", () => SmallerDialog.Open(view)), FileView.Entry("Password...", () => LockDialog.Open(view))];
         MenuItem?[] rest = [FileView.Entry("Make scanned pages searchable...", () => ScanDialog.Open(view)), FileView.Entry("Straighten scanned pages", () => _ = view.StraightenScansAsync()), FileView.Entry("Make notes and forms fixed", view.Flatten), CompareMenu(view)];
         if (isLow)

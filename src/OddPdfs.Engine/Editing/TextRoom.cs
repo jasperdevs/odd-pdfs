@@ -30,6 +30,10 @@ internal static class TextRoom
         by = Math.Ceiling(by * scale - 0.01) / scale;
         double under = above.Area.Bottom;
         var things = lines.Where(line => line != above).Select(line => line.Area).Concat(drawings.Where(drawing => !drawing.IsClip).Select(drawing => shape.ToView(drawing.Box))).ToList();
+        // The dot or the number of a list is a part of its column.
+        double usual = above.UsualSize;
+        foreach (var mark in things.Where(thing => thing.Width < 1.6 * usual && thing.Height < 1.6 * usual && thing.Right <= column.Left && column.Left - thing.Right < 3 * usual && Math.Abs(thing.Middle.Y - above.Area.Middle.Y) < 0.5 * size).ToList())
+            column.Left = Math.Min(column.Left, mark.Left);
         // Whether something stands beside the line. Then only its own column moves.
         var beside = new RectD(double.MinValue, above.Area.Top - size, double.MaxValue, above.Area.Bottom + size);
         bool isAlone = !things.Any(thing => thing.Touches(beside) && thing.Height < 3 * size && (thing.Left > column.Right || thing.Right < column.Left));
@@ -43,11 +47,12 @@ internal static class TextRoom
         if (Until(mine, mine[0].Bottom, end, by, size) is not { } to)
             return null;
         double from = Math.Min((under + mine[0].Top) / 2, mine[0].Top - 0.5);
-        var band = new RectD(Math.Max(0, left), from, Math.Min(shape.Width, right), to + 0.5);
         // Something that goes over into the next column can't move alone.
         if (!isAlone && mine.Any(thing => thing.Top < to && (thing.Left < left - size || thing.Right > right + size)))
             return null;
-        return new Move(band, by);
+        // Some go a little further than the column.
+        var all = mine.Where(thing => thing.Top < to).ToList();
+        return new Move(new RectD(Math.Max(0, Math.Min(left, all.Min(thing => thing.Left) - 1)), from, Math.Min(shape.Width, Math.Max(right, all.Max(thing => thing.Right) + 1)), to + 0.5), by);
     }
 
     /// <summary>

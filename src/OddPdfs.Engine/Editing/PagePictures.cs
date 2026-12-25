@@ -52,6 +52,15 @@ public static class PagePictures
         return (Pictures.ToPng(view.DrawPart(page, picture.Area, Math.Clamp(scale, 1, 20))), false);
     }
 
+    /// <summary>Whether something is seen there that is not the paper.</summary>
+    public static bool IsDrawn(PdfView view, int page, PointD at)
+    {
+        double scale = PdfView.MostScale(view.GetShape(page), 1, 1e6);
+        var drawn = view.DrawPage(page, scale);
+        int here = (Math.Clamp((int)(at.Y * scale), 0, drawn.Height - 1) * drawn.Width + Math.Clamp((int)(at.X * scale), 0, drawn.Width - 1)) * 4, paper = (2 * drawn.Width + 2) * 4;
+        return drawn.Height > 4 && drawn.Width > 4 && Enumerable.Range(0, 3).Any(i => Math.Abs(drawn.Pixels[here + i] - drawn.Pixels[paper + i]) > 24);
+    }
+
     /// <summary>The usual kinds: gray or colors, with or without how solid each dot is.</summary>
     private static Pictures.Raw? Dots(PdfFile file, PdfStream stream)
     {
