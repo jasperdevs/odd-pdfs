@@ -240,8 +240,8 @@ internal static class AppThread
         Glass.Collect(() => surface.Draw(canvas));
         if (KeepsGlassOpen)
             return picture;
-        // What the system has behind the glass: here one color, which shows in a picture where the glass is.
-        using var behind = new SKPaint { Color = SystemLook.IsDark ? new SKColor(0x4A, 0x20, 0x26) : new SKColor(0xF3, 0xD9, 0xDC), BlendMode = SKBlendMode.DstOver };
+        // What the system has behind the glass: here plain grey, never a color of ours.
+        using var behind = new SKPaint { Color = SystemLook.IsDark ? new SKColor(0x26, 0x27, 0x2B) : new SKColor(0xEC, 0xEC, 0xEE), BlendMode = SKBlendMode.DstOver };
         canvas.ResetMatrix();
         canvas.DrawRect(new SKRect(0, 0, picture.Width, picture.Height), behind);
         return picture;

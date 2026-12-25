@@ -568,11 +568,12 @@ def window(shot, x, y, scale=1.0, title=None, clip=None, above_another=False):
         bar = f'<div style="height:{above}px;line-height:{above}px;font:400 12.5px/{above}px {face};{place};color:{ink}">{title}</div><svg style="position:absolute;top:0;left:0" width="{width}" height="{above}">{only_close}</svg>'
     else:
         bar = f'<svg style="position:absolute;top:0;left:0;z-index:1" width="{width}" height="46">{buttons(system, dark, width)}</svg>'
-    # The shot is see-through where the glass is. There a Mac shows what is behind the window: blurred, and darker.
-    glass = f'<div style="position:absolute;inset:0;backdrop-filter:blur({60 * scale}px) saturate(1.5);background:rgb(30 30 32 / .62)"></div>' if system == "mac" and title is None else ""
+    # The shot is see-through where the glass is. There goes one plain grey, and never the color behind the window.
+    if system == "mac" and title is None:
+        ground = "#26272b" if dark else "#ececee"
     edge = "rgb(255 255 255 / .16)" if dark else "rgb(0 0 0 / .12)"
     return (f'<div style="position:absolute;left:{x}px;top:{y}px;width:{width}px;height:{(clip or height) + above}px;transform:scale({scale});transform-origin:0 0;border-radius:{radius}px;'
-            f'overflow:hidden;background:{"none" if system == "mac" and title is None else ground};box-shadow:0 0 0 1px {edge},0 {30 / scale}px {80 / scale}px {"rgb(0 0 0 / .35)" if above_another else c["shadow"]}">{glass}{bar}'
+            f'overflow:hidden;background:{ground};box-shadow:0 0 0 1px {edge},0 {30 / scale}px {80 / scale}px {"rgb(0 0 0 / .35)" if above_another else c["shadow"]}">{bar}'
             f'<img src="{data(SHOTS / f"{shot}.png")}" style="display:block;position:relative;width:{width}px;height:{height}px"></div>')
 
 
@@ -783,7 +784,7 @@ def place():
             if f"features/{name}.webp" in told:
                 save(image.resize((600, 400), 1), README / "features" / f"{name}.webp", 86)
         three = draw(chrome.new_page(device_scale_factor=1.5), all_three(), 1600, 827)
-        save(three, ROOT / "site/public/pictures/all-three.webp", most=170_000)
+        save(three.crop((0, 0, 2400, 1240)), ROOT / "site/public/assets/site/all-three.webp", most=170_000)
         save(three.resize((1600, 827), 1), README / "all-three.webp")
         save(draw(page, banner(), 1920, 720), README / "banner.webp", 90)
         draw(page, social(), 1280, 640).save(ROOT / "site/public/assets/site/social.png", optimize=True)

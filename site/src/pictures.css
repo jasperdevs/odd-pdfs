@@ -4,16 +4,16 @@
 .scene { --u: calc(100cqw / var(--wide, 120)); --t: 6s; position: absolute; inset: 0; direction: ltr; font-size: calc(var(--u) * 1.7); line-height: 1.35; letter-spacing: 0; color: #1b1f24; user-select: none; }
 :where(.scene) :where(p, b) { margin: 0; }
 
-/* On a Mac, dark. What shows through the glass is what is behind the window. */
+/* On a Mac, dark. Where the app has the system's glass, there is one plain grey. */
 .win {
   --bg: #202021; --card: #37373a; --desk: #18181a; --text: #f0f0f2; --dim: #a5a5ab; --edge: rgb(255 255 255 / 0.1); --over: rgb(255 255 255 / 0.1); --accent: #0a84ff; --on-accent: #fff;
-  --glass: rgb(34 30 32 / 0.66);
+  --glass: #26272b;
   position: absolute; inset: 0; display: flex; overflow: hidden; border-radius: calc(var(--u) * 1.8); color: var(--text);
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.16), 0 calc(var(--u) * 2) calc(var(--u) * 6) rgb(50 0 4 / 0.4);
 }
 .rest { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .top { background: var(--bg); }
-.panel, .no-side .top { background: var(--glass); backdrop-filter: blur(calc(var(--u) * 5)) saturate(1.5); -webkit-backdrop-filter: blur(calc(var(--u) * 5)) saturate(1.5); }
+.panel, .no-side .top { background: var(--glass); }
 .panel { flex: none; overflow: hidden; width: calc(var(--u) * 22); padding: calc(var(--u) * 1.6) calc(var(--u) * 1.4); }
 .panel .mini { width: calc(var(--u) * 11); margin: 0 auto calc(var(--u) * 2.4); }
 .panel ~ .rest .lights { display: none; }

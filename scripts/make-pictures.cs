@@ -210,9 +210,14 @@ IEnumerable<(string, Action<string>)> Scenes()
     yield return ("scans", shown => With(["Old letter, scanned.pdf"], shown, (_, view) =>
     {
         At(view, 0);
-        var tag = TextReading.Languages().FirstOrDefault(language => language.Tag.StartsWith("en", StringComparison.OrdinalIgnoreCase)).Tag ?? throw new InvalidOperationException("No language to read with.");
-        var words = Finish(Task.Run(() => ScanDialog.ReadPagesAsync(view.File.Document.View, [0], tag, null, CancellationToken.None)));
-        Edit(view, 0, (edit, page, shape) => Scans.AddWords(edit, page, shape, words[0]));
+        // Where the look of a Mac is drawn on another system, "oddpdfs searchable" has read the file before.
+        if (view.File.Document.View.GetText(0).Text.Trim().Length == 0)
+        {
+            var tag = TextReading.Languages().FirstOrDefault(language => language.Tag.StartsWith("en", StringComparison.OrdinalIgnoreCase)).Tag ?? throw new InvalidOperationException("No language to read with.");
+            var words = Finish(Task.Run(() => ScanDialog.ReadPagesAsync(view.File.Document.View, [0], tag, null, CancellationToken.None)));
+            Edit(view, 0, (edit, page, shape) => Scans.AddWords(edit, page, shape, words[0]));
+        }
+
         Search(view, 0, "harvest");
     }, panel: true));
 }

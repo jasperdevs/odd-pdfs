@@ -1,14 +1,14 @@
 # Pictures
 
-Every picture shows the real app on a Mac, dark, with the brand's red shining through its glass, as on every website of the Odd family. What the app works on is light. `all-three` shows Windows and Linux too.
+Every picture shows the real app on a Mac, dark, with plain dark grey where its glass is, and the brand's red only around the window, as on every website of the Odd family. What the app works on is light. `all-three` shows Windows and Linux too.
 
 `scripts/make-pictures.py` makes all of them, with made-up files and nobody's real name:
 
 1. Start "Pictures" on GitHub Actions. It takes the pictures of the windows on each of the three systems, with the letters that system has.
 2. Put what is in its three downloads into the folder `shots` of the folder that `ODDPDFS_PICTURES_WORK` names.
-3. `python scripts/make-pictures.py place` puts them on the red and saves them in `public/pictures/` and `assets/readme/`.
+3. `python scripts/make-pictures.py place` puts them on the red and saves them in `public/` and `assets/readme/`.
 
-They are 1200 by 800, and `all-three` is 2400 by 1240.
+They are in `public/pictures/`, 1200 by 800. `all-three` is in `public/assets/site/`, 2400 by 1240.
 
 | Name | What it shows | Where |
 | --- | --- | --- |

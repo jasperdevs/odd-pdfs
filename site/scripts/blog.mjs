@@ -66,7 +66,7 @@ export async function readPosts() {
 
 /** What is wrong with the posts and the features: links and pictures that are not there, and a long dash, which we don't write. */
 export async function checkPosts(posts) {
-  const pictures = new Set((await readdir(path.resolve(blogDir, "../../public/pictures"))).map((name) => path.parse(name).name));
+  const pictures = new Set(["all-three", ...(await readdir(path.resolve(blogDir, "../../public/pictures"))).map((name) => path.parse(name).name)]);
   const features = await readFile(path.resolve(blogDir, "../data/features.ts"), "utf8");
   const wrong = [...features.matchAll(/features: \[([^\]]*)\]/g)].flatMap((group) => [...group[1].matchAll(/"([^"]+)"/g)]).filter(([, id]) => !pictures.has(id)).map(([, id]) => `The feature ${id} has no picture`);
   for (const { about, html } of posts) {
