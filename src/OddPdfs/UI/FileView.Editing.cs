@@ -70,6 +70,22 @@ internal sealed partial class FileView
         }
     }
 
+    /// <summary>Several pages on each sheet, as a new file in a tab of its own.</summary>
+    public async Task MakeSheetsAsync(SheetOptions options, string name)
+    {
+        File.StraightenView();
+        try
+        {
+            if (await Busy(T("Putting the pages on sheets..."), (progress, stop) => Sheets.Make(File.Document, options, progress, stop), canStop: true) is { } made)
+                DocumentMade?.Invoke(made, name);
+        }
+        catch (Exception ex) when (ex is PdfFormatException or IOException or OutOfMemoryException or InvalidOperationException or ArgumentException)
+        {
+            AppDiagnostics.LogError("sheets", ex);
+            Question.Tell(Owner, "That did not work", Ui.Explain(ex));
+        }
+    }
+
     // Pictures of the page
 
     public void ReplacePicture()

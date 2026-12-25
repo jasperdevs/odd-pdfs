@@ -279,6 +279,10 @@ internal sealed partial class MainWindow
         FileView.Entry("Link", () => view.Use(Tool.Link)),
         FileView.Entry("Form fields", () => view.Use(Tool.Field)),
         FileView.Entry("Chapter...", view.AddChapter, "Ctrl+B"),
+        null,
+        FileView.Entry("Page numbers...", () => PageNumberDialog.Open(view)),
+        FileView.Entry("Header and footer...", () => HeaderFooterDialog.Open(view)),
+        FileView.Entry("Watermark...", () => WatermarkDialog.Open(view)),
     ];
 
     private void ShowAdd(UIElement from)
@@ -315,9 +319,11 @@ internal sealed partial class MainWindow
             null,
             FileView.Entry("Merge with other files...", () => MergeDialog.Open(this, view)),
             FileView.Entry("Split...", () => SplitDialog.Open(view)),
+            FileView.Entry("Several pages on a sheet...", () => SheetsDialog.Open(view)),
         ]));
         Add("Make scanned pages searchable...", () => ScanDialog.Open(view));
         Add("Make notes and forms fixed", view.Flatten);
+        menu.Items.Add(CompareMenu(view));
         menu.Items.Add(new Separator());
         menu.Items.Add(Submenu("View",
         [

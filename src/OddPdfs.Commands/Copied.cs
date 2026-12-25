@@ -25,5 +25,8 @@ internal static class Copied
     public static string Pictures(string file, bool jpeg, double dpi, string pages) => Line(["pictures", file, .. jpeg ? ["--kind", "jpeg"] : (string[])[], "--dpi", dpi.ToString("0", CultureInfo.InvariantCulture),
         .. pages.Trim().Length > 0 ? ["--pages", string.Concat(pages.Where(letter => letter != ' '))] : (string[])[], "-o", NameOf(file)]);
 
+    /// <summary>For commands whose dialog knows the options itself.</summary>
+    public static string Marks(string command, string file, params IEnumerable<string> options) => Line([command, file, .. options, "-o", NameOf(file) + (command == "sheets" ? " sheets.pdf" : " new.pdf")]);
+
     public static string Searchable(string file, string language, bool all) => Line(["searchable", file, "--language", language, .. all ? ["--all"] : (string[])[], "-o", NameOf(file) + " text.pdf"]);
 }

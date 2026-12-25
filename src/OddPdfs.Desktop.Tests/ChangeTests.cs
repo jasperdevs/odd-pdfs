@@ -297,6 +297,72 @@ public sealed class ChangeTests
     });
 
     [Fact]
+    public void Page_marks_have_a_true_preview_and_go_on_the_pages() => With((window, view, path) =>
+    {
+        void Try(PageMarkDialog dialog, string name)
+        {
+            dialog.Show();
+            Until(() => dialog.IsReady, "the preview");
+            Wait(150);
+            Save(dialog, name);
+            ClickText(dialog, "Put on the pages");
+            Until(() => !dialog.IsVisible, "the dialog to close");
+            Wait(200);
+        }
+
+        int count = view.File.PageCount;
+        view.Reader.GoTo(1);
+        var numbers = PageNumberDialog.ForTest(view);
+        numbers.UseForTest(0, 3, "");
+        Try(numbers, "change-numbers");
+        Try(HeaderFooterDialog.ForTest(view, "{file}", "", "{date}"), "change-header");
+        Try(WatermarkDialog.ForTest(view), "change-watermark");
+        Until(() => view.Reader.IsSharp, "the page");
+        Save(window, "change-marks");
+        Assert.Contains($"Page 2 of {count}", view.File.Document.TextOf(1));
+        Assert.Contains("Draft", view.File.Document.TextOf(count - 1));
+        var again = WatermarkDialog.ForTest(view);
+        again.Show();
+        Until(() => again.IsReady, "the preview");
+        ClickText(again, "Take it off again");
+        Wait(200);
+        Assert.DoesNotContain("Draft", view.File.Document.TextOf(1));
+        Assert.Contains($"Page 2 of {count}", view.File.Document.TextOf(1));
+    });
+
+    [Fact]
+    public void Pages_go_on_sheets_and_files_are_compared() => With((window, view, path) =>
+    {
+        foreach (var (per, name) in ((int, string)[])[(1, "change-sheets"), (5, "change-booklet")])
+        {
+            var dialog = SheetsDialog.ForTest(view, per);
+            dialog.Show();
+            Until(() => dialog.IsReady, "the preview");
+            Wait(150);
+            Save(dialog, name);
+            ClickText(dialog, "Make a new file");
+            int now = window.Views.Count;
+            Until(() => window.Views.Count > now || window.Current != view, "the new file");
+            Until(() => window.Current!.Reader.IsSharp, "the sheets");
+            Save(window, name + "-made");
+            window.Select(0);
+        }
+
+        string second = Path.Combine(Path.GetDirectoryName(path)!, "Newer.pdf");
+        File.Copy(path, second);
+        Finish(window.OpenAsync([second]));
+        var newer = window.Current!;
+        Finish(newer.ReplaceAllAsync("garden", "yard", false, true));
+        Question.AnswerInstead = (_, _, answers) => answers.Length - 1;
+        Finish(window.CompareAsync(view, newer));
+        Question.AnswerInstead = null;
+        Assert.Equal("Changes.pdf", window.Current!.File.Title);
+        Until(() => window.Current!.Reader.IsSharp, "the changes");
+        Wait(300);
+        Save(window, "change-compare");
+    });
+
+    [Fact]
     public void A_file_gets_a_window_of_its_own() => With((window, view, path) =>
     {
         string second = Path.Combine(Path.GetDirectoryName(path)!, "Two.pdf");
