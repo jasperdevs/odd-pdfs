@@ -21,9 +21,9 @@ internal static class TextFlow
     {
         text = string.Join(' ', text.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)).Normalize();
         text = Raised.Keep([.. line.Cells.Select(cell => cell.Text)], text);
-        var (steps, below, move) = line.Problem == TextProblem.None
+        var (steps, below, move, isLong) = line.Problem == TextProblem.None
             ? Plan(TextLines.List(edit, page, shape), shape, line, text, isEmpty, canMove ? Room : null)
-            : ([(line, text, 0)], [], null);
+            : ([(line, text, 0)], [], null, false);
         TextRoom.Move? Room(TextLine above, (double, double) column, double by, bool isRow)
         {
             var (_, drawings, top) = TextLines.Read(edit.Get, edit.ChangeDict(page));
@@ -71,22 +71,22 @@ internal static class TextFlow
                 changed[before] = one with { Around = one.Around.Union(changed[before].Around) };
         }
 
-        return new TextChange(done[0].Area, done.Exists(one => one.UsesOtherFont), done.Exists(one => one.IsTooLong))
+        return new TextChange(done[0].Area, done.Exists(one => one.UsesOtherFont), isLong || done.Exists(one => one.IsTooLong))
         {
             IsCut = done.Exists(one => one.Area.Left < -1 || one.Area.Top < -1 || one.Area.Right > shape.Width + 1 || one.Area.Bottom > shape.Height + 1)
         };
     }
 
-    private static (List<(TextLine Line, string Text, int Cut)> Steps, List<(TextLine Like, double Across, string Text, double Start)> Below, TextRoom.Move? Move) Plan(IReadOnlyList<TextLine> lines, PageShape shape, TextLine line, string text, Func<RectD, bool> isEmpty, Func<TextLine, (double, double), double, bool, TextRoom.Move?>? moves)
+    private static (List<(TextLine Line, string Text, int Cut)> Steps, List<(TextLine Like, double Across, string Text, double Start)> Below, TextRoom.Move? Move, bool IsLong) Plan(IReadOnlyList<TextLine> lines, PageShape shape, TextLine line, string text, Func<RectD, bool> isEmpty, Func<TextLine, (double, double), double, bool, TextRoom.Move?>? moves)
     {
         var steps = new List<(TextLine, string, int)>();
         var below = new List<(TextLine, double, string, double)>();
         line = lines.FirstOrDefault(other => other.Inner == line.Inner && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Start - line.Start) < 0.01) ?? line;
         var (now, want) = (line, text);
         TextRoom.Move? move = null;
-        // A number of a table, or a title in the middle. There is nothing that its words could go on in.
-        if (TextLines.SideOf(lines, line) != 0)
-            return ([(line, text, 0)], below, null);
+        // A number of a table, or a title in the middle. Its words don't go on in the next line, but they can get lines of their own.
+        if (TextLines.SideOf(lines, line) is not 0 and var side)
+            return Held(lines, shape, line, text, side, isEmpty, moves);
         double down = line.IsMirrored ? 1 : -1;
         var alike = lines.Where(other => other.Problem == TextProblem.None && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.Size - line.Size) < 0.06 * line.Size).ToList();
         double Gap(TextLine from, TextLine to) => (to.Baseline - from.Baseline) * down;
@@ -131,6 +131,7 @@ internal static class TextFlow
         // A word at the end of a line is only cut there when the page does so in several places. Otherwise it is one like "well-known".
         bool cutsWords = alike.Count(other => other.Text.Length > 12 && other.Text[^1] is '-' or '\u2010' or '\u00AD' && char.IsLower(other.Text[^2])) >= 3;
         int gone = 0;
+        bool isLong = false;
         while (true)
         {
             if (TextLines.EndOf(now, want, want.Length) is not { } end || end <= limit || Cut(want, length => TextLines.EndOf(now, want, length) <= limit) is not { } cut)
@@ -148,57 +149,27 @@ internal static class TextFlow
             }
 
             // A line of its own, when the paper below is empty. Otherwise it gets too long, and somebody is told.
+            isLong = true;
             if (!TextLines.IsSameLook(now, leaving, null))
                 break;
-            var (across, left, added, free) = (now.Baseline, want[cut..].TrimStart(), new List<(TextLine, double, string, double)>(), -1);
             // As far apart as the lines of the same paragraph.
             var own = Paragraph(now);
             double step = own.Count > 1 ? Enumerable.Range(1, own.Count - 1).Min(i => Gap(own[i - 1], own[i])) : leading;
             // In a list, the words stand below the words, and not below the dot.
             double begin = StartsItem(now.Inner) ? now.Cells.SkipWhile(cell => !string.IsNullOrWhiteSpace(cell.Text)).FirstOrDefault(cell => !string.IsNullOrWhiteSpace(cell.Text))?.Start ?? now.Start : now.Start;
-            while (left.Length > 0)
+            if (Below(lines, shape, now, want[cut..].TrimStart(), limit - begin, _ => begin, step, (Math.Min(start, line.Start), limit), isRow, isEmpty, moves) is { } made)
             {
-                across += down * step;
-                int? stop = TextLines.WidthOf(now, left) <= limit - begin ? left.Length : Cut(left, length => TextLines.WidthOf(now, left[..length]) <= limit - begin);
-                if (stop is not { } to || TextLines.WidthOf(now, left[..to]) is not { } width)
-                    break;
-                var area = TextLines.AreaBelow(now, across, begin, begin + width, shape);
-                var paper = new RectD(0, 0, shape.Width, shape.Height);
-                var room = area.Grow(0.1 * line.Size);
-                if (free < 0 && (room.Left < paper.Left || room.Top < paper.Top || room.Right > paper.Right || room.Bottom > paper.Bottom || lines.Any(other => Overlap(other.Area, room)) || !isEmpty(room)))
-                {
-                    if (moves is null || Math.Abs(line.Angle) > 0.1 || added.Count >= 40)
-                        break;
-                    free = added.Count;
-                }
-
-                added.Add((now, across, left[..to], begin));
-                left = left[to..].TrimStart();
-            }
-
-            // Lines that have no empty paper get it when what is there moves down. It also moves when it would stand too close.
-            if (left.Length == 0 && moves is not null && Math.Abs(line.Angle) < 0.1)
-            {
-                TextRoom.Move? Down(int count) => moves(now, (Math.Min(start, line.Start), limit), count * step, isRow);
-                var last = TextLines.AreaBelow(now, across, begin, limit, shape);
-                if (free >= 0 && (move = Down(added.Count) ?? (free > 0 ? Down(added.Count - free) : null)) is null)
-                    break;
-                if (free < 0 && !isEmpty(last with { Top = last.Bottom, Bottom = Math.Min(shape.Height, last.Bottom + 0.7 * line.Size) }))
-                    move = Down(added.Count);
-            }
-
-            if (left.Length == 0)
-            {
-                below = added;
+                (below, move) = made;
                 gone = leaving;
                 want = want[..cut];
+                isLong = false;
             }
 
             break;
         }
 
         steps.Add((now, want, gone));
-        return (steps, below, move);
+        return (steps, below, move, isLong);
 
         // The lines of a paragraph are as far apart as those around them, and often closer than those of another one.
         bool GoesOn(TextLine from, TextLine to)
@@ -227,6 +198,65 @@ internal static class TextFlow
                 found.Insert(0, before);
             return found;
         }
+    }
+
+    /// <summary>Lines of their own for words that have no room, below a line and above everything else. Null when there is no paper for them.</summary>
+    /// <param name="wide">How wide they can be.</param>
+    /// <param name="begin">Where one begins that is as wide as this.</param>
+    /// <param name="column">From where to where the lines around them go.</param>
+    private static (List<(TextLine Like, double Across, string Text, double Start)> Added, TextRoom.Move? Move)? Below(IReadOnlyList<TextLine> lines, PageShape shape, TextLine line, string left, double wide, Func<double, double> begin, double step, (double Left, double Right) column, bool isRow, Func<RectD, bool> isEmpty, Func<TextLine, (double, double), double, bool, TextRoom.Move?>? moves)
+    {
+        var added = new List<(TextLine, double, string, double)>();
+        var paper = new RectD(0, 0, shape.Width, shape.Height);
+        double across = line.Baseline;
+        int free = -1;
+        bool canMove = moves is not null && Math.Abs(line.Angle) < 0.1;
+        while (left.Length > 0)
+        {
+            across += (line.IsMirrored ? 1 : -1) * step;
+            int? stop = TextLines.WidthOf(line, left) <= wide ? left.Length : Cut(left, length => TextLines.WidthOf(line, left[..length]) <= wide);
+            if (stop is not { } to || TextLines.WidthOf(line, left[..to]) is not { } width)
+                return null;
+            var room = TextLines.AreaBelow(line, across, begin(width), begin(width) + width, shape).Grow(0.1 * line.Size);
+            if (free < 0 && (room.Left < paper.Left || room.Top < paper.Top || room.Right > paper.Right || room.Bottom > paper.Bottom || lines.Any(other => Overlap(other.Area, room)) || !isEmpty(room)))
+            {
+                if (!canMove || added.Count >= 40)
+                    return null;
+                free = added.Count;
+            }
+
+            added.Add((line, across, left[..to], begin(width)));
+            left = left[to..].TrimStart();
+        }
+
+        // Lines that have no empty paper get it when what is there moves down. It also moves when it would stand too close.
+        TextRoom.Move? Down(int count) => moves!(line, column, count * step, isRow);
+        if (free >= 0)
+            return (Down(added.Count) ?? (free > 0 ? Down(added.Count - free) : null)) is { } move ? (added, move) : null;
+        var last = TextLines.AreaBelow(line, across, begin(wide), column.Right, shape);
+        return (added, canMove && !isEmpty(last with { Top = last.Bottom, Bottom = Math.Min(shape.Height, last.Bottom + 0.7 * line.Size) }) ? Down(added.Count) : null);
+    }
+
+    /// <summary>The same for a line that is held at its end or in its middle. All of its lines stand in the same way.</summary>
+    private static (List<(TextLine Line, string Text, int Cut)> Steps, List<(TextLine Like, double Across, string Text, double Start)> Below, TextRoom.Move? Move, bool IsLong) Held(IReadOnlyList<TextLine> lines, PageShape shape, TextLine line, string text, double side, Func<RectD, bool> isEmpty, Func<TextLine, (double, double), double, bool, TextRoom.Move?>? moves)
+    {
+        double size = line.Size, had = line.End - line.Start;
+        var alike = lines.Where(other => other != line && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6).ToList();
+        var beside = alike.Where(other => Math.Abs(other.Baseline - line.Baseline) < 0.8 * size).ToList();
+        bool isWalled = line.Before < line.Margin - 1 && !line.EndsAtEdge;
+        // Without lines between the cells, nobody knows how high a row may get.
+        if (!isWalled && beside.Count > 0)
+            return ([(line, text, 0)], [], null, false);
+        double before = isWalled ? Math.Min(line.Before, beside.Where(other => other.End < line.Start + 0.1 * size).Select(other => line.Start - other.End).Append(double.MaxValue).Min()) - 0.3 * size : line.Start - alike.Select(other => other.Start).Append(line.Start).Min();
+        double after = isWalled ? line.Room - 0.3 * size : alike.Select(other => other.End).Append(line.End).Max() - line.End;
+        double wide = had + (side == 1 ? Math.Max(0, before) : 2 * Math.Max(0, Math.Min(before, after))) + 0.02 * size;
+        if (TextLines.EndOf(line, text, text.Length) is not { } end || end - line.Start <= wide || Cut(text, length => TextLines.EndOf(line, text, length) - line.Start <= wide) is not { } cut)
+            return ([(line, text, 0)], [], null, false);
+        int leaving = Math.Min(text.Length - cut, TextLines.SameAtEnd(line, text));
+        double from = side == 1 ? line.End - wide : (line.Start + line.End - wide) / 2;
+        if (!TextLines.IsSameLook(line, leaving, null) || Below(lines, shape, line, text[cut..].TrimStart(), wide, width => side == 1 ? line.End - width : (line.Start + line.End - width) / 2, 1.2 * size, (from, from + wide), isWalled, isEmpty, moves) is not { } made)
+            return ([(line, text, 0)], [], null, true);
+        return ([(line, text[..cut], leaving)], made.Added, made.Move, false);
     }
 
     /// <summary>

@@ -114,7 +114,7 @@ public static partial class PdfCommands
             foreach (int page in Places.Pages(run, view.PageCount).Distinct())
             {
                 run.Stop.ThrowIfCancellationRequested();
-                var text = view.GetText(page);
+                var text = view.GetAllText(page);
                 foreach (string one in wanted)
                     foreach (var (start, length) in text.Find(one, run.Has(WholeWords), run.Has(Exact)))
                         Mark(page, text.LinesOf(start, length));

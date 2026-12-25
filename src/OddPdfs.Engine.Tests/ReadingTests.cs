@@ -1,3 +1,4 @@
+using OddPdfs.Engine.Editing;
 using System.Text;
 using OddPdfs.Engine.Format;
 using OddPdfs.Engine.Viewing;
@@ -128,6 +129,35 @@ public class ReadingTests
         Assert.DoesNotContain(both, area => area.Contains(new PointD(45, 25)) || area.Contains(new PointD(45, 37)) || area.Contains(new PointD(109, 37)));
         // A place without text stays as it was drawn.
         Assert.Equal(new RectD(200, 100, 220, 130), Assert.Single(text.Cover(new RectD(200, 100, 220, 130))));
+    }
+
+    [Fact]
+    public void WhatLiesOnAPageIsReadToo()
+    {
+        using var document = Samples.Open(Samples.Form());
+        var field = document.GetFields().First(field => field.Name == "name");
+        document.Change("Fill in", edit => Fields.Fill(edit, field, "Harbour Lane"));
+        document.Change("Text", edit => Notes.Write(edit, document.PageList[0], document.View.GetShape(0), new RectD(100, 100, 300, 120), "Written by me", new Ink(0, 0, 0), 12));
+        foreach (int turn in (int[])[0, 90])
+        {
+            document.Turn = turn;
+            var (form, own) = (document.View.GetAllText(field.Page), document.View.GetAllText(0));
+            var (start, length) = Assert.Single(form.Find("harbour lane"));
+            var place = document.GetFields().First(field => field.Name == "name").Area;
+            Assert.All(form.LinesOf(start, length), area => Assert.True(place.Grow(2).Contains(area.Middle), $"{place} {area}"));
+            (start, length) = Assert.Single(own.Find("by me"));
+            if (turn == 0)
+                Assert.InRange(Assert.Single(own.LinesOf(start, length)).Middle.Y, 100, 120);
+            Assert.StartsWith(document.View.GetText(0).Text, own.Text, StringComparison.Ordinal);
+            Assert.Empty(document.View.GetText(0).Find("by me"));
+        }
+
+        document.Turn = 0;
+        var text = document.View.GetAllText(field.Page);
+        var hit = text.Find("harbour")[0];
+        Assert.Empty(document.BlackOut("Black out", new Dictionary<int, IReadOnlyList<RectD>> { [field.Page] = text.LinesOf(hit.Start, hit.Length) }));
+        Assert.Empty(document.View.GetAllText(field.Page).Find("harbour"));
+        Assert.False(Samples.Has(document.Bytes(), "Harbour"));
     }
 
     [Fact]

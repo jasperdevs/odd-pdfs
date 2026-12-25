@@ -733,6 +733,66 @@ public sealed partial class UseTests
     }));
 
     [Fact]
+    public void What_was_filled_in_or_added_is_found() => Use(() => With(Write("Form.pdf", Samples.Form()), (window, view) =>
+    {
+        var field = view.File.Fields.First(one => one.Kind == FieldKind.Text && !one.IsReadOnly);
+        ClickPage(view, field.Page, field.Area.Middle.X, field.Area.Middle.Y);
+        Type(window, "Ada Harbour");
+        Press(window, PhysicalKey.Enter);
+        view.File.Edit("Text", (edit, pages) => Notes.Write(edit, pages[0], view.File.Document.View.GetShape(0), new RectD(100, 300, 300, 320), "Paid by Ada", new Ink(0, 0, 0), 12));
+        view.ShowSearch("ada");
+        Until(() => view.Panel.Result.IsDone, "the search");
+        Assert.True(view.Panel.Result.Count == 2, string.Join(" | ", Enumerable.Range(0, view.File.PageCount).Select(page => view.File.Document.View.GetAllText(page).Text)) + " / " + string.Join(" | ", view.File.Fields.Select(one => one.Value)));
+        Wait(200);
+        Save(window, "found-on-top");
+        Click(Button(window, "Mark all for black-out"));
+        Finish(view.Panel.Marking);
+        view.Panel.Show(PanelPart.Notes);
+        Assert.False(view.Reader.ShowsHits);
+        view.Panel.Go(1);
+        Assert.True(view.Reader.ShowsHits);
+        Assert.Contains(view.File.MarksOf(field.Page), area => area.Contains(new PointD(field.Area.Left + 8, field.Area.Middle.Y)));
+    }));
+
+    [Fact]
+    public void Turned_text_is_typed_in_one_line() => Use(() => With(Copy(), (window, view) =>
+    {
+        view.File.Edit("Turn", (edit, pages) => Pages.Rotate(edit, pages[1], 90));
+        Go(view, 1);
+        view.Reader.Tool = Tool.Edit;
+        var line = view.File.Document.GetTextLines(1).First(line => line.Text.Length > 30 && line.Problem == TextProblem.None);
+        view.Reader.Reveal(1, line.Area);
+        ClickPage(view, 1, line.Area.Middle.X, line.Area.Middle.Y);
+        var box = Inside<System.Windows.Controls.TextBox>(window).First(box => box.Text == line.Text);
+        Wait(100);
+        Save(window, "typed-turned");
+        Assert.True(box.ActualHeight < box.FontSize * 2.2 && box.ActualWidth > line.Area.Height * 0.8, $"{box.ActualWidth} {box.ActualHeight} {box.FontSize}");
+    }));
+
+    [Fact]
+    public void Enter_crops_the_page() => Use(() => With(Copy(), (window, view) =>
+    {
+        view.Reader.Tool = Tool.Crop;
+        double before = view.File.Document.View.GetShape(0).Width;
+        DragPage(view, 0, (100, 100), (300, 400));
+        Press(window, PhysicalKey.Enter);
+        Wait(100);
+        Assert.True(view.File.Document.View.GetShape(0).Width < before * 0.6);
+        Assert.Equal(Tool.Select, view.Reader.Tool);
+    }));
+
+    [Fact]
+    public void Letters_of_an_installed_font_are_there() => Use(() =>
+    {
+        // No system has all of these, and every one has one of them.
+        var found = ((string[])["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans", "Noto Sans"]).Select(family => (family, letter: Fields.Shaper!.Letter(family, false, false, "K"))).First(one => one.letter is not null);
+        Assert.InRange(found.letter!.Value.Width, 600, 720);
+        Assert.Contains(" l", found.letter.Value.Path);
+        Assert.Null(Fields.Shaper!.Letter("No Such Font", false, false, "K"));
+        Assert.Null(Fields.Shaper.Letter(found.family, false, false, "\U00012345"));
+    });
+
+    [Fact]
     public void The_list_goes_to_the_place_that_is_shown() => Use(() => With(Copy(), (window, view) =>
     {
         Go(view, view.File.PageCount / 2);

@@ -16,7 +16,7 @@ internal sealed class FileWords(PdfView view, int count) : IDisposable
     public int Count => count;
 
     /// <exception cref="ObjectDisposedException">The file was changed.</exception>
-    public string Of(int page) => _pages[page] ??= view.GetText(page).Text;
+    public string Of(int page) => _pages[page] ??= view.GetAllText(page).Text;
 
     /// <summary>Reads ahead, from this page on.</summary>
     public void Prepare(int from)

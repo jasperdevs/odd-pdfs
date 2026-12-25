@@ -78,6 +78,7 @@ public sealed unsafe partial class PdfView : IDisposable
     public PdfView(IByteSource source, string? password = null, PdfFile? file = null)
     {
         _nesting = new Nesting(source, password, file);
+        (_source, _password) = (source, password);
         _handle = GCHandle.Alloc(source);
         _access = (Pdfium.FileAccess*)NativeMemory.AllocZeroed((nuint)sizeof(Pdfium.FileAccess));
         try

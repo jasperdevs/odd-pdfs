@@ -308,6 +308,8 @@ public static partial class TextLines
                 if (edit.Dict(value) is { } about && PageFont.Read(edit.Get, about) is { IsKnown: true } font && font.IsBold == bold && font.IsItalic == italic && FontNames.Read(font.Name, 0, 0).Family == family
                     && letters.EnumerateRunes().All(rune => Rune.IsWhiteSpace(rune) || OwnCode(font, rune.ToString()) is not null))
                     return new StyleFont(font, name);
+        if (own.Twin(bold, italic) is { } twin && HasAll(twin, letters))
+            return new StyleFont(twin, null);
         return new StyleFont(PageFont.Standard(own.IsFixed, own.IsSerif, bold, italic), null);
     }
 
@@ -387,7 +389,7 @@ public static partial class TextLines
                 throw new TextProblemException(TextProblem.Unsafe);
             foreach (var (from, name, code) in wanted.Letters ?? [(show.Font!, own, glyph.Code)])
             {
-                string called = wanted.Letters is null ? own : name.Length > 0 ? new PdfNameText(name).ToString() : "/Odd" + from.Name.Replace("-", "", StringComparison.Ordinal);
+                string called = wanted.Letters is null ? own : name.Length > 0 ? new PdfNameText(name).ToString() : "/" + from.Key;
                 if (called != own && name.Length == 0 && !fonts.ContainsKey(called[1..]))
                     fonts[called[1..]] = from.ToDict(edit);
                 Be($"{called} {N(large)} Tf {N(rise)} Ts ", large, color is not null && wanted.IsChanged);

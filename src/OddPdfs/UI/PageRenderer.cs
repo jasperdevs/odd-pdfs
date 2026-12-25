@@ -242,7 +242,7 @@ internal sealed class PageRenderer : IDisposable
                 }
                 else
                 {
-                    var read = _document.View.GetText(text);
+                    var read = _document.View.GetAllText(text);
                     _dispatcher.BeginInvoke(() =>
                     {
                         if (version != _version)
@@ -355,7 +355,7 @@ internal sealed class PageRenderer : IDisposable
             return text;
         if (_texts.Count > 60)
             _texts.Clear();
-        return _texts[page] = _document.View.GetText(page);
+        return _texts[page] = _document.View.GetAllText(page);
     }
 
     public void Dispose()

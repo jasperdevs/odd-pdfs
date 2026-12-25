@@ -703,7 +703,14 @@ public sealed class PdfDocument : IDisposable
         int count = 0;
         var wanted = pages.Distinct().ToList();
         // Finding the lines takes longer than finding the text, and most pages don't have it.
-        wanted = [.. wanted.Where(page => { stop.ThrowIfCancellationRequested(); return View.GetText(page).Find(find, wholeWords, exact).Count > 0; })];
+        wanted = [.. wanted.Where(page =>
+        {
+            stop.ThrowIfCancellationRequested();
+            bool isThere = View.GetText(page).Find(find, wholeWords, exact).Count > 0;
+            if (!isThere && View.GetAllText(page).Find(find, wholeWords, exact).Count > 0)
+                left.Add((page, TextProblem.OnTop));
+            return isThere;
+        })];
         lock (_gate)
         {
             HoldOn();
@@ -807,8 +814,11 @@ public sealed class PdfDocument : IDisposable
                     }
 
                     // Whoever searches finds more than the lines have. Nobody should think that all of them were changed.
-                    if (view.GetText(page).Find(find, wholeWords, exact).Count > seen)
+                    int inPage = view.GetText(page).Find(find, wholeWords, exact).Count;
+                    if (inPage > seen)
                         left.Add((page, lines.Any(line => line.Problem == TextProblem.UnknownLetters) ? TextProblem.UnknownLetters : TextProblem.Apart));
+                    if (view.GetAllText(page).Find(find, wholeWords, exact).Count > inPage)
+                        left.Add((page, TextProblem.OnTop));
                     if (!Settle())
                         left.Add((page, TextProblem.Unsafe));
                     if (looked != view)
@@ -851,7 +861,7 @@ public sealed class PdfDocument : IDisposable
         for (int page = 0; page < pages.Count; page++)
         {
             var places = areas.GetValueOrDefault(page) ?? [];
-            var text = view.GetText(page);
+            var text = view.GetAllText(page);
             var words = text.WordPlaces().Select(word => (Text: text.Text.Substring(word.Start, word.Length), IsGone: Editing.BlackOut.IsCovered(text, word, places), Place: word)).ToList();
             foreach (var place in places)
                 texts.Add(string.Join(' ', words.Where(word => word.IsGone && Editing.BlackOut.IsCovered(text, word.Place, [place])).Select(word => word.Text)));

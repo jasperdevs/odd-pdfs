@@ -86,6 +86,7 @@ internal sealed partial class Reader
 
     /// <summary>Someone asks for the note at the pointer to be read or written.</summary>
     public event Action<int, PointD, Note?>? NoteWanted;
+    public event Action? CropWanted;
 
     /// <summary>The right button, with what is there: a place on a page.</summary>
     public event Action<int, PointD, Note?>? MenuWanted;
@@ -1025,6 +1026,9 @@ internal sealed partial class Reader
                 break;
             case Key.Delete or Key.Back when Chosen is not null:
                 DeletePiece();
+                break;
+            case Key.Enter when _crop is not null:
+                CropWanted?.Invoke();
                 break;
             case Key.Up or Key.Down or Key.Left or Key.Right when Chosen is { } piece && !control:
                 NudgePiece(piece, e.Key, shift ? 10 : 1);

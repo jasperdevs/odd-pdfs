@@ -15,13 +15,13 @@ public static partial class PdfCommands
 
     private static Command[] Making(Host host) =>
     [
-        new("change-text FILE...", "Changes the text of the pages, in the font it is written in.", InApp(host, "This writing", (run, _) => ChangeText(run, host), run => run.Value("--with") is { } text && !IsSimple(text)))
+        new("change-text FILE...", "Changes the text of the pages, in the font it is written in.", InApp(host, "This writing", (run, _) => ChangeText(run, host), run => host.AskApp is not null || run.Value("--with") is { } text && !IsSimple(text)))
         {
             Options = [new("--find TEXT", "the text to change"), new("--with TEXT", "what to write instead"), new("--remove", "take the text away instead"), WholeWords, Exact, Work.Pages, .. Work.Makes],
             Examples = ["change-text letter.pdf --find 2025 --with 2026 -o letter-2026.pdf", "change-text *.pdf --find \"Old Street 5\" --with \"New Street 7\" -o moved/"],
             Also = ["replace"],
         },
-        new("change-look FILE...", "Changes the color, the size, the font, or the place of text on the pages.", InApp(host, "This writing", (run, _) => ChangeLook(run, host), run => run.Has("--font") && run.Value("--find") is { } text && !IsSimple(text)))
+        new("change-look FILE...", "Changes the color, the size, the font, or the place of text on the pages.", InApp(host, "This writing", (run, _) => ChangeLook(run, host), run => host.AskApp is not null || run.Has("--font") && run.Value("--find") is { } text && !IsSimple(text)))
         {
             Options = [new("--find TEXT", "the text to change"), new("--line", "the whole line it stands in, and not only these words"), new("--paragraph", "the whole paragraph, which is wrapped again when it has to be"), Color, new("--size POINTS", "how large the letters are, from 1 to 300"), Letters[0], Letters[1], new("--not-bold", "thin letters again"), new("--move X,Y", "how far its line goes right and down, such as 0,5mm or -20,0"), WholeWords, Exact, Work.Pages, .. Work.Makes],
             Examples = ["change-look letter.pdf --find \"Final notice\" --color red --bold -o letter-red.pdf", "change-look flyer.pdf --find \"Summer party\" --line --size 32 -o flyer-new.pdf", "change-look letter.pdf --find \"Dear neighbors\" --paragraph --move 0,10mm -o letter-new.pdf"],
@@ -188,6 +188,7 @@ public static partial class PdfCommands
         TextProblem.Shared => "This text is on several pages at once, so it stays as it is.",
         TextProblem.Special => "This line is drawn in a special way, so it stays as it is.",
         TextProblem.NoRoom => "The page has no room for the longer text, so the line stays as it is.",
+        TextProblem.OnTop => "This stands in a field or in text that was added. The commands fill and change-note change it.",
         TextProblem.Apart => "This place goes over two lines, so it stays as it is.",
         TextProblem.MissingLetter => "No font here has all letters of the new text.",
         _ => "Something else on the page would look different then, so the line stays as it is."

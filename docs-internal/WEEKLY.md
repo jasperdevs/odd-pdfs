@@ -115,4 +115,8 @@ Not checked: Reddit, G2 and Mozilla Connect. They blocked reading or showed no p
 | Answers to a note, and a tick for "done" | They need names and dates to be of use. This app has no accounts, and your name stays out of files until you write it into the settings. |
 | A password against printing and copying alone | Other programs may ignore it, so it would promise more than it does. A password for opening the file is a real lock. |
 | Paper, copies, and both sides in this app | The print window of your system has all of them, with what your printer can do. |
+| Every installed font for new text | Many fonts may not be put into files, and without them the text looks different elsewhere. Three kinds look alike everywhere. |
+| Changing the words in a scan | A scan is a picture. Other letters on it would look like a forgery, and the old ones stay in the picture. |
+| Typing over several lines like in Word | A PDF does not say which lines belong together. A line is typed in, and the words go on in the next one by themselves. |
+| Rectangles in a full color | They would hide words that are still in the file. Black out takes them out. |
 | A preview before printing | The page is the preview. Every page is printed as it is shown, on a sheet of its own, and only gets smaller when the paper is. |

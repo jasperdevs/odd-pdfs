@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using OddPdfs.Engine.Editing;
 using OddPdfs.Services;
 
@@ -14,6 +15,11 @@ internal static partial class Letters
 
     private sealed class Shaper : ITextShaper
     {
+        private readonly ConcurrentDictionary<(string, bool, bool, string), (string, double)?> _letters = new();
+
+        public (string Path, double Width)? Letter(string family, bool isBold, bool isItalic, string letter) =>
+            _letters.GetOrAdd((family, isBold, isItalic, letter), _ => InstalledLetter(family, isBold, isItalic, letter) is var (path, width) ? (path.Length == 0 ? "" : LetterPath.ToPdf(path, 0), width) : null);
+
         public double Measure(string line, double size, TextLook look = default) => Letters.Measure(line, null, size, look);
         public (double Above, double Line) LineOf(TextLook look) => Letters.LineOf(look);
 

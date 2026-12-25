@@ -37,18 +37,25 @@ public static class Fields
 
     public static IReadOnlyList<FieldPlace> List(PdfFile file, IReadOnlyList<PdfRef> pages, Func<int, PageShape> shapeOf)
     {
+        var places = new List<FieldPlace>();
+        if (file.Catalog.ContainsKey("AcroForm"))
+            for (int page = 0; page < pages.Count; page++)
+                places.AddRange(ListOn(file, pages, page, shapeOf(page)));
+        return places;
+    }
+
+    /// <summary>The fields of one page.</summary>
+    internal static IReadOnlyList<FieldPlace> ListOn(PdfFile file, IReadOnlyList<PdfRef> pages, int page, PageShape shape)
+    {
         if (file.Dict(file.Catalog.Get("AcroForm")) is not { } form)
             return [];
         var places = new List<FieldPlace>();
-        for (int page = 0; page < pages.Count; page++)
+        foreach (var item in file.Array(file.Dict(pages[page])?.Get("Annots")) ?? [])
         {
-            foreach (var item in file.Array(file.Dict(pages[page])?.Get("Annots")) ?? [])
-            {
-                if (item is not PdfRef reference || file.Dict(item) is not { } widget || !widget.IsName("Subtype", "Widget") || ((long)file.Number(widget.Get("F")) & 2) != 0) // hidden
-                    continue;
-                if (Describe(file.Resolve, file.Text, reference, widget, form, page, shapeOf(page).ToView(Rect(file.Array(widget.Get("Rect"))))) is { } place)
-                    places.Add(place);
-            }
+            if (item is not PdfRef reference || file.Dict(item) is not { } widget || !widget.IsName("Subtype", "Widget") || ((long)file.Number(widget.Get("F")) & 2) != 0) // hidden
+                continue;
+            if (Describe(file.Resolve, file.Text, reference, widget, form, page, shape.ToView(Rect(file.Array(widget.Get("Rect"))))) is { } place)
+                places.Add(place);
         }
 
         return places;
@@ -623,4 +630,7 @@ public interface ITextShaper
     (double Above, double Line) LineOf(TextLook look) => (1.0, 1.3);
     /// <summary>The path of the letters in the words of PDF, standing on the line from 0, 0, where up is larger. Not yet filled.</summary>
     string? Outline(string line, double size, TextLook look = default);
+
+    /// <summary>One letter of a font that is installed here under this name, for a size of 1000. Null when there is no such font or letter, or when the font may not go into files.</summary>
+    (string Path, double Width)? Letter(string family, bool isBold, bool isItalic, string letter) => null;
 }

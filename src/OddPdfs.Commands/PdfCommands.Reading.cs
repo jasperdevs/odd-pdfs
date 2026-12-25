@@ -151,7 +151,7 @@ public static partial class PdfCommands
             foreach (int page in pages)
             {
                 run.Stop.ThrowIfCancellationRequested();
-                string text = view.GetText(page).Text.ReplaceLineEndings("\n").TrimEnd();
+                string text = view.GetAllText(page).Text.ReplaceLineEndings("\n").TrimEnd();
                 isEmpty &= text.Length == 0;
                 run.Result(new PageTextResult(Work.NameOf(file), page + 1, text), ResultJson.Default.PageTextResult, result => result.Text.ReplaceLineEndings() + (page == pages[^1] ? "" : Environment.NewLine));
             }
@@ -178,7 +178,7 @@ public static partial class PdfCommands
                 foreach (int page in Places.Pages(run, view.PageCount))
                 {
                     run.Stop.ThrowIfCancellationRequested();
-                    var text = view.GetText(page);
+                    var text = view.GetAllText(page);
                     foreach (var (start, length) in text.Find(wanted, run.Has(WholeWords), run.Has(Exact)))
                     {
                         count++;

@@ -169,6 +169,7 @@ internal sealed class SidePanel : Grid
         {
             _isActive = value;
             Pages.IsActive = value && Part == PanelPart.Pages;
+            _reader.ShowsHits = value && Part == PanelPart.Search;
             Fill();
         }
     }
@@ -181,6 +182,7 @@ internal sealed class SidePanel : Grid
         foreach (var (which, content) in _parts)
             content.Visibility = which == part ? Visibility.Visible : Visibility.Collapsed;
         Pages.IsActive = IsActive && part == PanelPart.Pages;
+        _reader.ShowsHits = IsActive && part == PanelPart.Search;
         Fill();
         if (part == PanelPart.Search)
         {
@@ -748,7 +750,7 @@ internal sealed class SidePanel : Grid
         try
         {
             // In a long file this takes a while, because the place of every letter is needed.
-            var places = await Task.Run(() => hits.Select(page => (page.Key, Areas: AreasOn(view.GetText(page.Key), page.Value))).ToList());
+            var places = await Task.Run(() => hits.Select(page => (page.Key, Areas: AreasOn(view.GetAllText(page.Key), page.Value))).ToList());
             if (view != _file.Document.View)
                 return;
             foreach (var (page, areas) in places)

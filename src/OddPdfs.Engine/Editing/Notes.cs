@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
 
 namespace OddPdfs.Engine.Editing;
 
@@ -261,6 +262,40 @@ public static class Notes
         else
             look.Append($"{N(a.X)} {N(a.Y)} m {N(b.X)} {N(b.Y)} l S");
         return Add(edit, page, "Line", area.Grow(width + head / 2), color, width, "", author, more, look.ToString());
+    }
+
+    /// <summary>Where each letter of a text is that was put on a page, for text that is drawn as shapes.</summary>
+    internal static PageText LettersOf(Note note)
+    {
+        if (!note.IsOurs || Fields.Shaper is not { } shaper)
+            return PdfView.Whole(note.Text, note.Area);
+        var lines = Fields.Wrap(note.Text.Replace("\r", ""), Math.Max(note.Size, note.Area.Width - 4), note.Size, (piece, at) => shaper.Measure(piece, at, note.Look));
+        double line = shaper.LineOf(note.Look).Line * note.Size;
+        // On a page that was turned since then, it goes the other way.
+        if (Math.Abs(lines.Count * line + 4 - note.Area.Height) > 0.3 * line)
+            return PdfView.Whole(note.Text, note.Area);
+        var text = new StringBuilder();
+        var areas = new List<RectD>();
+        foreach (var (i, piece) in lines.Index())
+        {
+            if (i > 0)
+            {
+                text.Append("\r\n");
+                areas.AddRange([default, default]);
+            }
+
+            double free = note.Area.Width - 4 - shaper.Measure(piece, note.Size, note.Look), top = note.Area.Top + 2 + i * line;
+            bool isBack = IsRightToLeft(piece);
+            double left = note.Area.Left + 2 + (note.Look.Side == TextSide.Middle ? free / 2 : note.Look.Side == TextSide.Right || isBack ? free : 0);
+            text.Append(piece);
+            for (int at = 0; at < piece.Length; at++)
+            {
+                double from = isBack ? 0 : shaper.Measure(piece[..at], note.Size, note.Look), to = shaper.Measure(isBack ? piece : piece[..(at + 1)], note.Size, note.Look);
+                areas.Add(new RectD(left + from, top, left + to, top + line));
+            }
+        }
+
+        return new PageText(text.ToString(), [.. areas]);
     }
 
     /// <summary>Text on the page, upright as the page is shown.</summary>

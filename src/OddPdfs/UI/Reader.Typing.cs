@@ -45,11 +45,22 @@ internal sealed partial class Reader
         var area = ToView(typing.Area, page, _scale);
         if (typing.Field is not null)
             return area;
+        // Turned text is typed upright, in a box over it that has room for the whole line.
+        if (typing.Line is { } turned && IsTurned(turned))
+        {
+            double wide = Math.Min(page.Width, LengthOf(turned) * _scale * 1.2 + 40), high = typing.Box.DesiredSize.Height;
+            typing.Box.MaxWidth = wide;
+            return new Rect(Math.Max(page.Left, Math.Min(area.X, page.Right - wide)) + _shift.X, area.Y + (area.Height - high) / 2 + _shift.Y, wide, high);
+        }
+
         // Text of one's own grows with what is typed, until the edge of the page.
         double most = Math.Max(40, (typing.Line is { } line ? Math.Min(page.Right, area.X + (Math.Max(line.Room, line.Area.Width) + 9) * _scale) : page.Right) - area.X);
         typing.Box.MaxWidth = most;
         return new Rect(area.X + _shift.X, area.Y + _shift.Y, Math.Min(most, Math.Max(area.Width, typing.Box.DesiredSize.Width)), Math.Max(area.Height, typing.Box.DesiredSize.Height));
     }
+
+    private static bool IsTurned(TextLine line) => Math.Abs(Math.Sin(line.Angle * Math.PI / 180)) > 0.3;
+    private static double LengthOf(TextLine line) => IsTurned(line) ? Math.Sqrt(line.Area.Width * line.Area.Width + line.Area.Height * line.Area.Height) : line.Area.Width;
 
     private void Open(Typing typing, string text, double size, Color color, string? family = null, bool isItalic = false, bool isBold = false)
     {
@@ -92,7 +103,7 @@ internal sealed partial class Reader
             box.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
             double around = box.Padding.Left + box.Padding.Right + 2, now = box.DesiredSize.Width - around;
             if (now > 1)
-                box.FontSize *= Math.Clamp(wide.Area.Width * _scale / now, 0.75, 1.15);
+                box.FontSize *= Math.Clamp(LengthOf(wide) * _scale / now, 0.75, 1.15);
             box.TextWrapping = TextWrapping.Wrap;
             _panel.InvalidateMeasure();
             _panel.UpdateLayout();

@@ -149,6 +149,7 @@ internal sealed partial class FileView : Grid
         HookEditing();
         Reader.LinkFollowed += Follow;
         Reader.NoteWanted += WriteNote;
+        Reader.CropWanted += () => Crop(all: false);
         Reader.MenuWanted += ShowMenu;
         Panel.Pages.Opened += page => Reader.JumpTo(page);
         Hook(Panel.Pages);
@@ -528,9 +529,16 @@ internal sealed partial class FileView : Grid
         Panel.Find(text.Trim());
     }
 
+    private bool _isWriting;
+
     private void WriteNote(int page, PointD at, Note? note)
     {
+        // The second click of a double-click comes when the window is there already.
+        if (_isWriting)
+            return;
+        _isWriting = true;
         var (text, isGone) = NoteDialog.Ask(Owner, note);
+        _isWriting = false;
         if (isGone && note is not null)
         {
             File.Edit("Delete note", (edit, pages) => Notes.Delete(edit, pages[page], note.Reference), Rights.Annotate, onlyNotes: true);

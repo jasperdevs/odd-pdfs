@@ -22,6 +22,9 @@ public enum TextProblem
     MissingLetter,
     /// <summary>It goes on in the next line, or its words are put together from pieces that are far apart.</summary>
     Apart,
+
+    /// <summary>It stands in a field, or in text that somebody added, and not in the page itself.</summary>
+    OnTop,
     /// <summary>The new words would go over the edge of the page, where nobody can read them.</summary>
     NoRoom,
     /// <summary>The page would look different in other places too.</summary>
@@ -56,6 +59,9 @@ public sealed record TextLine(string Text, RectD Area, double Size, double Angle
     internal bool HasFloor { get; init; }
     /// <summary>How much paper is before it.</summary>
     internal double Margin { get; init; }
+
+    /// <summary>How far it could go to the left before the line of a cell is there, or the edge of the page.</summary>
+    internal double Before { get; init; }
     internal double Start => Cells[0].Start;
     internal double End => Cells[^1].End;
     /// <summary>The name of its font. Empty when the file does not say it.</summary>
@@ -681,7 +687,7 @@ public static partial class TextLines
         row = shape.ToFile(row);
         var rules = new List<Drawing>();
         var beside = new List<RectD>();
-        double next = line.End + line.Room, size = line.Size;
+        double next = line.End + line.Room, last = line.Start - line.Before, size = line.Size;
         bool hasFloor = false;
         foreach (var drawing in drawings)
         {
@@ -694,6 +700,8 @@ public static partial class TextLines
                     hasFloor |= one.Top < -0.15 * size && one.Top > -1.5 * size && one.Left < line.Start + 0.1 * size && one.Right > line.End - 0.1 * size && one.Width > Math.Max(2 * size, line.End - line.Start + 0.6 * size);
                 else if (drawing.IsLined && one.Left > line.End - 0.1 * size && one.Top < 0.1 * size && one.Bottom > 0.5 * size)
                     next = Math.Min(next, one.Left);
+                else if (drawing.IsLined && one.Right < line.Start + 0.1 * size && one.Top < 0.1 * size && one.Bottom > 0.5 * size)
+                    last = Math.Max(last, one.Right);
             }
 
             var at = Seen(line, drawing.Box);
@@ -707,7 +715,11 @@ public static partial class TextLines
                     beside.Add(at);
             }
             else if (at.Top < 0.1 * size && at.Bottom > 0.5 * size)
+            {
+                last = Math.Max(last, at.Right < line.Start + 0.1 * size ? at.Right : at.Left < line.Start + 0.1 * size && at.Right > line.End - 0.1 * size ? at.Left : last);
                 next = Math.Min(next, at.Left > line.End - 0.1 * size ? at.Left : at.Right > line.End - 0.1 * size && at.Left < line.Start + 0.1 * size ? at.Right : next);
+            }
+
             if (at.Width < 0.15 * size && at.Height > 0.8 * size)
                 beside.Add(at);
         }
@@ -717,6 +729,7 @@ public static partial class TextLines
 
         if (hasFloor)
             line = line with { HasFloor = true };
+        line = line with { Before = Math.Max(0, line.Start - last) };
         // A color behind the whole page ends where the page does.
         return next < line.End + line.Room - 1 ? line with { Rules = rules, Room = Math.Max(0, next - line.End), EndsAtEdge = false } : rules.Count > 0 ? line with { Rules = rules } : line;
     }
@@ -793,7 +806,7 @@ public static partial class TextLines
         double edge = corners.Max();
         var turned = shape.ToView(new PointD(ux, uy));
         var origin = shape.ToView(new PointD(0, 0));
-        return new TextLine(Raised.Plain(text), area, size, Math.Atan2(turned.Y - origin.Y, turned.X - origin.X) * 180 / Math.PI, Math.Min(next, edge) - cells[^1].End, problem) { Inner = text, Cells = cells, After = after, Baseline = across, EndsAtEdge = next >= edge, Margin = cells[0].Start - corners.Min() };
+        return new TextLine(Raised.Plain(text), area, size, Math.Atan2(turned.Y - origin.Y, turned.X - origin.X) * 180 / Math.PI, Math.Min(next, edge) - cells[^1].End, problem) { Inner = text, Cells = cells, After = after, Baseline = across, EndsAtEdge = next >= edge, Margin = cells[0].Start - corners.Min(), Before = cells[0].Start - corners.Min() };
     }
 
     private static RectD Area(Show show, double from, double to, double across, double size, PageShape shape)
@@ -870,17 +883,18 @@ public static partial class TextLines
         var words = added.Split(' ');
         bool IsPart(Cell cell) => cell.IsBase && !string.IsNullOrWhiteSpace(cell.Text) && ReferenceEquals(cell.Show?.Font, font);
         var (one, other, begin, end) = (first, last, from, to);
-        if (words[0].Length > 0 && !HasAll(font, words[0]))
+        var twin = font.Twin();
+        if (words[0].Length > 0 && !HasAll(font, words[0], twin))
             while (one > 0 && IsPart(cells[one - 1]))
                 begin -= cells[--one].Text.Length;
-        if (words[^1].Length > 0 && !HasAll(font, words[^1]))
+        if (words[^1].Length > 0 && !HasAll(font, words[^1], twin))
             while (other < cells.Count && IsPart(cells[other]))
                 end += cells[other++].Text.Length;
         // A word that looks different in the middle stays as it is.
         return one > 0 && !string.IsNullOrWhiteSpace(cells[one - 1].Text) && one < first || other < cells.Count && !string.IsNullOrWhiteSpace(cells[other].Text) && other > last ? (first, last, from, to) : (one, other, begin, end);
     }
 
-    private static bool HasAll(PageFont font, string word) => word.EnumerateRunes().All(rune => Rune.IsWhiteSpace(rune) || OwnCode(font, Raised.Is(rune) ? Raised.Read(rune).Letter : rune.ToString()) is not null);
+    private static bool HasAll(PageFont font, string word, PageFont? twin = null) => word.EnumerateRunes().All(rune => Rune.IsWhiteSpace(rune) || (Raised.Is(rune) ? Raised.Read(rune).Letter : rune.ToString()) is var letter && (OwnCode(font, letter) ?? (twin is null ? null : OwnCode(twin, letter))) is not null);
 
     /// <summary>The new letters look like those that they replace, or like the ones before them. After the dot of a list they look like what follows.</summary>
     private static (Show Show, double Start, double End) HostOf(IReadOnlyList<Cell> cells, int first, int last, string added)
@@ -889,7 +903,7 @@ public static partial class TextLines
         hosts = [.. cells.Skip(first).Take(last - first).Where(cell => cell.IsBase && cell.Show is { IsMarked: false }).Take(1), hosts[1] is { Show.IsMarked: true } ? cells.Take(first).LastOrDefault(cell => cell.IsBase && cell.Show is { IsMarked: false }) : hosts[1], hosts[2] is { Show.IsMarked: true } ? cells.Skip(last).FirstOrDefault(cell => cell.IsBase && cell.Show is { IsMarked: false }) : hosts[2]];
         if (hosts.TrueForAll(cell => cell is null))
             throw new TextProblemException(TextProblem.Special);
-        var host = hosts.Find(cell => cell is not null && added.EnumerateRunes().All(rune => Rune.IsWhiteSpace(rune) || OwnCode(cell.Show!.Font!, Raised.Is(rune) ? Raised.Read(rune).Letter : rune.ToString()) is not null)) ?? hosts.Find(cell => cell is not null);
+        var host = hosts.Find(cell => cell is not null && HasAll(cell.Show!.Font!, added, cell.Show.Font!.Twin())) ?? hosts.Find(cell => cell is not null);
         double start = first < last ? cells[first].Start : first > 0 ? cells[first - 1].End : cells[0].Start;
         return (host!.Show!, start, last < cells.Count ? first < last ? cells[last].Start : start : cells[last - 1].End);
     }
@@ -914,7 +928,7 @@ public static partial class TextLines
                 content.Append(piece.IsPlain ? $"<{Convert.ToHexString(piece.Codes)}> Tj " : Special(show, piece, 0, fonts, edit));
 
         PageContent.Append(edit, page, content.Append("ET Q").ToString(), "Font", fonts);
-        return new TextChange(Area(show, start, start + pieces.Sum(piece => piece.Width) * show.Scale, across, like.Size, shape), fonts.Count > 0, false);
+        return new TextChange(Area(show, start, start + pieces.Sum(piece => piece.Width) * show.Scale, across, like.Size, shape), pieces.Exists(IsOther), false);
     }
 
     /// <summary>Whether the last letters of a line all look the same, and also like the beginning of the next one.</summary>
@@ -978,7 +992,7 @@ public static partial class TextLines
 
         static double Middle(TextLine one) => (one.Start + one.End) / 2;
         var (begins, ends, middles) = (Alike(one => one.Start), Alike(one => one.End), Alike(Middle));
-        int most = ends.Count == 0 ? 0 : ends.Max(one => ends.Count(other => Math.Abs(other.Start - one.Start) < near));
+        int most = ends.Count == 0 ? 0 : ends.Max(one => ends.Count(other => Math.Abs(other.Start - one.Start) < near && other.End - other.Start > 6 * line.Size));
         int digits = line.Text.Count(char.IsDigit), letters = line.Text.Count(char.IsLetter);
         bool isNumber = digits > 0 && letters <= 3 && line.Text.Length < 25;
         // In a paragraph with straight edges, all lines end at the same place too. But most of them also begin at the same one.
@@ -1018,7 +1032,7 @@ public static partial class TextLines
         double shift = made.Sum(piece => piece.Width) * show.Scale - (end - start);
 
         double side = SideOf(lines, now), back = shift * side;
-        double before = lines.Where(other => other != now && Math.Abs(other.Angle - now.Angle) < 0.6 && Math.Abs(other.Baseline - now.Baseline) < 0.8 * Math.Min(now.Size, other.Size) && other.End <= now.Start + 0.1 * now.Size).Select(other => now.Start - other.End).Append(now.Margin).Min();
+        double before = lines.Where(other => other != now && Math.Abs(other.Angle - now.Angle) < 0.6 && Math.Abs(other.Baseline - now.Baseline) < 0.8 * Math.Min(now.Size, other.Size) && other.End <= now.Start + 0.1 * now.Size).Select(other => now.Start - other.End).Append(now.Before).Min();
 
         var gone = cells.Skip(first).Take(last - first).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
         var moved = cells.Skip(last).Concat(now.After).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
@@ -1069,7 +1083,7 @@ public static partial class TextLines
         Put(edit, dict, part, Join(part.Data, pieces), fonts);
         MoveNotes(edit, dict, shape, now, change, Stretched);
         double newStart = cells[0].Start - back, newEnd = tail + shift - back;
-        return new TextChange(Area(show, newStart, Math.Max(newStart + 0.1, newEnd), now.Baseline, now.Size, shape), fonts.Count > 0, shift > 0.5 && (shift - back > now.Room || back > before));
+        return new TextChange(Area(show, newStart, Math.Max(newStart + 0.1, newEnd), now.Baseline, now.Size, shape), made.Exists(IsOther), shift > 0.5 && (shift - back > now.Room || back > before));
     }
 
     /// <summary>A link stays on its word, and so does what was highlighted.</summary>
@@ -1164,7 +1178,7 @@ public static partial class TextLines
         string own = new PdfNameText(show.FontName).ToString(), name = own;
         if (piece.Other is { } other)
         {
-            name = "Odd" + other.Name.Replace("-", "", StringComparison.Ordinal);
+            name = other.Key;
             fonts[name] = other.ToDict(edit);
             name = "/" + name;
         }
@@ -1173,6 +1187,8 @@ public static partial class TextLines
         return piece.Ratio == 1 ? $"{name} {size} Tf <{codes}> Tj {own} {size} Tf "
             : $"{name} {PdfWriter.Format(show.Size * piece.Ratio)} Tf {PdfWriter.Format(rise + piece.Rise * show.Size)} Ts <{codes}> Tj {own} {size} Tf {PdfWriter.Format(rise)} Ts ";
     }
+
+    private static bool IsOther(Piece piece) => piece.Other is { IsTwin: false };
 
     private static int? OwnCode(PageFont font, string letter) => font.CodeOf(letter) ?? letter switch
     {
@@ -1188,7 +1204,7 @@ public static partial class TextLines
         if (text.Any(c => c is >= '\uFB00' and <= '\uFB06' && OwnCode(show.Font!, c.ToString()) is null))
             text = string.Concat(text.Select(c => c is >= '\uFB00' and <= '\uFB06' && OwnCode(show.Font!, c.ToString()) is null ? c.ToString().Normalize(NormalizationForm.FormKC) : c.ToString()));
         var font = show.Font!;
-        PageFont? other = null;
+        PageFont? other = null, twin = font.Twin();
         var drawn = new Dictionary<string, PageFont>(StringComparer.Ordinal);
         var pieces = new List<Piece>();
         // A word is in one font. When its own does not have all the letters, another one has them all.
@@ -1201,7 +1217,7 @@ public static partial class TextLines
             {
                 string word = text[at..];
                 word = word[..(word.AsSpan().IndexOfAny(' ', '\u00A0', '\t') is >= 0 and var stop ? stop : word.Length)];
-                isElsewhere = !HasAll(font, word) && HasAll(other ??= PageFont.Standard(font), word);
+                isElsewhere = !HasAll(font, word, twin) && HasAll(other ??= PageFont.Standard(font), word);
             }
 
             isStart = isSpace;
@@ -1210,6 +1226,12 @@ public static partial class TextLines
             if ((!isElsewhere || isSpace) && OwnCode(font, letter) is { } own)
             {
                 Add(null, font, own, ratio, rise);
+                continue;
+            }
+
+            if (!isElsewhere && !isSpace && twin is not null && OwnCode(twin, letter) is { } same)
+            {
+                Add(twin, twin, same, ratio, rise);
                 continue;
             }
 

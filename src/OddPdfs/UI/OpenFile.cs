@@ -253,6 +253,7 @@ internal sealed class OpenFile : IDisposable
         TextProblem.Shared => Ui.T("This text is on several pages at once, so it can't be changed here."),
         TextProblem.Special => Ui.T("This line is drawn in a special way, so it can't be changed."),
         TextProblem.NoRoom => Ui.T("The page has no room for the longer text, so it stays as it was."),
+        TextProblem.OnTop => Ui.T("This stands in a field or in text that was added. Click it to change it."),
         TextProblem.Apart => Ui.T("This place goes over two lines. Change each of them with the tool for changing text."),
         TextProblem.MissingLetter when letter.Length == 0 => Ui.T("No font here has all letters of the new text."),
         TextProblem.MissingLetter => Ui.T("No font here has the letter {0}.", letter),

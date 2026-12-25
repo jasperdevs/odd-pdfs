@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -32,6 +33,25 @@ internal static partial class Letters
     public static string OutlineOf(string text, string? handwriting, double size, TextLook look = default)
     {
         var laid = Lay(text, handwriting, size, look);
+        return PathOf(laid.BuildGeometry(new Point(0, -laid.Baseline)));
+    }
+
+    private static readonly ConcurrentDictionary<(string, bool, bool), GlyphTypeface?> Installed = new();
+
+    /// <summary>A letter of the installed font with this name, for a size of 1000, or null.</summary>
+    private static (string Path, double Width)? InstalledLetter(string family, bool isBold, bool isItalic, string letter)
+    {
+        var font = Installed.GetOrAdd((family, isBold, isItalic), _ =>
+            new Typeface(new FontFamily(family), isItalic ? FontStyles.Italic : FontStyles.Normal, isBold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal).TryGetGlyphTypeface(out var found)
+            && found.StyleSimulations == StyleSimulations.None && found.FamilyNames.Values.Concat(found.Win32FamilyNames.Values).Contains(family, StringComparer.OrdinalIgnoreCase)
+            && found.EmbeddingRights is FontEmbeddingRight.Installable or FontEmbeddingRight.Editable ? found : null);
+        if (font is null || letter.Length == 0 || char.ConvertToUtf32(letter, 0) is var code && code >= 0x10000 != (letter.Length == 2) || letter.Length > 2 || !font.CharacterToGlyphMap.TryGetValue(code, out ushort glyph) || glyph == 0)
+            return null;
+        return (PathOf(font.GetGlyphOutline(glyph, 1000, 1000)), font.AdvanceWidths[glyph] * 1000);
+    }
+
+    private static string PathOf(Geometry shape)
+    {
         var path = new StringBuilder();
         void Add(char command, params Point[] points)
         {
@@ -40,7 +60,7 @@ internal static partial class Letters
                 path.Append(CultureInfo.InvariantCulture, $"{p.X:0.###} {p.Y:0.###} ");
         }
 
-        foreach (var figure in PathGeometry.CreateFromGeometry(laid.BuildGeometry(new Point(0, -laid.Baseline))).Figures)
+        foreach (var figure in PathGeometry.CreateFromGeometry(shape).Figures)
         {
             Add('M', figure.StartPoint);
             foreach (var part in figure.Segments)

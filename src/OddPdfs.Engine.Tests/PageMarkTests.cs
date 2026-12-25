@@ -271,10 +271,46 @@ public sealed class PageMarkShapeTests
         }
     }
 
-    /// <summary>Each letter is a box, as wide as it is tall.</summary>
+    [Fact]
+    public void LettersThatTheFileLeftOutComeFromTheInstalledFont()
+    {
+        var before = Fields.Shaper;
+        Fields.Shaper = new Boxes();
+        try
+        {
+            // The file has only a, b, c, and the space, as wide as in the font that is installed. In the second one they are wider.
+            foreach (var (wide, isSame) in ((int, bool)[])[(556, true), (600, false)])
+            {
+                string widths = string.Join(' ', Enumerable.Range(32, 91).Select(code => "abc ".Contains((char)code) ? $"{wide}" : "0"));
+                using var document = Samples.Open(TextLineTests.Page("BT /F3 12 Tf 40 250 Td (abc cab) Tj ET", "/Resources<</Font<</F3 7 0 R>>>>", $"<</Type/Font/Subtype/TrueType/BaseFont/ABCDEF+Mill-Bold/FirstChar 32/LastChar 122/Encoding/WinAnsiEncoding/FontDescriptor 8 0 R/ToUnicode 9 0 R/Widths[{widths}]>>",
+                    "<</Type/FontDescriptor/FontName/ABCDEF+Mill-Bold/Flags 32/Ascent 905/Descent -212/ItalicAngle 0/StemV 80/CapHeight 700/FontBBox[0 -200 1000 900]>>",
+                    Samples.Stream("1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfchar <20> <0020> <61> <0061> endbfchar 1 beginbfrange <62> <63> <0062> endbfrange")));
+                Assert.Equal(!isSame, TextLineTests.Change(document, "abc cab", "abc dcab").UsesOtherFont);
+                if (!isSame)
+                    continue;
+                Assert.Equal(40 + 8 * 0.556 * 12, document.GetTextLines(0)[0].Area.Right, 0.1);
+                using var saved = Samples.Open(document.Bytes());
+                Assert.Contains("abc dcab", saved.TextOf(0));
+                // Letters that came this way can be typed on, and are still in the same font.
+                Assert.False(TextLineTests.Change(saved, "abc dcab", "abc deed cab").UsesOtherFont);
+                Assert.False(TextLineTests.Change(saved, "abc deed cab", "abc deefd cab").UsesOtherFont);
+                Assert.Equal("Mill", saved.GetTextLines(0)[0].Family);
+                saved.StyleText("Look", 0, saved.GetTextLines(0)[0], new TextStyle { IsBold = false });
+                Assert.Equal(["abc deefd cab"], TextLineTests.Lines(saved));
+                Assert.DoesNotContain("Helvetica", string.Join(' ', saved.GetTextLines(0)[0].Family));
+            }
+        }
+        finally
+        {
+            Fields.Shaper = before;
+        }
+    }
+
+    /// <summary>Each letter is a box, as wide as it is tall. And one font is installed.</summary>
     private sealed class Boxes : ITextShaper
     {
         public double Measure(string line, double size, TextLook look = default) => line.Length * size * 0.8;
         public string Outline(string line, double size, TextLook look = default) => string.Join(' ', line.Select((_, i) => FormattableString.Invariant($"{i * size * 0.8} 0 {size * 0.7} {size * 0.7} re")));
+        public (string Path, double Width)? Letter(string family, bool isBold, bool isItalic, string letter) => family == "Mill" ? ("0 0 500 700 re", 556) : null;
     }
 }

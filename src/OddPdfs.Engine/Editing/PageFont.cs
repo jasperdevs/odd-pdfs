@@ -53,6 +53,68 @@ internal sealed class PageFont
         return Read(value => value, new PdfDict { ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type1"), ["BaseFont"] = new PdfName(name), ["Encoding"] = new PdfName("WinAnsiEncoding") });
     }
 
+    private (string Family, List<(string Path, string Letter)> Letters)? _twin;
+    private bool? _hasTwin;
+    private bool _isOurs;
+
+    /// <summary>The name for the resources of a page. Two fonts with the same name have the same letters.</summary>
+    public string Key => "Odd" + string.Concat(Name.Where(char.IsAsciiLetterOrDigit)) + (_twin is { } twin ? string.Concat(twin.Letters.Select(one => one.Letter)).Aggregate(2166136261u, (sum, one) => (sum ^ one) * 16777619u).ToString("X8", CultureInfo.InvariantCulture) : "");
+
+    /// <summary>Whether its letters come from an installed font, and look just like those of the file.</summary>
+    public bool IsTwin => _twin is not null;
+
+    /// <summary>The same font as it is installed here, for letters that the file left out. They become drawings that are still text.</summary>
+    /// <returns>Null when it isn't here, or when the one here has other letters under this name.</returns>
+    public PageFont? Twin(bool? isBold = null, bool? isItalic = null)
+    {
+        if (Fields.Shaper is not { } shaper || FontNames.Read(Name, 0, 0).Family is not { Length: > 0 } family)
+            return null;
+        // Letters that both have are as wide in both.
+        _hasTwin ??= _codes.Where(one => one.Key.Length == 1 && char.IsAsciiLetterOrDigit(one.Key[0])).Take(24).ToList() is var known && known.Count >= (_isOurs ? 0 : 3)
+            && known.TrueForAll(one => shaper.Letter(family, IsBold, IsItalic, one.Key) is { } there && Math.Abs(there.Width / 1000 - Width(one.Value)) < 0.004);
+        if (_hasTwin != true)
+            return null;
+        var (bold, italic) = (isBold ?? IsBold, isItalic ?? IsItalic);
+        string name = bold == IsBold && italic == IsItalic ? Name : family.Replace(" ", "", StringComparison.Ordinal) + (bold, italic) switch { (true, true) => "-BoldItalic", (true, _) => "-Bold", (_, true) => "-Italic", _ => "" };
+        return new PageFont { Name = name, IsBold = bold, IsItalic = italic, IsSerif = IsSerif, IsFixed = IsFixed, Top = Top, Bottom = Bottom, IsKnown = true, _twin = (family, []) };
+    }
+
+    private int? TwinCode(string letter)
+    {
+        if (_twin is not { } twin || twin.Letters.Count >= 255 || Fields.Shaper?.Letter(twin.Family, IsBold, IsItalic, letter) is not { } found)
+            return null;
+        twin.Letters.Add((found.Path, letter));
+        int code = twin.Letters.Count;
+        (_widths[code], _meaning[code], _codes[letter]) = (found.Width / 1000, letter, code);
+        _used.Add(code);
+        return code;
+    }
+
+    private PdfDict TwinDict(PdfFile.Edit edit)
+    {
+        var letters = _twin!.Value.Letters;
+        static string Hex(string text) => string.Concat(text.Select(c => ((int)c).ToString("X4", CultureInfo.InvariantCulture)));
+        var drawings = new PdfDict();
+        var names = new List<object?> { 1L };
+        for (int i = 0; i < letters.Count; i++)
+        {
+            double width = Math.Round(_widths[i + 1] * 1000, 2);
+            drawings[$"a{i + 1}"] = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes($"{PdfWriter.Format(width)} 0 -1000 -1000 {PdfWriter.Format(width + 1000)} 2000 d1 {(letters[i].Path.Length > 0 ? letters[i].Path + " f" : "")}")));
+            names.Add(new PdfName($"a{i + 1}"));
+        }
+
+        string table = string.Join(' ', letters.Chunk(100).Select((part, at) => $"{part.Length} beginbfchar {string.Join(' ', part.Select((one, i) => $"<{at * 100 + i + 1:X2}> <{Hex(one.Letter)}>"))} endbfchar"));
+        var meaning = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes($"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Odd def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange {table} endcmap CMapName currentdict /CMap defineresource pop end end")));
+        long flags = 4 | (IsFixed ? 1 : 0) | (IsSerif ? 2 : 0) | (IsItalic ? 64 : 0) | (IsBold ? 1 << 18 : 0);
+        return new PdfDict
+        {
+            ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type3"), ["Name"] = new PdfName(Key), ["FontBBox"] = PdfArray.Numbers(0, 0, 0, 0), ["FontMatrix"] = PdfArray.Numbers(0.001, 0, 0, 0.001, 0, 0),
+            ["FirstChar"] = 1L, ["LastChar"] = (long)letters.Count, ["Widths"] = PdfArray.Numbers([.. letters.Select((_, i) => Math.Round(_widths[i + 1] * 1000, 2))]), ["Resources"] = new PdfDict(),
+            ["Encoding"] = new PdfDict { ["Type"] = new PdfName("Encoding"), ["Differences"] = PdfArray.Of([.. names]) }, ["CharProcs"] = drawings, ["ToUnicode"] = meaning,
+            ["FontDescriptor"] = new PdfDict { ["Type"] = new PdfName("FontDescriptor"), ["FontName"] = new PdfName(Name), ["Flags"] = flags, ["ItalicAngle"] = IsItalic ? -12L : 0L, ["Ascent"] = Math.Round(Top * 1000), ["Descent"] = Math.Round(Bottom * 1000), ["FontBBox"] = PdfArray.Numbers(0, 0, 0, 0) }
+        };
+    }
+
     private string? _drawing;
 
     /// <summary>One letter that none of those fonts has either, drawn as a font of the system shows it. It is still text, so it can be found and copied.</summary>
@@ -71,6 +133,8 @@ internal sealed class PageFont
 
     public PdfDict ToDict(PdfFile.Edit edit)
     {
+        if (_twin is not null)
+            return TwinDict(edit);
         if (_drawing is null)
             return ToDict();
         string width = PdfWriter.Format(Math.Round(_widths[1] * 1000, 2)), text = string.Concat(_meaning[1].Select(c => ((int)c).ToString("X4", CultureInfo.InvariantCulture)));
@@ -100,6 +164,8 @@ internal sealed class PageFont
             if (!dict.ContainsKey("ToUnicode") || get(dict.Get("FontMatrix")) is not PdfArray { Count: 6 } matrix || Number(matrix[0]) is not (> 0 and var across) || Number(matrix[1]) != 0 || Number(matrix[2]) != 0 || Number(matrix[3]) <= 0)
                 return;
             (unit, isPart) = (across * 1000, true);
+            Name = (get(Dict(dict.Get("FontDescriptor"))?.Get("FontName")) as PdfName)?.Value ?? "";
+            _isOurs = Name.Length > 0 && get(dict.Get("Name")) is PdfName { Value: var called } && called.StartsWith("Odd", StringComparison.Ordinal);
         }
         else if (kind.Length == 0)
             return;
@@ -260,7 +326,7 @@ internal sealed class PageFont
 
     public double Width(int code) => _widths.TryGetValue(code, out double width) ? width : _otherWidth;
     public string? Meaning(int code) => _meaning.GetValueOrDefault(code);
-    public int? CodeOf(string letter) => _codes.TryGetValue(letter, out int code) ? code : null;
+    public int? CodeOf(string letter) => _codes.TryGetValue(letter, out int code) ? code : TwinCode(letter);
     public IEnumerable<int> CodesIn(byte[] text)
     {
         for (int i = 0; i + Bytes <= text.Length; i += Bytes)

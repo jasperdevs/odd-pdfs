@@ -48,6 +48,15 @@ public sealed class CommandTests : IDisposable
         Assert.Equal([1, 3], found.Json.Select(one => one.GetProperty("page").GetInt32()));
         Assert.Equal(1, (await _desk.Do(["find", "RED", a, "--exact"])).Code);
         Assert.Equal(1, (await _desk.Do(["find", "hous", a, "--whole-words"])).Code);
+        // What somebody filled in or added is found too, and it can be blacked out.
+        await _desk.Works("fill", _desk.Put("form.pdf", Samples.Form()), "name=Ada Harbour", "-o", In("filled.pdf"));
+        await _desk.Works("write", In("filled.pdf"), "--text", "Paid by Ada", "--at", "100,300", "-o", In("written.pdf"));
+        Assert.Equal(2, (await _desk.Works("find", "ada", In("written.pdf"), "--json")).Json.Count());
+        Assert.Contains("Ada Harbour", (await _desk.Works("text", In("written.pdf"))).Out);
+        var left = await _desk.Do(["change-text", In("written.pdf"), "--find", "Ada", "--with", "Eva", "-o", In("eva.pdf")]);
+        Assert.True((left.Error + left.Out).Contains("in a field or in text that was added"), left.Error + left.Out);
+        await _desk.Works("black-out", In("written.pdf"), "--text", "Ada", "-o", In("covered.pdf"));
+        Assert.Equal(1, (await _desk.Do(["find", "ada", In("covered.pdf")])).Code);
     }
 
     [Fact]

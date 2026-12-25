@@ -33,6 +33,20 @@ internal sealed partial class Reader
     // Where that is on the pages that were looked at.
     private readonly Dictionary<int, IReadOnlyList<RectD>[]> _hitAreas = [];
     private (int Page, int Index) _hit = (-1, -1);
+    private bool _showsHits = true;
+
+    /// <summary>Whether what was found has a color. Whoever closes the search is done with it.</summary>
+    public bool ShowsHits
+    {
+        get => _showsHits;
+        set
+        {
+            if (_showsHits == value)
+                return;
+            _showsHits = value;
+            Redraw();
+        }
+    }
 
     /// <param name="hits">More can come into it, see <see cref="HitsCame"/>.</param>
     public void ShowHits(IReadOnlyDictionary<int, IReadOnlyList<(int Start, int Length)>> hits)
@@ -53,6 +67,8 @@ internal sealed partial class Reader
 
     private IReadOnlyList<RectD>[] HitsOn(int page)
     {
+        if (!_showsHits)
+            return [];
         if (_hitAreas.TryGetValue(page, out var areas))
             return areas;
         if (_hits.GetValueOrDefault(page) is not { } hits)
@@ -66,6 +82,7 @@ internal sealed partial class Reader
     public void ShowHit(int page, int index)
     {
         _hit = (page, index);
+        ShowsHits = true;
         if (HitsOn(page) is var list && index < list.Length && list[index].Count > 0)
             Reveal(page, list[index].Aggregate((a, b) => a.Union(b)));
         Redraw();

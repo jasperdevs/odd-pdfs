@@ -358,8 +358,9 @@ public static class Pages
     });
 
     /// <summary>Copies pages of another file into this one, with their forms, notes and links among each other.</summary>
+    /// <param name="leaves">What of a page stays behind.</param>
     /// <returns>The pages, which still have to get their place with <see cref="Set"/>.</returns>
-    public static List<PdfRef> Import(PdfFile.Edit edit, PdfFile from, IEnumerable<int> indexes, bool staysOpen = false)
+    public static List<PdfRef> Import(PdfFile.Edit edit, PdfFile from, IEnumerable<int> indexes, bool staysOpen = false, IReadOnlyList<string>? leaves = null)
     {
         var all = List(from);
         var wanted = indexes.Select(index => all[index]).ToList();
@@ -432,6 +433,8 @@ public static class Pages
                 if (Inherit(from.Resolve, from.Dict(page)!, key) is { } value)
                     dict[key] = value;
             dict.Remove("Parent");
+            foreach (string key in leaves ?? [])
+                dict.Remove(key);
             // A link to a page that does not come along would look like one, and do nothing.
             if (from.Array(dict.Get("Annots")) is { } notes)
                 dict["Annots"] = new PdfArray(notes.Where(note => !IsLost(from.Dict(note))));
@@ -451,7 +454,7 @@ public static class Pages
 
         Fields.Adopt(edit, from, result, value => Copy(value), Finish);
         AdoptOutline(edit, from, allowed, allowed.Count == all.Count, value => Copy(value));
-        if (allowed.Count == all.Count)
+        if (allowed.Count == all.Count && leaves is null)
             AdoptAttachments(edit, from, value => Copy(value));
         else
             Unused.Forget(edit, result, isStrict: false);

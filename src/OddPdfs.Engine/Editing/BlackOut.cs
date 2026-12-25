@@ -28,7 +28,7 @@ public static partial class BlackOut
                     image.Pixels.AsSpan((y * image.Width + x) * 4, 3).Clear();
         }
 
-        var text = view.GetText(index);
+        var text = view.GetAllText(index);
         var words = text.WordPlaces().Where(word => !IsCovered(text, word, areas)).Select(word => (text.Text.Substring(word.Start, word.Length), word.Area)).ToList();
         var links = view.GetLinks(index).Where(link => (link.Page >= 0 || link.Address is not null) && !areas.Any(area => area.Touches(link.Area))).ToList();
 

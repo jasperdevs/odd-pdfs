@@ -34,6 +34,22 @@ internal static partial class Letters
         return (-font.Metrics.Ascent / 100, (font.Metrics.Descent + font.Metrics.Leading - font.Metrics.Ascent) / 100);
     }
 
+    /// <summary>A letter of the installed font with this name, for a size of 1000, or null.</summary>
+    private static (string Path, double Width)? InstalledLetter(string family, bool isBold, bool isItalic, string letter)
+    {
+        if (FontLibrary.Find(family, isBold, isItalic) is not { } typeface || !typeface.FamilyName.Equals(family, StringComparison.OrdinalIgnoreCase) || typeface.IsBold != isBold || typeface.IsItalic != isItalic || !MayGoIntoFiles(typeface))
+            return null;
+        using var font = new SKFont(typeface, 1000) { Hinting = SKFontHinting.None, Subpixel = true };
+        var glyphs = font.GetGlyphs(letter);
+        if (glyphs.Length != 1 || glyphs[0] == 0)
+            return null;
+        using var path = font.GetGlyphPath(glyphs[0]);
+        return (path is null || path.IsEmpty ? "" : path.ToSvgPathData(), font.GetGlyphWidths(glyphs)[0]);
+    }
+
+    /// <summary>What the maker of a font says about putting it into files that are changed later.</summary>
+    private static bool MayGoIntoFiles(SKTypeface typeface) => typeface.TryGetTableData(0x4F532F32, out var about) && about.Length > 9 && (about[8] << 8 | about[9]) is var says && ((says & 0xF) == 0 || (says & 8) != 0) && (says & 0x300) == 0;
+
     /// <summary>The path of the letters, standing on the line from 0, 0, where down is larger.</summary>
     public static string OutlineOf(string text, string? handwriting, double size, TextLook look = default)
     {

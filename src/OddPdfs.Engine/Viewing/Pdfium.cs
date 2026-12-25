@@ -90,6 +90,10 @@ internal static unsafe partial class Pdfium
     [LibraryImport(Library)] public static partial uint FPDF_GetLastError();
     [LibraryImport(Library)] public static partial void FPDF_CloseDocument(nint document);
     [LibraryImport(Library)] public static partial int FPDF_GetPageCount(nint document);
+    [LibraryImport(Library)] public static partial int FPDFPage_GetAnnotCount(nint page);
+    [LibraryImport(Library)] public static partial nint FPDFPage_GetAnnot(nint page, int index);
+    [LibraryImport(Library)] public static partial int FPDFAnnot_GetSubtype(nint note);
+    [LibraryImport(Library)] public static partial void FPDFPage_CloseAnnot(nint note);
     [LibraryImport(Library)] public static partial CULong FPDF_GetDocPermissions(nint document);
     [LibraryImport(Library)] public static partial int FPDF_GetSecurityHandlerRevision(nint document);
     [LibraryImport(Library)] public static partial int FPDF_GetSignatureCount(nint document);

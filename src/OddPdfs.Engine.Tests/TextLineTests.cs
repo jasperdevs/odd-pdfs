@@ -405,6 +405,53 @@ public class TextLineTests
     }
 
     [Fact]
+    public void NumbersAndTitlesGetMoreLinesToo()
+    {
+        static double Wide(double size, string text) => StandardFont.Width(text) * size;
+        Sheet Made()
+        {
+            var sheet = new Sheet().Grid(72, 120, [160, 80, 80], [18, 18, 18, 18]).Text(18, (595 - Wide(18, "Invoice")) / 2, 60, "Invoice").Text(11, 72, 90, "For the wood and the paint that somebody ordered at the first of May in the shop beside the harbor")
+                .Text(10, 78, 132, "Item").Text(10, 78, 150, "Oak shelf").Text(10, 78, 168, "Brass hook").Text(10, 78, 186, "Paint").Text(11, 72, 230, "Pay within 14 days.");
+            foreach (var (right, down, text) in ((int, int, string)[])[(306, 132, "Quantity"), (306, 150, "2"), (306, 168, "12"), (306, 186, "3"), (386, 132, "Price"), (386, 150, "49.50"), (386, 168, "3.20"), (386, 186, "21.00")])
+                sheet.Text(10, right - Wide(10, text), down, text);
+            return sheet;
+        }
+
+        foreach (var (old, now, parts) in ((string, string, string[])[])[("Quantity", "Quantity ordered by customer", ["Quantity", "ordered by", "customer"]), ("12", "12 boxes of 100 pieces", ["12 boxes of 100", "pieces"])])
+        {
+            using var document = Samples.Open(Made().Pdf());
+            var before = document.GetTextLines(0).ToDictionary(line => line.Text, line => line.Area);
+            Assert.False(Change(document, old, now).IsTooLong);
+            var after = document.GetTextLines(0);
+            Assert.All(parts, part => Assert.Equal(306, after.First(line => line.Text == part).Area.Right, 0.6));
+            Assert.Equal(before["Price"].Left, after.First(line => line.Text == "Price").Area.Left, 0.05);
+            Assert.Equal(before["Pay within 14 days."].Top + 12 * (parts.Length - 1), after.First(line => line.Text == "Pay within 14 days.").Area.Top, 1.5);
+        }
+
+        using var titled = Samples.Open(Made().Pdf());
+        Assert.False(Change(titled, "Invoice", "Invoice for all the wood and all the paint that came to the shop in May").IsTooLong);
+        var lines = titled.GetTextLines(0).Where(line => line.Size > 17).ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.All(lines, line => Assert.Equal(595 / 2d, line.Area.Middle.X, 1.0));
+    }
+
+    [Fact]
+    public void AWordThatIsReplacedEverywhereWrapsAtTheEndOfAParagraph()
+    {
+        var sheet = new Sheet();
+        string[] lines = ["The flat is on the second floor of the house. It has three rooms, a kitchen, a bathroom,", "and a cellar. The tenant gets two sets of keys on the first day of the first month."];
+        for (int i = 0; i < 3; i++)
+            sheet.Text(11, 72, 100 + i * 60, lines[0]).Text(11, 72, 115 + i * 60, lines[1]);
+        using var document = Samples.Open(sheet.Pdf());
+        double edge = document.GetTextLines(0).Max(line => line.Area.Right);
+        var (count, left, tooLong) = document.ReplaceText("Replace", "sets of keys", "sets of keys for the front door", [0]);
+        Assert.Equal((3, 0, 0), (count, left.Count, tooLong.Count));
+        var after = document.GetTextLines(0);
+        Assert.Equal(9, after.Count);
+        Assert.All(after, line => Assert.True(line.Area.Right < edge + 1));
+    }
+
+    [Fact]
     public void CellsThatAreCloseTogetherStayApart()
     {
         using var document = Samples.Open(Page("BT /F1 12 Tf 42 250 Td (Heating) Tj 47 0 Td (85.50) Tj ET 0.5 w 40 244 46 18 re S 86 244 40 18 re S"));

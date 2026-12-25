@@ -113,6 +113,17 @@ public sealed class WindowsTests
         }
     });
 
+    [Fact]
+    public void Letters_of_an_installed_font_are_as_wide_as_there() => AppThread.Run(() =>
+    {
+        var shaper = OddPdfs.Engine.Editing.Fields.Shaper!;
+        Assert.Equal(666.99, shaper.Letter("Arial", false, false, "K")!.Value.Width, 0.5);
+        Assert.Equal(722.17, shaper.Letter("Arial", true, false, "K")!.Value.Width, 0.5);
+        Assert.Contains(" l", shaper.Letter("Arial", false, false, "K")!.Value.Path);
+        Assert.Equal("", shaper.Letter("Arial", false, false, " ")!.Value.Path);
+        Assert.Null(shaper.Letter("No Such Font", false, false, "K"));
+    });
+
     /// <summary>What a screen reader says about each thing that the Tab key gets to.</summary>
     /// <summary>Whoever clicks into the scroll bar gets on, and whoever takes its handle gets anywhere.</summary>
     [Fact]
