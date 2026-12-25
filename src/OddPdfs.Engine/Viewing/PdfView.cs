@@ -259,8 +259,8 @@ public sealed unsafe class PdfView : IDisposable
             try
             {
                 int count = Math.Max(0, Pdfium.FPDFText_CountChars(text));
-                var letters = new System.Text.StringBuilder(count);
-                var areas = new List<RectD>(count);
+                var letters = new List<TextRepair.Letter>(count);
+                var spans = new Dictionary<nint, nint>();
                 for (int i = 0; i < count; i++)
                 {
                     uint code = Pdfium.FPDFText_GetUnicode(text, i);
@@ -273,20 +273,36 @@ public sealed unsafe class PdfView : IDisposable
                     Pdfium.RectF box;
                     if (code is not ('\r' or '\n') && Pdfium.FPDFText_GetLooseCharBox(text, i, &box) != 0)
                         area = shape.ToView(new RectD(box.Left, Math.Min(box.Bottom, box.Top), box.Right, Math.Max(box.Bottom, box.Top)));
+                    nint piece = Pdfium.FPDFText_GetTextObject(text, i);
+                    if (!spans.TryGetValue(piece, out nint span))
+                        spans[piece] = span = SpanOf(piece);
                     // Some letters take two places, also when PDFium already gives them as two.
                     string letter = code > 0xFFFF && code <= 0x10FFFF ? char.ConvertFromUtf32((int)code) : ((char)code).ToString();
-                    letters.Append(letter);
-                    for (int k = 0; k < letter.Length; k++)
-                        areas.Add(area);
+                    letters.Add(new(letter, area, span, piece, Pdfium.FPDFText_IsGenerated(text, i) == 1));
                 }
 
-                return new PageText(letters.ToString(), [.. areas]);
+                return TextRepair.Apply(letters);
             }
             finally
             {
                 Pdfium.FPDFText_ClosePage(text);
             }
         }
+    }
+
+    /// <summary>The part of the page around this piece that says itself what its text is, or 0.</summary>
+    private static nint SpanOf(nint piece)
+    {
+        if (piece == 0)
+            return 0;
+        for (int i = Pdfium.FPDFPageObj_CountMarks(piece) - 1; i >= 0; i--)
+        {
+            nint mark = Pdfium.FPDFPageObj_GetMark(piece, (uint)i);
+            if (mark != 0 && Pdfium.FPDFPageObjMark_GetParamValueType(mark, "ActualText") == 3)
+                return mark;
+        }
+
+        return 0;
     }
 
     public IReadOnlyList<PageLink> GetLinks(int index)

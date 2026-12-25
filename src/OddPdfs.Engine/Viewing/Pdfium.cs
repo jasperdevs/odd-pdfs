@@ -98,6 +98,10 @@ internal static unsafe partial class Pdfium
     [LibraryImport(Library)] public static partial int FPDFText_CountChars(nint text);
     [LibraryImport(Library)] public static partial uint FPDFText_GetUnicode(nint text, int index);
     [LibraryImport(Library)] public static partial int FPDFText_IsGenerated(nint text, int index);
+    [LibraryImport(Library)] public static partial nint FPDFText_GetTextObject(nint text, int index);
+    [LibraryImport(Library)] public static partial int FPDFPageObj_CountMarks(nint piece);
+    [LibraryImport(Library)] public static partial nint FPDFPageObj_GetMark(nint piece, uint index);
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] public static partial int FPDFPageObjMark_GetParamValueType(nint mark, string key);
     [LibraryImport(Library)] public static partial int FPDFText_GetCharBox(nint text, int index, double* left, double* right, double* bottom, double* top);
     [LibraryImport(Library)] public static partial int FPDFText_GetLooseCharBox(nint text, int index, RectF* rect);
     [LibraryImport(Library)] public static partial double FPDFText_GetFontSize(nint text, int index);

@@ -6,6 +6,39 @@ namespace OddPdfs.Engine.Tests;
 
 public class ReadingTests
 {
+    private static byte[] Alphabets => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Files", "alphabets.pdf"));
+
+    [Theory]
+    [InlineData("الحديقة")]
+    [InlineData("النباتات")]
+    [InlineData("הצמחים")]
+    [InlineData("מדריך לגינה")]
+    [InlineData("植物浇水")]
+    [InlineData("水をやり")]
+    [InlineData("ต้นไม้")]
+    [InlineData("คู่มือสวน")]
+    [InlineData("دليل الحديقة")]
+    [InlineData("12 שעות")]
+    [InlineData("في الصباح الباكر")]
+    [InlineData("اسقِ")]
+    [InlineData("растения")]
+    [InlineData("grosse")]
+    [InlineData("facade")]
+    [InlineData("first")]
+    public void FindsAndBlacksOutWordsOfEveryAlphabet(string word)
+    {
+        using var document = Samples.Open(Alphabets);
+        var text = document.View.GetText(0);
+        var hit = Assert.Single(text.Find(word, false, false));
+        var lines = text.LinesOf(hit.Start, hit.Length);
+        Assert.Single(lines);
+        Assert.InRange(lines[0].Width, 10, 260);
+        document.BlackOut("Black out", new Dictionary<int, IReadOnlyList<RectD>> { [0] = lines });
+        Assert.Empty(document.View.GetText(0).Find(word, false, false));
+        // The rest can still be found.
+        Assert.Single(document.View.GetText(0).Find(word == "растения" ? "植物浇水" : "растения", false, false));
+    }
+
     [Fact]
     public void ReadsTextAndSize()
     {

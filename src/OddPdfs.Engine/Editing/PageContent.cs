@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
 
 namespace OddPdfs.Engine.Editing;
 
@@ -39,7 +40,7 @@ internal static class PageContent
         double ux = right.X - origin.X, uy = right.Y - origin.Y, vx = up.X - origin.X, vy = up.Y - origin.Y;
         foreach (var (text, area) in list)
         {
-            var runs = letters.Runs(text);
+            var runs = letters.Runs(TextRepair.OnPaper(text));
             int count = runs.Sum(run => run.Codes.Length);
             if (count == 0)
                 continue;

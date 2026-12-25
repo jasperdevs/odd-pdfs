@@ -16,4 +16,9 @@
     <ProjectReference Include="../OddPdfs.Engine/OddPdfs.Engine.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Printed by a browser, so it is as such files are: shaped letters, parts of fonts, from right to left. -->
+    <Content Include="Files\*.pdf" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
