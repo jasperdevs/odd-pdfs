@@ -585,16 +585,22 @@ public sealed class PdfDocument : IDisposable
 
     public IReadOnlyList<TextChange> ChangeText(string name, IReadOnlyList<(int Page, TextLine Line, string Text)> changes)
     {
-        var done = new List<TextChange>();
+        var done = new TextChange[changes.Count];
+        var changed = new Dictionary<int, List<TextFlow.Changed>>();
         var (pages, view) = (PageList, View);
         Change(name, edit =>
         {
-            foreach (var (page, line, text) in changes)
-                done.Add(TextLines.Change(edit, pages[page], view.GetShape(page), line, text));
+            // From the bottom to the top, because words only move down.
+            foreach (var (i, (page, line, text)) in changes.Index().OrderByDescending(change => change.Item.Line.Area.Top))
+            {
+                if (!changed.TryGetValue(page, out var on))
+                    changed[page] = on = [];
+                done[i] = TextFlow.Change(edit, pages[page], view.GetShape(page), line, text, area => TextCheck.IsEmpty(view, page, area), on);
+            }
         }, check: (before, after) =>
         {
-            foreach (var on in changes.Select((change, i) => (change.Page, change.Line, change.Text, done[i].Area)).GroupBy(change => change.Page))
-                if (!TextCheck.IsFine(before, after, on.Key, [.. on.Select(change => (change.Line.Area.Union(change.Area).Grow(change.Line.Size * 0.4 + 1), change.Area, change.Text))]))
+            foreach (var (page, on) in changed)
+                if (!TextCheck.IsFine(before, after, page, on))
                     throw new TextProblemException(TextProblem.Unsafe);
         });
         return done;
@@ -604,10 +610,11 @@ public sealed class PdfDocument : IDisposable
     /// Writes something else in every place where a text stands. Places that can't be changed stay as they are, and all
     /// others are one change.
     /// </summary>
-    /// <returns>How many places there were, and what stayed.</returns>
-    public (int Count, IReadOnlyList<(int Page, TextProblem Problem)> Left) ReplaceText(string name, string find, string with, IEnumerable<int> pages, bool wholeWords = false, bool exact = false, IProgress<double>? progress = null, CancellationToken stop = default)
+    /// <returns>How many places there were, what stayed, and the pages where a line is longer now than the room it has.</returns>
+    public (int Count, IReadOnlyList<(int Page, TextProblem Problem)> Left, IReadOnlyList<int> TooLong) ReplaceText(string name, string find, string with, IEnumerable<int> pages, bool wholeWords = false, bool exact = false, IProgress<double>? progress = null, CancellationToken stop = default)
     {
         var left = new List<(int, TextProblem)>();
+        var tooLong = new List<int>();
         int count = 0;
         var wanted = pages.Distinct().ToList();
         // Finding the lines takes longer than finding the text, and most pages don't have it.
@@ -625,11 +632,13 @@ public sealed class PdfDocument : IDisposable
                     progress?.Report((double)i / wanted.Count);
                     int page = wanted[i];
                     var shape = view.GetShape(page);
-                    var changed = new List<(RectD, RectD, string)>();
+                    var changed = new List<TextFlow.Changed>();
                     int found = 0, seen = 0;
+                    bool isTooLong = false;
                     var sofar = file.Current;
                     var lines = TextLines.List(file, list[page], shape);
-                    foreach (var line in lines)
+                    // From the bottom to the top, because words that have no room move down.
+                    foreach (var line in lines.Reverse())
                     {
                         var places = new PageText(line.Text, new RectD[line.Text.Length]).Find(find, wholeWords, exact);
                         if (places.Count == 0)
@@ -646,9 +655,9 @@ public sealed class PdfDocument : IDisposable
                             if (line.Problem != TextProblem.None)
                                 throw new TextProblemException(line.Problem);
                             var edit = file.Begin();
-                            var done = TextLines.Change(edit, list[page], shape, line, text);
+                            var done = TextFlow.Change(edit, list[page], shape, line, text, area => TextCheck.IsEmpty(view, page, area), changed);
                             edit.Commit();
-                            changed.Add((line.Area.Union(done.Area).Grow(line.Size * 0.4 + 1), done.Area, text));
+                            isTooLong |= done.IsTooLong;
                             found += places.Count;
                         }
                         catch (TextProblemException ex)
@@ -672,12 +681,14 @@ public sealed class PdfDocument : IDisposable
                         }
 
                     count += found;
+                    if (isTooLong)
+                        tooLong.Add(page);
                 }
 
                 if (count == 0)
                 {
                     file.GoTo(before);
-                    return (0, left);
+                    return (0, left, tooLong);
                 }
 
                 Show();
@@ -692,7 +703,7 @@ public sealed class PdfDocument : IDisposable
         }
 
         Changed?.Invoke();
-        return (count, left);
+        return (count, left, tooLong);
     }
 
     /// <summary>Blacks out these areas for good.</summary>

@@ -3,7 +3,8 @@
     python scripts/real/check.py ODDPDFS FOLDER      needs qpdf, mutool, pdftotext, and pdftoppm
 
 One word is changed at a time. Afterwards the new word has to be there and the old one not, every other word has to be the
-same, and the page may look different only in the lines that were changed. The numbers are for docs-internal/REAL-FILES.md.
+same, and the page may look different only in the lines that were changed. Every third new text is so long that the words
+behind it have to go on in the next lines. Then nothing may lie over something else. The numbers are for docs-internal/REAL-FILES.md.
 """
 import collections
 import json
@@ -54,9 +55,12 @@ def changes(path, result):
     random.shuffle(may)
     for number, (page, word, box) in enumerate(may[:MOST]):
         # Half of the new words need letters that may not be in the font of the file.
+        long = number % 3 == 2
         new = "".join(random.sample(word.lower(), len(word))) if number % 2 else "Quartz"
         if new == word or count[new]:
             continue
+        if long:
+            new = f"{word} and also some more words"
         out = WORK / "out.pdf"
         out.unlink(missing_ok=True)
         done = run(ODD, "change-text", path, "--find", word, "--with", new, "--whole-words", "--exact", "-o", out, "--yes", "--json")
@@ -67,6 +71,22 @@ def changes(path, result):
         if (check := run("qpdf", "--check", out)).returncode:
             wrong.append("qpdf: " + check.stderr[-200:])
         after = words(out)
+        if long:
+            result["long"] += 1
+            if together(after[page]) != together(pages[page]) + collections.Counter("andalsosomemorewords"):
+                wrong.append(f"other letters are different too: gone {together(pages[page]) - together(after[page])}, came {together(after[page]) - together(pages[page])}")
+            if len(over(after[page])) > len(over(pages[page])) and "longer than the room" not in done.stderr + done.stdout:
+                wrong.append(f"words lie over each other: {over(after[page])[:4]}")
+            if "longer than the room" in done.stderr + done.stdout:
+                result["full"] += 1
+            place = ImageChops.difference(look(path, page), look(out, page)).point(lambda v: 255 if v > 40 else 0).getbbox()
+            if place and place[1] < box[1] - 5:
+                wrong.append(f"something above is different at {place}, and the word is at {[round(v) for v in box]}")
+            if wrong:
+                result["wrong"].append(f"{word}, long: " + "; ".join(wrong)[:400])
+            else:
+                result["right"] += 1
+            continue
         now = collections.Counter(word for page in after for word, *_ in page)
         gone, came = count - now, now - count
         # Two words that touch are one word for pdftotext, which is right when a word became longer.
@@ -93,6 +113,22 @@ def changes(path, result):
             result["right"] += 1
 
 
+def over(page):
+    """Words that lie over each other."""
+    found = []
+    for i, (word, left, top, right, bottom) in enumerate(page):
+        for other, l, t, r, b in page[i + 1:]:
+            wide, high = min(right, r) - max(left, l), min(bottom, b) - max(top, t)
+            if wide > 1.5 and high > 0.45 * min(bottom - top, b - t):
+                found.append((word, other))
+    return found
+
+
+def together(page):
+    """The letters of a page, without the hyphens that only cut words."""
+    return collections.Counter("".join(word for word, *_ in page).replace("-", "").replace("\u00ad", "").replace("ﬀ", "ff").replace("ﬁ", "fi").replace("ﬂ", "fl").replace("ﬃ", "ffi"))
+
+
 def exports(path, result):
     everything = collections.Counter(re.findall(r"\w{3,}", " ".join(word for page in words(path) for word, *_ in page).lower()))
     for kind, ending in (("text", "txt"), ("markdown", "md"), ("word", "docx")):
@@ -117,7 +153,7 @@ bad = 0
 print("| File | Changed right | Refused | Wrong | Words in text | in Markdown | in Word |\n|---|---|---|---|---|---|---|")
 notes = []
 for path in sorted(FOLDER.glob("*.pdf")):
-    result = {"right": 0, "refused": [], "wrong": [], "export": {}}
+    result = {"right": 0, "refused": [], "wrong": [], "export": {}, "long": 0, "full": 0}
     try:
         changes(path, result)
         exports(path, result)
@@ -125,6 +161,7 @@ for path in sorted(FOLDER.glob("*.pdf")):
         result["wrong"].append(f"{type(problem).__name__}: {problem}")
     e = result["export"]
     print(f"| {path.name} | {result['right']} | {len(result['refused'])} | {len(result['wrong'])} | " + " | ".join(str(e.get(kind)) for kind in ("text", "markdown", "word")) + " |", flush=True)
+    notes.append(f"{path.name}: {result['long']} long ones, and {result['full']} of them had no room")
     notes += [f"{path.name}: refused: {text}" for text in sorted(set(result["refused"]))] + [f"{path.name}: WRONG: {text}" for text in result["wrong"]]
     bad += len(result["wrong"])
 print("\n" + "\n".join(notes))

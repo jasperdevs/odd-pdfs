@@ -21,7 +21,7 @@ How to read this:
 | Highlight and add notes | weekly | All four. | Yes. 1 click and a drag. |
 | Merge files | weekly | Stirling has [Merge in quick access](https://docs.stirlingpdf.com/Tools/). | Yes. From the More menu. Chapters come along. |
 | Make a file smaller | weekly | Stirling has [Compress in quick access](https://docs.stirlingpdf.com/Tools/). | Yes. With a preview and the new size for four ways. No "below 500 KB" goal. |
-| Change text that is in the file | weekly | PDF Expert. [Edit, click a paragraph, type, click outside](https://support.readdle.com/pdfexpert/en_US/edit-pdfs/edit-text-in-pdf-files). 3 clicks. PDFgear is free: [Edit, Edit Text, click, type](https://www.pdfgear.com/pdf-editor-reader/how-to-edit-pdf-on-windows.htm). Long words can still [break the lines](https://www.pcworld.com/article/3302187/pdfgear-review.html). | Yes, line by line. Edit, click the line, type, Enter. It does not flow into the next line, as PDF Expert does with a paragraph. The app says why when a line can't be changed. |
+| Change text that is in the file | weekly | PDF Expert. [Edit, click a paragraph, type, click outside](https://support.readdle.com/pdfexpert/en_US/edit-pdfs/edit-text-in-pdf-files). 3 clicks. PDFgear is free: [Edit, Edit Text, click, type](https://www.pdfgear.com/pdf-editor-reader/how-to-edit-pdf-on-windows.htm). Long words can still [break the lines](https://www.pcworld.com/article/3302187/pdfgear-review.html). | Yes. Edit, click the line, type, Enter. Words that have no room go on in the next line, as in PDF Expert. A shorter line stays short, and what is below the paragraph does not move. The app says so when there is no room left, and why when a line can't be changed. |
 | PDF to Word | weekly | PDF Expert. [Export, Word, name, Save](https://support.readdle.com/pdfexpert/en_US/file-conversion/export-to-other-formats). 3 clicks. Acrobat needs a [paid plan (A)](https://helpx.adobe.com/reader/desktop/export-pdf.html). | Yes. More, Export, Word document, Save. Free and without the internet. One column, and it looks simpler than the page. |
 | Turn, delete and reorder pages | weekly | All four use page pictures that you drag. | Yes. |
 | Turn only the view, not the file | weekly | Acrobat. [View, Rotate view (A)](https://helpx.adobe.com/acrobat/desktop/edit-documents/organize-pages/rotate-pages.html). Edge uses [Ctrl+]](https://support.microsoft.com/en-us/microsoft-edge/keyboard-shortcuts-in-microsoft-edge-50d3edab-30d9-c7e4-21ce-37fe2713cfad). The file stays as it was. | Yes. Ctrl+Shift++ and Ctrl+Shift+-. The file stays as it was. |
@@ -92,7 +92,7 @@ Not checked: Reddit, G2 and Mozilla Connect. They blocked reading or showed no p
 
 | Left out | Why |
 |---|---|
-| Paragraphs that flow when their text changes | A PDF has no paragraphs, only letters at places. Guessing them breaks other lines, which is what PDFgear is criticized for. |
+| Words that move up when a line gets shorter | A PDF does not say what a paragraph is. An address or a list looks the same, and would be put together. |
 | Sign with a certificate, and check who signed | A wrong check is worse than none, and it needs lists of trusted certificates that somebody keeps up to date. The app says that a signature is there. |
 | Excel files | CSV opens in Excel, LibreOffice, and Google Sheets, and can't break. |
 | A goal such as "below 500 KB" | The window shows the size of every way before anything is done. |

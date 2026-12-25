@@ -59,10 +59,10 @@ public class TextLineTests
     public void SaysWhatReplacingLeft()
     {
         using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (An old boat and an old) Tj 0 -14 Td (boat again, as pho-) Tj 0 -14 Td (tographed) Tj ET"));
-        var (count, left) = document.ReplaceText("Replace", "old boat", "new ship", [0]);
+        var (count, left, _) = document.ReplaceText("Replace", "old boat", "new ship", [0]);
         Assert.Equal(1, count);
         Assert.Equal((0, TextProblem.Apart), Assert.Single(left));
-        (count, left) = document.ReplaceText("Replace", "photographed", "seen", [0]);
+        (count, left, _) = document.ReplaceText("Replace", "photographed", "seen", [0]);
         Assert.Equal(0, count);
         Assert.Equal((0, TextProblem.Apart), Assert.Single(left));
         Assert.Equal((0, 0), (document.ReplaceText("Replace", "again", "too", [0]).Left.Count, document.ReplaceText("Replace", "nowhere", "too", [0]).Left.Count));
@@ -82,7 +82,7 @@ public class TextLineTests
         Assert.Equal(text.Text.Length, text.Areas.Length);
         Assert.Single(text.Find("efficient", wholeWords: true));
         Assert.False(text.Areas[text.Text.IndexOf("ffi", StringComparison.Ordinal) + 1].IsEmpty);
-        var (count, left) = document.ReplaceText("Replace", "plain", "simple", [0]);
+        var (count, left, _) = document.ReplaceText("Replace", "plain", "simple", [0]);
         Assert.Equal(0, count);
         Assert.Equal((0, TextProblem.UnknownLetters), Assert.Single(left));
     }
@@ -174,6 +174,115 @@ public class TextLineTests
     {
         using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (Short) Tj 100 0 Td (Beside) Tj ET"));
         Assert.True(Change(document, "Short", "Not short at all any more").IsTooLong);
+    }
+
+    /// <summary>A paragraph as other programs write it: every line ends where the next word has no room.</summary>
+    private const string Paragraph = "BT /F1 12 Tf 14 TL 40 250 Td (Our library is open on every day of the week, also) Tj T* (on holidays. You can borrow ten books for a month) Tj T* (and give them back at any of our four houses.) Tj T* T* (Ask us for a card.) Tj ET";
+
+    [Fact]
+    public void WordsWithoutRoomGoOnInTheNextLine()
+    {
+        using var document = Samples.Open(Page(Paragraph));
+        var change = Change(document, "Our library is open on every day of the week, also", "Our big old library is open on every day of the week, also");
+        Assert.False(change.IsTooLong);
+        var lines = Lines(document);
+        Assert.Equal("Our big old library is open on every day of the week, also on holidays. You can borrow ten books for a month and give them back at any of our four houses. Ask us for a card.", string.Join(' ', lines));
+        // The empty line below the paragraph took the last word, and what follows did not move.
+        Assert.Equal(["houses.", "Ask us for a card."], lines[^2..]);
+        Assert.All(document.GetTextLines(0), line => Assert.True(line.Area.Right < 330));
+        using var saved = Samples.Open(document.Bytes());
+        Assert.Equal(lines, Lines(saved));
+        document.Undo();
+        Assert.StartsWith("Our library", Lines(document)[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhatHasNoRoomInTheLastLineGetsALineOfItsOwn()
+    {
+        using var document = Samples.Open(Page(Paragraph + " 1 0 0 rg 40 60 50 50 re f"));
+        var change = Change(document, "Ask us for a card.", "Ask us for a card. It costs nothing, and we send it to your home when you can not come to us. Children need a letter from their parents.");
+        Assert.False(change.IsTooLong);
+        var lines = document.GetTextLines(0);
+        Assert.Equal(6, lines.Count);
+        Assert.EndsWith("a letter from their parents.", string.Join(' ', lines.Select(line => line.Text)), StringComparison.Ordinal);
+        Assert.All(lines, line => Assert.InRange(line.Area.Left, 38, 42));
+        Assert.All(lines, line => Assert.True(line.Area.Right < 330));
+        // The lines keep the same distance.
+        Assert.Equal(14, lines[4].Area.Top - lines[3].Area.Top, 1);
+        // Nothing is written over the red square, so then the line is too long.
+        Assert.True(Change(document, lines[5].Text, string.Join(' ', Enumerable.Repeat("There is much more to say about this.", 9))).IsTooLong);
+    }
+
+    [Theory]
+    // An address: the next line is no part of it.
+    [InlineData("BT /F1 12 Tf 14 TL 40 250 Td (12 Long Street) Tj T* (Springfield) Tj T* (Dear Sam,) Tj ET", "12 Long Street", "12 Very Long Street, second house", 3)]
+    // A list: what follows is another item.
+    [InlineData("BT /F1 12 Tf 14 TL 40 250 Td (- Bring your own cup, a warm coat, and a small bag) Tj T* (- Tell us before the start whether you can come or not) Tj T* (- Pay at the door) Tj ET", "- Bring your own cup, a warm coat, and a small bag", "- Bring your own cup, a very warm coat, and a small bag for it", 3)]
+    // A table: there is something beside it.
+    [InlineData("BT /F1 12 Tf 14 TL 40 250 Td (Apples) Tj T* (Bananas) Tj T* (Pears) Tj ET BT /F1 12 Tf 14 TL 200 250 Td (12.50) Tj T* (8.00) Tj T* (3.20) Tj ET", "Bananas", "Bananas from the island", 6)]
+    public void OtherLinesStayWhereTheyAre(string content, string from, string to, int count)
+    {
+        using var document = Samples.Open(Page(content));
+        var before = Lines(document);
+        Change(document, from, to);
+        Assert.Equal(before.Select(line => line == from ? to : line), Lines(document));
+        Assert.Equal(count, before.Length);
+    }
+
+    [Fact]
+    public void BoldWordsStayBoldAndSpacesAtTheEndGoAlong()
+    {
+        using var document = Samples.Open(Page("BT 14 TL 40 250 Td /F1 12 Tf (Our library is ) Tj /F2 12 Tf (open) Tj /F1 12 Tf ( on every day of the week, also ) Tj T* (on holidays. You can borrow ten books for a month ) Tj T* (and give them back at any of our four houses. ) Tj ET"));
+        Change(document, "Our library is open on every day of the week, also", "Our big old library is open on every day of the week, also");
+        var lines = document.GetTextLines(0);
+        Assert.Equal("Our big old library is open on every day of the week, also on holidays. You can borrow ten books for a month and give them back at any of our four houses.", string.Join(' ', lines.Select(line => line.Text)));
+        Assert.True(lines[0].Area.Right < 330);
+        Assert.Equal(4, lines[0].Cells.Count(cell => cell.Show?.FontName == "F2"));
+    }
+
+    [Fact]
+    public void WordsThatWereCutAtTheEndOfALineAreWholeAgain()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 14 TL 40 250 Td (Our library is open on every day of the week, al-) Tj T* (so on holidays. You can borrow ten books for a mon-) Tj T* (th and give them back at any of the four hou-) Tj T* (ses.) Tj ET"));
+        Change(document, "Our library is open on every day of the week, al-", "Our big old library and its garden is open on every day of the week, al-");
+        Assert.Equal("Our big old library and its garden is open on every day of the week, also on holidays. You can borrow ten books for a month and give them back at any of the four houses.", string.Join(' ', Lines(document)));
+    }
+
+    [Fact]
+    public void ColumnsThatStandCloseTogetherAreTwo()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 14 TL 40 250 Td (The town opens) Tj T* (a new house for all) Tj T* (books in autumn,) Tj T* (and it is big) Tj ET BT /F1 12 Tf 14 TL 154 250 Td (Volunteers meet) Tj T* (on Thursday) Tj T* (in the evening,) Tj T* (with cake) Tj ET"));
+        Assert.Contains("a new house for all", Lines(document));
+        Assert.Equal(8, Lines(document).Length);
+    }
+
+    [Fact]
+    public void TheDotsOfAListCanComeAfterItsWords()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 14 TL 52 250 Td (Bring a cup) Tj T* (Bring a coat) Tj ET BT /F1 12 Tf 14 TL 40 250 Td (- ) Tj T* (- ) Tj ET"));
+        Change(document, "- Bring a coat", "- Bring a warm coat");
+        Assert.Contains("- Bring a warm coat", Lines(document));
+    }
+
+    [Fact]
+    public void AColumnBelowAWideLineKeepsItsWidth()
+    {
+        using var document = Samples.Open(Page("BT /F1 9 Tf 12 TL 40 270 Td (A line over both columns, which is much wider than each one of them is.) Tj T* T* (The house was closed for some) Tj T* (months. It has brighter rooms,) Tj T* (quiet corners, and a garden.) Tj ET BT /F1 9 Tf 12 TL 180 246 Td (Come on every Thursday, and) Tj T* (bring your friends and some) Tj T* (cake for everyone.) Tj ET"));
+        Assert.False(Change(document, "The house was closed for some", "The old house was closed for some").IsTooLong);
+        Assert.Contains("some months. It has brighter", Lines(document));
+        Assert.Contains("bring your friends and some", Lines(document));
+    }
+
+    [Fact]
+    public void ReplacingEverywhereLetsWordsGoOnToo()
+    {
+        using var document = Samples.Open(Page(Paragraph));
+        var (count, left, _) = document.ReplaceText("Replace", "o", "ooo", [0]);
+        Assert.Empty(left);
+        string text = string.Join(' ', Lines(document));
+        Assert.Equal(count * 3, text.Count(c => c == 'o'));
+        Assert.Contains("fooour hooouses.", text, StringComparison.Ordinal);
+        Assert.Contains("Ask us fooor a card.", text, StringComparison.Ordinal);
     }
 
     [Fact]

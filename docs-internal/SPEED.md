@@ -7,10 +7,10 @@ What was measured, on what, and how to measure it again. Nothing about speed is 
 <!-- speed -->
 | Finding a word on the last of 3,000 pages | Time |
 |---|---|
-| OddPDFs 0.1.0 | 5.1 s |
-| Firefox 162.0 | 7.1 s |
-| SumatraPDF 3.6.1 | 9.3 s |
-| Microsoft Edge 159.0 | 36.7 s |
+| OddPDFs 0.1.0 | 4.0 s |
+| Firefox 162.0 | 7.4 s |
+| SumatraPDF 3.6.1 | 9.5 s |
+| Microsoft Edge 159.0 | 36.3 s |
 
 The middle of 5 runs with the same file on one of GitHub's Windows computers, on December 25, 2026. SumatraPDF opens files faster than OddPDFs.
 <!-- /speed -->
@@ -19,15 +19,15 @@ The other times, from the same runs:
 
 | | OddPDFs 0.1.0 | SumatraPDF 3.6.1 | Microsoft Edge 159.0 | Firefox 162.0 |
 |---|---|---|---|---|
-| Opening the 3,000 pages, until the first is on the screen | 1.16 s | **0.40 s** | 1.26 s | 1.76 s |
-| One page further | 47 ms | **31 ms** | 32 ms | 38 ms |
-| From the first page to the last | 48 ms | **31 ms** | 81 ms | 67 ms |
+| Opening the 3,000 pages, until the first is on the screen | 1.21 s | **0.41 s** | 1.25 s | 1.92 s |
+| One page further | 47 ms | **31 ms** | 32 ms | 32 ms |
+| From the first page to the last | 63 ms | **32 ms** | 81 ms | 65 ms |
 
 | Merging 20 files with 2,000 pages, without a window | Time | The new file |
 |---|---|---|
-| OddPDFs 0.1.0 | 326 ms | 58.5 MB |
-| qpdf | 336 ms | 58.8 MB |
-| MuPDF | 437 ms | 58.8 MB |
+| OddPDFs 0.1.0 | 339 ms | 58.5 MB |
+| qpdf | 347 ms | 58.8 MB |
+| MuPDF | 442 ms | 58.8 MB |
 
 - What the browsers and SumatraPDF find is the same. Edge counts all places before it goes to the first one. OddPDFs lists them beside the page.
 - The computer refreshes its screen about every 16 ms, so differences of that size say little.

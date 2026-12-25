@@ -6,8 +6,23 @@ namespace OddPdfs.Engine.Editing;
 /// <summary>Looks at a page after its text was changed, as somebody would who has the old page beside it.</summary>
 internal static class TextCheck
 {
-    /// <param name="changes">Where the page may look different, where the new text is, and what it says.</param>
-    public static bool IsFine(PdfView before, PdfView after, int page, IReadOnlyList<(RectD Around, RectD Area, string Text)> changes)
+    /// <summary>Whether a place of a page has one color, so that nothing is lost when something is written there.</summary>
+    public static bool IsEmpty(PdfView view, int page, RectD area)
+    {
+        double scale = PdfView.MostScale(view.GetShape(page), 1, 4e6);
+        var drawn = view.DrawPage(page, scale);
+        int left = Math.Clamp((int)(area.Left * scale), 0, drawn.Width - 1), right = Math.Clamp((int)(area.Right * scale), left, drawn.Width - 1);
+        int top = Math.Clamp((int)(area.Top * scale), 0, drawn.Height - 1), bottom = Math.Clamp((int)(area.Bottom * scale), top, drawn.Height - 1);
+        var pixels = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(drawn.Pixels.AsSpan());
+        uint color = pixels[top * drawn.Width + left];
+        for (int y = top; y <= bottom; y++)
+            if (pixels.Slice(y * drawn.Width + left, right - left + 1).ContainsAnyExcept(color))
+                return false;
+        return true;
+    }
+
+    /// <param name="changes">What was changed on the page.</param>
+    public static bool IsFine(PdfView before, PdfView after, int page, IReadOnlyList<TextFlow.Changed> changes)
     {
         double scale = PdfView.MostScale(before.GetShape(page), 1, 4e6);
         var (old, now) = (before.DrawPage(page, scale), after.DrawPage(page, scale));
@@ -30,21 +45,28 @@ internal static class TextCheck
 
         // The letters have to be there, for searching and for copying.
         var text = after.GetText(page);
-        foreach (var (_, area, wanted) in changes)
+        foreach (var (_, _, _, area, wanted) in changes)
         {
             var place = area.Grow(2);
-            var letters = new StringBuilder();
-            for (int i = 0; i < text.Text.Length; i++)
-                if (!char.IsWhiteSpace(text.Text[i]) && (text.Areas[i].IsEmpty || place.Contains(text.Areas[i].Middle)))
-                    letters.Append(text.Text[i]);
-            string found = Fold(letters.ToString());
-            int next = 0;
-            foreach (char c in Fold(string.Concat(wanted.Where(c => !char.IsWhiteSpace(c)))))
-            {
-                next = found.IndexOf(c, next) + 1;
-                if (next == 0)
-                    return false;
-            }
+            var letters = Enumerable.Range(0, text.Text.Length).Where(i => !char.IsWhiteSpace(text.Text[i]) && (text.Areas[i].IsEmpty || place.Contains(text.Areas[i].Middle))).ToList();
+            string all = Fold(string.Concat(wanted.Where(c => !char.IsWhiteSpace(c))));
+            // The file can have them in another order, such as the dots of a list after everything else.
+            Func<int, double>[] orders = [i => i, i => text.Areas[i].Left, i => -text.Areas[i].Left, i => text.Areas[i].Top, i => -text.Areas[i].Top];
+            if (!orders.Any(order => HasInOrder(Fold(string.Concat(letters.OrderBy(order).Select(i => text.Text[i]))), all)))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool HasInOrder(string found, string wanted)
+    {
+        int next = 0;
+        foreach (char c in wanted)
+        {
+            next = found.IndexOf(c, next) + 1;
+            if (next == 0)
+                return false;
         }
 
         return true;

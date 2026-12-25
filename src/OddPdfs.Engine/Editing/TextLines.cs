@@ -40,6 +40,15 @@ public sealed record TextLine(string Text, RectD Area, double Size, double Angle
 {
     internal IReadOnlyList<TextLines.Cell> Cells { get; init; } = [];
     internal double Baseline { get; init; }
+    /// <summary>Spaces after the last word. They go where that word goes.</summary>
+    internal IReadOnlyList<TextLines.Cell> After { get; init; } = [];
+    /// <summary>Whether nothing else stands after it in the same line.</summary>
+    internal bool EndsAtEdge { get; init; }
+    /// <summary>How much paper is before it.</summary>
+    internal double Margin { get; init; }
+    internal double Start => Cells[0].Start;
+    internal double End => Cells[^1].End;
+    internal bool IsMirrored => Cells.First(cell => cell.Show is not null).Show!.Place is var place && place[0] * place[3] - place[1] * place[2] < 0;
 }
 
 /// <param name="UsesOtherFont">Some letters are not in the font of the file, so one that looks like it shows them.</param>
@@ -64,6 +73,9 @@ public static class TextLines
         public required double Size, Letter, Space, Stretch, Rise;
         public required double[] Place;
         public required bool Continues, IsHidden, IsSpecial;
+        /// <summary>The commands that choose the color of the letters, and how they are filled: 0 is the usual way.</summary>
+        public required string Fill;
+        public required int Mode;
         public required Part Part;
         public readonly List<Glyph> Glyphs = [];
         public double Length;
@@ -148,6 +160,7 @@ public static class TextLines
                 }
 
                 double N(int fromEnd) => values.Count >= fromEnd ? PdfValues.Number(values[^fromEnd]) : 0;
+                string Said() => Encoding.Latin1.GetString(part.Data, (int)start, (int)(lexer.Position - start)).Trim();
                 double[] Six() => [N(6), N(5), N(4), N(3), N(2), N(1)];
                 void Next(double x, double y)
                 {
@@ -176,6 +189,15 @@ public static class TextLines
                     case "gs" when values is [.., PdfName look]:
                         if (get(Dict(Dict(part.Resources?.Get("ExtGState"))?.Get(look.Value))?.Get("Font")) is PdfArray { Count: 2 } set)
                             now = now with { Direct = Dict(set[0]), Font = "", Size = PdfValues.Number(get(set[1])) };
+                        break;
+                    case "g" or "rg" or "k":
+                        now = now with { FillSpace = "", Fill = Said() };
+                        break;
+                    case "cs":
+                        now = now with { FillSpace = Said() + " ", Fill = "" };
+                        break;
+                    case "sc" or "scn":
+                        now = now with { Fill = Said() };
                         break;
                     case "Tc":
                         now = now with { Letter = N(1) };
@@ -252,7 +274,8 @@ public static class TextLines
                     var show = new Show
                     {
                         Start = start, End = lexer.Position, Word = how, Font = font, FontName = now.Font, Size = now.Size, Letter = now.Letter, Space = now.Space, Stretch = now.Stretch, Rise = now.Rise,
-                        Place = Multiply(matrix, now.Matrix), Continues = continues, IsHidden = now.Mode is 3 or 7, IsSpecial = marks.Contains(true) || now.Direct is not null, Part = part
+                        Place = Multiply(matrix, now.Matrix), Continues = continues, IsHidden = now.Mode is 3 or 7, IsSpecial = marks.Contains(true) || now.Direct is not null, Part = part,
+                        Fill = now.FillSpace + now.Fill, Mode = now.Mode
                     };
                     double x = 0;
                     foreach (var piece in what as PdfArray ?? PdfArray.Of(what))
@@ -291,6 +314,8 @@ public static class TextLines
         public double Leading { get; init; }
         public double Rise { get; init; }
         public int Mode { get; init; }
+        public string FillSpace { get; init; } = "";
+        public string Fill { get; init; } = "";
     }
 
     private static double[] Multiply(double[] a, double[] b) => PageContent.Multiply(a, b);
@@ -323,6 +348,9 @@ public static class TextLines
     /// <exception cref="PdfFormatException" />
     public static IReadOnlyList<TextLine> List(PdfFile file, PdfRef page, PageShape shape) => List(value => file.Resolve(value), file.Dict(page) ?? new PdfDict(), shape, out _);
 
+    /// <summary>The same while the page is being changed.</summary>
+    internal static IReadOnlyList<TextLine> List(PdfFile.Edit edit, PdfRef page, PageShape shape) => List(edit.Get, edit.Get(page) as PdfDict ?? new PdfDict(), shape, out _);
+
     private static List<TextLine> List(Func<object?, object?> get, PdfDict page, PageShape shape, out List<Placed> all)
     {
         all = Place(Read(get, page));
@@ -336,12 +364,22 @@ public static class TextLines
                     rows[^1].Add(letter);
                 else
                     rows.Add([letter]);
+            // Columns can stand close together. A place where several lines begin is the beginning of one.
+            var begins = new Dictionary<int, int>();
             foreach (var row in rows)
             {
                 row.Sort((a, b) => a.Along.CompareTo(b.Along));
+                for (int i = 0; i < row.Count; i++)
+                    if (i == 0 || row[i].Along - row[i - 1].End >= 1.2 * Math.Max(row[i].Size, row[i - 1].Size))
+                        begins[(int)Math.Round(row[i].Along * 2)] = begins.GetValueOrDefault((int)Math.Round(row[i].Along * 2)) + 1;
+            }
+
+            bool Begins(double along) => Enumerable.Range((int)Math.Round(along * 2) - 1, 3).Sum(place => begins.GetValueOrDefault(place)) >= 3;
+            foreach (var row in rows)
+            {
                 for (int first = 0, i = 1; i <= row.Count; i++)
                 {
-                    if (i < row.Count && row[i].Along - row[i - 1].End < 1.2 * Math.Max(row[i].Size, row[i - 1].Size))
+                    if (i < row.Count && row[i].Along - row[i - 1].End < (Begins(row[i].Along) ? 0.7 : 1.2) * Math.Max(row[i].Size, row[i - 1].Size))
                         continue;
                     if (Make(row[first..i], i < row.Count ? row[i].Along : double.PositiveInfinity, shape, direction) is { } line)
                         lines.Add(line);
@@ -379,8 +417,13 @@ public static class TextLines
         }
 
         // Empty paper at the ends is nothing that somebody would look for.
+        var after = new List<Cell>();
         while (cells.Count > 0 && string.IsNullOrWhiteSpace(cells[^1].Text))
+        {
+            after.Add(cells[^1]);
             cells.RemoveAt(cells.Count - 1);
+        }
+
         while (cells.Count > 0 && string.IsNullOrWhiteSpace(cells[0].Text))
             cells.RemoveAt(0);
         if (cells.Count == 0)
@@ -401,10 +444,11 @@ public static class TextLines
         var area = Area(one, cells[0].Start, cells[^1].End, across, size, shape);
         var (ux, uy) = one.Direction;
         // Where the page ends, in the direction of the line.
-        double edge = new[] { new PointD(0, 0), new PointD(shape.Width, 0), new PointD(0, shape.Height), new PointD(shape.Width, shape.Height) }.Select(shape.ToFile).Max(corner => corner.X * ux + corner.Y * uy);
+        var corners = new[] { new PointD(0, 0), new PointD(shape.Width, 0), new PointD(0, shape.Height), new PointD(shape.Width, shape.Height) }.Select(shape.ToFile).Select(corner => corner.X * ux + corner.Y * uy).ToList();
+        double edge = corners.Max();
         var turned = shape.ToView(new PointD(ux, uy));
         var origin = shape.ToView(new PointD(0, 0));
-        return new TextLine(text, area, size, Math.Atan2(turned.Y - origin.Y, turned.X - origin.X) * 180 / Math.PI, Math.Min(next, edge) - cells[^1].End, problem) { Cells = cells, Baseline = across };
+        return new TextLine(text, area, size, Math.Atan2(turned.Y - origin.Y, turned.X - origin.X) * 180 / Math.PI, Math.Min(next, edge) - cells[^1].End, problem) { Cells = cells, After = after, Baseline = across, EndsAtEdge = next >= edge, Margin = cells[0].Start - corners.Min() };
     }
 
     private static RectD Area(Show show, double from, double to, double across, double size, PageShape shape)
@@ -427,6 +471,118 @@ public static class TextLines
 
     // Changing
 
+    /// <summary>Where a line would end with the first letters of another text, along its direction. Null when a letter is in no font.</summary>
+    internal static double? EndOf(TextLine line, string text, int length)
+    {
+        var cells = line.Cells;
+        var (first, last, from, to) = Different(cells, text);
+        try
+        {
+            if (length <= from)
+                return cells[Math.Max(CellsIn(cells, 0, length) - 1, 0)].End;
+            var (show, start, end) = HostOf(cells, first, last, text[from..to]);
+            if (length < to)
+                return start + Compose(show, text[from..length]).Sum(piece => piece.Width) * show.Scale;
+            double shift = from == to && first == last ? 0 : Compose(show, text[from..to]).Sum(piece => piece.Width) * show.Scale - (end - start);
+            int until = CellsIn(cells, last, length - to);
+            return (until > last ? cells[until - 1].End : end) + shift;
+        }
+        catch (TextProblemException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>How much of the end of a line stays as it is in another text.</summary>
+    internal static int SameAtEnd(TextLine line, string text) => text.Length - Different(line.Cells, text).To;
+
+    private static int CellsIn(IReadOnlyList<Cell> cells, int from, int letters)
+    {
+        while (from < cells.Count && letters >= cells[from].Text.Length)
+            letters -= cells[from++].Text.Length;
+        return from;
+    }
+
+    /// <summary>What is not the same at the beginning and at the end.</summary>
+    private static (int First, int Last, int From, int To) Different(IReadOnlyList<Cell> cells, string text)
+    {
+        int first = 0, last = cells.Count, from = 0, to = text.Length;
+        while (first < last && string.CompareOrdinal(text, from, cells[first].Text, 0, cells[first].Text.Length) == 0 && from + cells[first].Text.Length <= to)
+            from += cells[first++].Text.Length;
+        while (last > first && to - cells[last - 1].Text.Length >= from && string.CompareOrdinal(text, to - cells[last - 1].Text.Length, cells[last - 1].Text, 0, cells[last - 1].Text.Length) == 0)
+            to -= cells[--last].Text.Length;
+        return (first, last, from, to);
+    }
+
+    /// <summary>The new letters look like those that they replace, or like the ones before them. After the dot of a list they look like what follows.</summary>
+    private static (Show Show, double Start, double End) HostOf(IReadOnlyList<Cell> cells, int first, int last, string added)
+    {
+        List<Cell?> hosts = [cells.Skip(first).Take(last - first).FirstOrDefault(cell => cell.Show is not null), cells.Take(first).LastOrDefault(cell => cell.Show is not null), cells.Skip(last).FirstOrDefault(cell => cell.Show is not null)];
+        var host = hosts.Find(cell => cell is not null && added.EnumerateRunes().All(rune => Rune.IsWhiteSpace(rune) || OwnCode(cell.Show!.Font!, rune.ToString()) is not null)) ?? hosts.Find(cell => cell is not null);
+        double start = first < last ? cells[first].Start : first > 0 ? cells[first - 1].End : cells[0].Start;
+        return (host!.Show!, start, last < cells.Count ? first < last ? cells[last].Start : start : cells[last - 1].End);
+    }
+
+    /// <summary>Writes a line of its own below others, in the look of the end of the line that it goes on from.</summary>
+    /// <param name="across">How high it stands, as <see cref="TextLine.Baseline"/> counts.</param>
+    internal static TextChange Add(PdfFile.Edit edit, PdfRef page, PageShape shape, TextLine like, double across, string text)
+    {
+        var show = like.Cells.Last(cell => cell.Show is not null).Show!;
+        var pieces = Compose(show, text);
+        var (ux, uy) = show.Direction;
+        static string N(double value) => PdfWriter.Format(value);
+        var name = new PdfNameText(show.FontName);
+        var content = new StringBuilder($"q BT {show.Fill} {N(show.Letter)} Tc {N(show.Space)} Tw {N(show.Stretch * 100)} Tz {show.Mode} Tr {name} {N(show.Size)} Tf ");
+        content.Append($"{N(show.Place[0])} {N(show.Place[1])} {N(show.Place[2])} {N(show.Place[3])} {N(like.Start * ux - across * uy)} {N(like.Start * uy + across * ux)} Tm ");
+        var fonts = new PdfDict();
+        foreach (var piece in pieces)
+            if (piece.Codes.Length == 0)
+                content.Append($"[{N(-piece.Width * 1000 / (show.Size * show.Stretch))}] TJ ");
+            else if (piece.Other is null)
+                content.Append($"<{Convert.ToHexString(piece.Codes)}> Tj ");
+            else
+            {
+                string other = "Odd" + piece.Other.Name.Replace("-", "", StringComparison.Ordinal);
+                fonts[other] = piece.Other.ToDict();
+                content.Append($"/{other} {N(show.Size)} Tf <{Convert.ToHexString(piece.Codes)}> Tj {name} {N(show.Size)} Tf ");
+            }
+
+        PageContent.Append(edit, page, content.Append("ET Q").ToString(), "Font", fonts);
+        return new TextChange(Area(show, like.Start, like.Start + pieces.Sum(piece => piece.Width) * show.Scale, across, like.Size, shape), fonts.Count > 0, false);
+    }
+
+    /// <summary>Whether the last letters of a line all look the same, and also like the beginning of the next one.</summary>
+    /// <param name="next">Null when they go to a line of their own.</param>
+    internal static bool IsSameLook(TextLine line, int letters, TextLine? next)
+    {
+        var last = line.Cells.Last(cell => cell.Show is not null).Show!;
+        if (next is null && (last.Part.Name is not null || last.Rise != 0 || last.Mode != 0))
+            return false;
+        static (string, string, double, int, double) Look(Show show) => (show.FontName, show.Fill, Math.Round(show.Height, 2), show.Mode, show.Rise);
+        var want = Look(next is null ? last : next.Cells.First(cell => cell.Show is not null).Show!);
+        for (int i = line.Cells.Count - 1; i >= 0 && letters > 0; letters -= line.Cells[i--].Text.Length)
+            if (line.Cells[i].Show is { } show && !string.IsNullOrWhiteSpace(line.Cells[i].Text) && Look(show) != want)
+                return false;
+        return true;
+    }
+
+    /// <summary>Where a line of its own would be. See <see cref="Add"/>.</summary>
+    internal static RectD AreaBelow(TextLine like, double across, double end, PageShape shape) => Area(like.Cells.Last(cell => cell.Show is not null).Show!, like.Start, end, across, like.Size, shape);
+
+    /// <summary>How wide this is in the look of a line. Null when a letter is in no font.</summary>
+    internal static double? WidthOf(TextLine like, string text)
+    {
+        try
+        {
+            var show = like.Cells.Last(cell => cell.Show is not null).Show!;
+            return Compose(show, text).Sum(piece => piece.Width) * show.Scale;
+        }
+        catch (TextProblemException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Writes something else in this line. What comes after it in the line moves along.</summary>
     /// <exception cref="TextProblemException" />
     public static TextChange Change(PdfFile.Edit edit, PdfRef page, PageShape shape, TextLine line, string text)
@@ -441,26 +597,18 @@ public static class TextLines
         var now = List(edit.Get, dict, shape, out var all).Find(other => other.Text == line.Text && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Cells[0].Start - line.Cells[0].Start) < 0.01)
             ?? throw new TextProblemException(TextProblem.Unsafe);
         var cells = now.Cells;
-        int first = 0, last = cells.Count, from = 0, to = text.Length;
-        while (first < last && string.CompareOrdinal(text, from, cells[first].Text, 0, cells[first].Text.Length) == 0 && from + cells[first].Text.Length <= to)
-            from += cells[first++].Text.Length;
-        while (last > first && to - cells[last - 1].Text.Length >= from && string.CompareOrdinal(text, to - cells[last - 1].Text.Length, cells[last - 1].Text, 0, cells[last - 1].Text.Length) == 0)
-            to -= cells[--last].Text.Length;
+        var (first, last, from, to) = Different(cells, text);
         if (first == last && from == to)
             return new TextChange(now.Area, false, false);
         string added = text[from..to];
 
-        // The new letters look like those that they replace, or like the ones before them.
-        Cell? host = cells.Skip(first).Take(last - first).FirstOrDefault(cell => cell.Show is not null) ?? cells.Take(first).LastOrDefault(cell => cell.Show is not null) ?? cells.Skip(last).FirstOrDefault(cell => cell.Show is not null);
-        var show = host!.Show!;
+        var (show, start, end) = HostOf(cells, first, last, added);
         bool isBefore = !cells.Take(last).Any(cell => ReferenceEquals(cell.Show, show));
-        double start = first < last ? cells[first].Start : first > 0 ? cells[first - 1].End : cells[0].Start;
-        double end = last < cells.Count ? first < last ? cells[last].Start : start : cells[last - 1].End;
         var made = Compose(show, added);
         double shift = made.Sum(piece => piece.Width) * show.Scale - (end - start);
 
         var gone = cells.Skip(first).Take(last - first).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
-        var moved = cells.Skip(last).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
+        var moved = cells.Skip(last).Concat(now.After).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
         double tail = cells[^1].End;
         foreach (var other in all)
             if (other.Angle == all.First(one => ReferenceEquals(one.Show, show)).Angle && IsRider(other, now.Baseline, now.Size) && other.Along >= start - now.Size * 0.1 && other.Along <= tail + now.Size)
@@ -547,22 +695,26 @@ public static class TextLines
     /// <summary>Letters in one font, or a gap when there are none.</summary>
     private sealed record Piece(PageFont? Other, byte[] Codes, double Width);
 
+    private static int? OwnCode(PageFont font, string letter) => font.CodeOf(letter) ?? letter switch
+    {
+        "'" => font.CodeOf("\u2019"), "\u2019" => font.CodeOf("'"),
+        "\"" => font.CodeOf("\u201D"), "\u201C" or "\u201D" => font.CodeOf("\""),
+        "\u00A0" => font.CodeOf(" "), "\u2010" or "\u2011" => font.CodeOf("-"),
+        _ => null
+    };
+
     private static List<Piece> Compose(Show show, string text)
     {
+        // Two letters that are drawn as one are two again when the font has only those.
+        if (text.Any(c => c is >= '\uFB00' and <= '\uFB06' && OwnCode(show.Font!, c.ToString()) is null))
+            text = string.Concat(text.Select(c => c is >= '\uFB00' and <= '\uFB06' && OwnCode(show.Font!, c.ToString()) is null ? c.ToString().Normalize(NormalizationForm.FormKC) : c.ToString()));
         var font = show.Font!;
         PageFont? other = null;
         var pieces = new List<Piece>();
         foreach (var rune in text.EnumerateRunes())
         {
             string letter = rune.ToString();
-            int? code = font.CodeOf(letter) ?? letter switch
-            {
-                "'" => font.CodeOf("\u2019"), "\u2019" => font.CodeOf("'"),
-                "\"" => font.CodeOf("\u201D"), "\u201C" or "\u201D" => font.CodeOf("\""),
-                "\u00A0" => font.CodeOf(" "), "\u2010" or "\u2011" => font.CodeOf("-"),
-                _ => null
-            };
-            if (code is { } own)
+            if (OwnCode(font, letter) is { } own)
             {
                 Add(null, font, own);
                 continue;

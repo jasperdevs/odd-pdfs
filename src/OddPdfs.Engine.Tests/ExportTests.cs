@@ -431,7 +431,7 @@ public sealed class ExportTests : IDisposable
         var watch = System.Diagnostics.Stopwatch.StartNew();
         Export(pdf, ExportKind.Word, "long.docx");
         // It takes about a second. The rest is for computers that have other things to do.
-        Assert.True(watch.Elapsed.TotalSeconds < 8, watch.Elapsed.ToString());
+        Assert.True(watch.Elapsed.TotalSeconds < 25, watch.Elapsed.ToString());
     }
 }
 

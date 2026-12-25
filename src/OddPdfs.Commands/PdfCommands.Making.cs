@@ -102,6 +102,8 @@ public static partial class PdfCommands
             var done = document.ReplaceText("Change text", find, with, Places.Pages(run, document.View.PageCount), run.Has(WholeWords), run.Has(Exact), ProgressOf(run, file), run.Stop);
             foreach (var why in done.Left.GroupBy(left => left.Problem))
                 run.Note($"{file}, page {string.Join(", ", why.Select(left => left.Page + 1).Distinct().Order())}: {Explain(why.Key)}");
+            if (done.TooLong.Count > 0)
+                run.Note($"{file}, page {string.Join(", ", done.TooLong.Select(page => page + 1))}: The new text is longer than the room it has.");
             // Then nothing is written: a file that looks done and isn't would be worse.
             if (done.Count == 0)
                 throw new IOException(done.Left.Count > 0 ? "None of these places can be changed, so nothing was changed." : "Nothing found, so nothing was changed.");

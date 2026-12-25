@@ -7,7 +7,7 @@
   <br />
   OddPDFs is fast, free, open source, and modern. No account, no ads, no uploads.
   <br />
-  About 21 MB to download on Windows. It finds a word on the last of 3,000 pages in <a href="docs-internal/SPEED.md">5.1 seconds</a>.
+  About 21 MB to download on Windows. It finds a word on the last of 3,000 pages in <a href="docs-internal/SPEED.md">4.0 seconds</a>.
 </p>
 
 <p align="center">

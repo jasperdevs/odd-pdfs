@@ -61,13 +61,15 @@ internal sealed partial class FileView
             string name = T("Replace all");
             int pages = File.PageCount;
             var result = await Busy(T("Changing the text..."), (progress, stop) => (object)File.Document.ReplaceText(name, find, with, Enumerable.Range(0, pages), whole, exact, progress, stop), canStop: true);
-            if (result is not (int count, IReadOnlyList<(int Page, TextProblem Problem)> left))
+            if (result is not (int count, IReadOnlyList<(int Page, TextProblem Problem)> left, IReadOnlyList<int> tooLong))
                 return;
             if (count > 0)
                 Say(Ui.Count(count, "1 place changed", "{0} places changed"));
             if (left.Count > 0)
                 Question.Tell(Owner, count > 0 ? "Some places stay as they were" : "The text stays as it was", string.Join("\n\n", left.GroupBy(one => one.Problem).Select(why =>
                     OpenFile.Explain(why.Key, "") + " " + Ui.T("Pages: {0}", PageRanges.Write([.. why.Select(one => one.Page).Distinct().Order()])))));
+            else if (tooLong.Count > 0)
+                Question.Tell(Owner, "Some lines are too long now", T("The new text is longer than the room it has. The other lines stay where they are.") + " " + Ui.T("Pages: {0}", PageRanges.Write([.. tooLong])));
             else if (count == 0)
                 Say(T("Nothing found"));
         }

@@ -68,7 +68,8 @@ internal class Dialog : Window
             if (!IsKeyboardFocusWithin)
                 Focus();
         };
-        Closed += (_, _) => Owner?.Activate();
+        // Another one can still be open, and then the keys are for that one.
+        Closed += (_, _) => (Owner?.OwnedWindows.OfType<Dialog>().LastOrDefault(other => other.IsVisible && other != this) ?? Owner)?.Activate();
     }
 
     /// <summary>
