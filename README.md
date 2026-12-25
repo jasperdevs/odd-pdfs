@@ -7,7 +7,7 @@
   <br />
   Free and open source. No account, no ads, no uploads.
   <br />
-  About 19 MB to download on Windows, and it opens in under a second.
+  About 21 MB to download on Windows, and it opens in under a second.
 </p>
 
 <p align="center">
