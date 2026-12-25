@@ -1099,7 +1099,7 @@ public sealed partial class UseTests
             Finish(view.StraightenScansAsync());
             Assert.Null(Scans.TiltOf(view.File.Document.View, 0));
             Assert.True(view.File.Document.IsUnsaved);
-            Press(window, PhysicalKey.Z, RawInputModifiers.Control);
+            Press(window, PhysicalKey.Z, CommandKey);
             Wait(100);
             Assert.NotNull(Scans.TiltOf(view.File.Document.View, 0));
         });
@@ -1221,7 +1221,7 @@ public sealed partial class UseTests
             view.Reader.Tool = Tool.Text;
             ClickPage(view, 0, 100, 300);
             Type(window, "My own ");
-            Press(window, PhysicalKey.S, RawInputModifiers.Control);
+            Press(window, PhysicalKey.S, CommandKey);
             Until(() => !view.Reader.IsComingBack && !view.IsBusy && view.Reader.TypesWithLook, "the box");
             Type(window, "words");
             view.Reader.EndTyping();
@@ -1238,10 +1238,10 @@ public sealed partial class UseTests
         view.Reader.NewField = FieldType.CheckBox;
         ClickPage(view, 0, 100, 60);
         Until(() => view.Reader.Chosen is not null, "the field");
-        Press(window, PhysicalKey.C, RawInputModifiers.Control);
+        Press(window, PhysicalKey.C, CommandKey);
         for (int i = 0; i < 3; i++)
         {
-            Press(window, PhysicalKey.V, RawInputModifiers.Control);
+            Press(window, PhysicalKey.V, CommandKey);
             Wait(150);
         }
 
