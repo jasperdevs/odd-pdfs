@@ -269,7 +269,7 @@ def scroll():
 def zoom():
     start(FILES / "Trip to Lisbon.pdf")
     time.sleep(2)
-    move(*MIDDLE)
+    click(*MIDDLE)
     film("zoom-wheel", lambda: wheel(6, 0.08, control=True), 0.8)
     film("zoom-out", lambda: wheel(-10, 0.05, control=True), 0.8)
     film("zoom-keys", lambda: [press(CTRL, 0xBB, wait=0.15) for _ in range(4)], 0.6)
@@ -284,6 +284,7 @@ def zoom():
 def search():
     start(FILES / "long.pdf")
     time.sleep(3)
+    click(*MIDDLE)
     film("search-open", lambda: press(CTRL, 0x46), 0.8)
     film("search-common", lambda: write("harbor"), 6)
     film("search-next", lambda: [press(ENTER, wait=0.12) for _ in range(10)], 0.6)
@@ -299,11 +300,15 @@ def windows():
         film("press-" + name.lower().replace(" ", "-") + ("-again" if "press-" + name.lower().replace(" ", "-") in times else ""), lambda: hit(name), 0.9)
         if name in ("Sign", "More"):
             press(ESC)
-    for name in ("Make smaller...", "Password...", "Split...", "Merge with other files...", "Save pages as pictures...", "Print...", "About this file", "Settings"):
-        hit("More")
-        time.sleep(0.4)
-        film("dialog-" + name.strip(".").lower().replace(" ", "-"), lambda: hit(name), 1.4)
-        film("close-" + name.strip(".").lower().replace(" ", "-"), lambda: press(ESC), 0.5)
+    for way in (("More", "Make smaller..."), ("More", "Password..."), ("More", "Pages", "Split..."), ("More", "Pages", "Merge with other files..."), ("More", "Pages", "Several pages on a sheet..."),
+                ("More", "Export", "Save pages as pictures..."), ("More", "Export", "Word document..."), ("More", "Print..."), ("More", "About this file"), ("More", "Settings"),
+                ("Add", "Stamp..."), ("Add", "Page numbers..."), ("Add", "Header and footer..."), ("Add", "Watermark..."), ("Add", "Chapter...")):
+        name = way[-1].strip(".").lower().replace(" ", "-")
+        for step in way[:-1]:
+            hit(step)
+            time.sleep(0.4)
+        film("dialog-" + name, lambda: hit(way[-1]), 1.4)
+        film("close-" + name, lambda: press(ESC), 0.5)
     end()
 
 
@@ -355,6 +360,114 @@ def pages():
     time.sleep(1.2)
     film("grid-drag", lambda: drag(WIDTH * 20 // 100, HEIGHT * 35 // 100, WIDTH * 60 // 100, HEIGHT * 35 // 100, 40), 0.8)
     end()
+
+
+@scene
+def keyboard():
+    """No mouse at all: open, look around, search, mark up, a menu, a dialog, and back."""
+    start(FILES / "Rental agreement.pdf")
+    time.sleep(2)
+    film("keys-tab", lambda: [press(TAB, wait=0.12) for _ in range(14)], 0.4)
+    seen = []
+    for _ in range(40):
+        press(TAB, wait=0.04)
+        now = ui.GetFocusedControl()
+        seen.append(f"{now.ControlTypeName[:-7]}: {now.Name}")
+    (OUT / "keys-tab.txt").write_text("\n".join(seen), "utf-8")
+    press(ESC)
+    film("keys-menu", lambda: [press(SHIFT, 0x79), time.sleep(0.4), *[press(0x28, wait=0.1) for _ in range(4)]], 0.4)
+    press(ESC)
+    film("keys-password", lambda: [press(CTRL, 0x44), time.sleep(0.8), *[press(TAB, wait=0.12) for _ in range(5)]], 0.4)
+    press(ESC)
+    film("keys-page", lambda: [press(CTRL, 0x47), time.sleep(0.2), write("3"), press(ENTER)], 0.8)
+    film("keys-full-screen", lambda: [press(0x7A), time.sleep(1), press(0x27, wait=0.4), press(0x27, wait=0.4), press(ESC)], 1)
+    film("keys-chapter", lambda: [press(CTRL, 0x42), time.sleep(0.6), write("Here"), press(ENTER)], 0.8)
+    end()
+
+
+@scene
+def quick():
+    """Somebody in a hurry: clicks before anything is ready, twice where once is enough, and Escape in between."""
+    start(FILES / "long.pdf")
+    film("quick-begin", lambda: [press(CTRL, 0x46), write("har"), press(ESC), wheel(-20, 0.01), press(CTRL, 0x23), press(CTRL, 0x24)], 2)
+    film("quick-arrange", lambda: [hit("Arrange pages"), hit("Arrange pages"), hit("Arrange pages")], 1.5)
+    press(ESC)
+    x, y = MIDDLE
+    film("quick-clicks", lambda: [click(x + i * 17 % 90, y - i * 23 % 120, double=i % 3 == 0) for i in range(24)], 1)
+    film("quick-tools", lambda: [press(code, wait=0.02) for code in (0x48, 0x56, 0x48, 0x56, ESC, ESC)], 0.5)
+    film("quick-more", lambda: [hit("More"), press(ESC), hit("More"), press(ESC), hit("More")], 0.8)
+    press(ESC)
+    film("quick-tabs", lambda: [[press(CTRL, 0x57), press(CTRL, SHIFT, 0x54)] for _ in range(6)], 2)
+    end()
+
+
+@scene
+def cancel():
+    """Something long is stopped halfway, and the file is as it was."""
+    before = (FILES / "long.pdf").stat()
+    start(FILES / "long.pdf")
+    time.sleep(3)
+    hit("More")
+    time.sleep(0.4)
+    hit("Export")
+    time.sleep(0.4)
+    hit("Text...")
+    time.sleep(1)
+    film("cancel-dialog", lambda: press(ESC), 0.6)
+    hit("More")
+    time.sleep(0.4)
+    hit("Make smaller...")
+    film("cancel-smaller", lambda: [time.sleep(1.5), press(ESC)], 1.5)
+    film("cancel-search", lambda: [press(CTRL, 0x46), time.sleep(0.2), write("the"), time.sleep(0.6), press(ESC)], 1)
+    film("cancel-close", lambda: press(CTRL, 0x57), 1.5)
+    after = (FILES / "long.pdf").stat()
+    times["cancel-file"] = {"same": before.st_mtime == after.st_mtime and before.st_size == after.st_size}
+    end()
+
+
+def set_scale(steps):
+    """0 is 100 %, 2 is 150 %, 4 is 200 %, as in the settings of Windows. It counts for programs that start after this."""
+    paths, modes = wintypes.UINT(), wintypes.UINT()
+    user32.GetDisplayConfigBufferSizes(2, ctypes.byref(paths), ctypes.byref(modes))
+    path, mode = ctypes.create_string_buffer(72 * paths.value), ctypes.create_string_buffer(64 * modes.value)
+    user32.QueryDisplayConfig(2, ctypes.byref(paths), path, ctypes.byref(modes), mode, None)
+    ask = ctypes.create_string_buffer((-4).to_bytes(4, "little", signed=True) + (24).to_bytes(4, "little") + path.raw[:12] + steps.to_bytes(4, "little", signed=True), 24)
+    code = user32.DisplayConfigSetDeviceInfo(ask)
+    time.sleep(3)
+    return code
+
+
+def look_around(name):
+    x, y = MIDDLE
+    start(FILES / "Rental agreement.pdf")
+    time.sleep(2.5)
+    dpi = user32.GetDpiForWindow(window().NativeWindowHandle)
+    film(f"{name}-open", lambda: move(x, y), 0.5)
+    film(f"{name}-more", lambda: hit("More"), 0.8)
+    press(ESC)
+    hit("Highlight")
+    film(f"{name}-mark", lambda: drag(x - 220, y - 60, x + 60, y - 40), 0.8)
+    press(ESC)
+    press(ESC)
+    for entry in ("Settings", "Make smaller...", "About this file"):
+        hit("More")
+        time.sleep(0.5)
+        film(f"{name}-{entry.strip('.').lower().replace(' ', '-')}", lambda: hit(entry), 2)
+        press(ESC)
+        time.sleep(0.5)
+    end()
+    return dpi
+
+
+@scene
+def scales():
+    try:
+        for steps, name in ((2, "150"), (4, "200")):
+            code = set_scale(steps)
+            times[f"scale-{name}"] = {"answer": code, "dpi": look_around(f"scale-{name}")}
+    finally:
+        end()
+        set_scale(0)
 
 
 # The console of the runner lies over everything.

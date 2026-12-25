@@ -25,6 +25,9 @@ jobs:
           - { name: tools, look: light, scenes: tools sizes }
           - { name: windows-dark, look: dark, scenes: first_start windows }
           - { name: tools-dark, look: dark, scenes: tools sizes zoom }
+          - { name: keyboard, look: light, scenes: keyboard cancel }
+          - { name: quick, look: light, scenes: quick }
+          - { name: scales, look: dark, scenes: scales }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
