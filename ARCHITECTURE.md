@@ -65,6 +65,14 @@ Drawing over something or taking letters out of a page leaves traces: other lett
 
 `TextRepair` puts right what PDFium gets wrong in files from browsers: letters drawn in several pieces, and words from right to left. The place of each letter matters for black-out, so a test does that with words of every alphabet.
 
+### Changing the text that is there
+
+`TextLines` finds the lines of a page in its commands, and writes only the letters again that are really different. Everything else on the page stays as it is, byte by byte. A letter that the font of the file doesn't have comes from one that looks like it. `TextCheck` then compares the new page with the old one, as somebody would who has both next to each other: outside of the line nothing may look different. If it does, or if a line can't be read, nothing is changed, and `TextProblem` says why. `PagePictures` moves, replaces, and removes pictures in the same way.
+
+### Word, Markdown, text, and tables
+
+`PageLayout` reads one page as a person does: columns, paragraphs, lists, tables with and without lines, and pictures. `DocumentLayout` puts the pages together, because only there it shows what is a heading and what is just repeated at the top of each page. `WordFile`, `MarkdownFile`, `TextFile`, and `TableFile` write that down. "Copy as a table" uses the same.
+
 ## The app
 
 - **`App/`** starts it. A second start hands its files to the first (`OneInstance`).
@@ -98,6 +106,9 @@ Every text goes through `Ui.T` with its English words as the key. A language is 
 Never test against your own files, and start nothing that opens a window over somebody's work. `--data <folder>` gives the app a folder of its own, `--check` makes it open the files it is given, write `logs/check.txt` and end.
 
 - `.github/workflows/build.yml`: every push. All tests on Windows, Linux (x64 and Arm) and macOS (both kinds), qpdf, MuPDF and Poppler on files the engine wrote, the real app on a real screen, and pictures of every window as an artifact.
+- `.github/workflows/real-files.yml`, by hand: files from LibreOffice, LaTeX, Chrome, Cairo, and others go through changing text and exporting, and Poppler and qpdf look at the results.
+- `.github/workflows/use.yml`, by hand: a mouse and a keyboard use the real app on Windows, and every picture in which something changed is kept.
+- `src/OddPdfs.Desktop.Tests/Playground.cs`: somebody who doesn't know the app can try it without a screen, with orders in a file.
 - `.github/workflows/package.yml`: makes what people download, and on each system installs it, starts it, lets it update itself and removes it.
 - `.github/workflows/release.yml`: a tag `v1.2.3` runs both and publishes the release.
 - `.github/workflows/measure.yml`: start and memory next to OddSnap on the same machine.
