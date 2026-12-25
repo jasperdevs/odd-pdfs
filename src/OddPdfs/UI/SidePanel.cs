@@ -94,7 +94,7 @@ internal sealed class SidePanel : Grid
         var arrows = WindowParts.Row(4, new ToolButton(Icons.Up, "Previous", "Shift+F3", () => Go(-1)), new ToolButton(Icons.Down, "Next", "F3", () => Go(1)));
         var line = new DockPanel { Margin = new Thickness(0, 6, 0, 4), Children = { arrows.Docked(Dock.Right), _count } };
         _count.VerticalAlignment = VerticalAlignment.Center;
-        var head = new StackPanel { Margin = new Thickness(12, 0, 12, 0), Children = { _wanted, line, new WrapPanel { Children = { _whole, _exact, _replace, _blackOut } }, _replacing } };
+        var head = new StackPanel { Margin = new Thickness(12, 0, 12, 6), Children = { _wanted, line, new WrapPanel { Children = { _whole, _exact, _replace, _blackOut } }, _replacing } };
         var search = new DockPanel { Children = { head.Docked(Dock.Top), _found } };
 
         Add(PanelPart.Pages, Pages);

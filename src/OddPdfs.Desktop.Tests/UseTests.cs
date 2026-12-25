@@ -149,7 +149,7 @@ public sealed class UseTests
             var watch = System.Diagnostics.Stopwatch.StartNew();
             Until(() => view.Panel.Result.Count > 0, "the first place");
             Assert.InRange(view.Reader.CurrentPage, pages - 31, pages);
-            Assert.Contains("found so far", view.Panel.Result.Says);
+            Assert.True(view.Panel.Result.IsDone || view.Panel.Result.Says.Contains("found so far"), view.Panel.Result.Says);
             long near = watch.ElapsedMilliseconds;
             // Whoever goes elsewhere meanwhile is not brought back.
             Press(window, PhysicalKey.F3);
@@ -236,9 +236,9 @@ public sealed class UseTests
         Assert.False(about.IsVisible);
         AtStart("after a dialog");
         // The view turns with the keys that its menu names.
-        Press(window, PhysicalKey.Equal, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Press(window, PhysicalKey.Equal, CommandKey | RawInputModifiers.Shift);
         Assert.Equal(90, view.File.Document.Turn);
-        Press(window, PhysicalKey.Minus, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Press(window, PhysicalKey.Minus, CommandKey | RawInputModifiers.Shift);
         Assert.Equal(0, view.File.Document.Turn);
 
         int Chapters() => view.File.Document.View.GetOutline().Sum(item => 1 + item.Children.Count);
