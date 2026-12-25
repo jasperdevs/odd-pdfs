@@ -25,13 +25,14 @@ internal class Dialog : Window
 {
     protected static string T(string text) => Ui.T(text);
 
-    protected StackPanel Body { get; } = new() { Margin = WindowParts.Edge };
+    protected StackPanel Body { get; }
     protected TextBlock Status { get; } = Ui.Text("", quiet: true);
     private Border? _footer;
     private readonly DockPanel _layout = new();
 
     public Dialog(Window? owner, string title, double width = Sizes.DialogWidth)
     {
+        Body = new Growing(this) { Margin = WindowParts.Edge };
         Title = T(title);
         Width = width;
         SizeToContent = SizeToContent.Height;
@@ -59,6 +60,24 @@ internal class Dialog : Window
             e.Handled = true;
             Close();
         };
+    }
+
+    /// <summary>
+    /// Outside of Windows, what comes into an open window is measured for the room it has, and the window never hears that it
+    /// needs more. A message at its end would be there, and nobody would see it.
+    /// </summary>
+    private sealed class Growing(Window window) : StackPanel
+    {
+        private double _height = double.NaN;
+
+        protected override System.Windows.Size MeasureOverride(System.Windows.Size available)
+        {
+            var wanted = base.MeasureOverride(available);
+            if (!double.IsNaN(_height) && Math.Abs(wanted.Height - _height) > 0.5)
+                _ = Dispatcher.BeginInvoke(window.InvalidateMeasure);
+            _height = wanted.Height;
+            return wanted;
+        }
     }
 
     /// <summary>False while something goes on that must not be left halfway.</summary>

@@ -56,6 +56,38 @@ public class TextLineTests
     }
 
     [Fact]
+    public void SaysWhatReplacingLeft()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (An old boat and an old) Tj 0 -14 Td (boat again, as pho-) Tj 0 -14 Td (tographed) Tj ET"));
+        var (count, left) = document.ReplaceText("Replace", "old boat", "new ship", [0]);
+        Assert.Equal(1, count);
+        Assert.Equal((0, TextProblem.Apart), Assert.Single(left));
+        (count, left) = document.ReplaceText("Replace", "photographed", "seen", [0]);
+        Assert.Equal(0, count);
+        Assert.Equal((0, TextProblem.Apart), Assert.Single(left));
+        Assert.Equal((0, 0), (document.ReplaceText("Replace", "again", "too", [0]).Left.Count, document.ReplaceText("Replace", "nowhere", "too", [0]).Left.Count));
+    }
+
+    /// <summary>As LaTeX makes them without its newer fonts: every letter is a picture, and "ffi" has the number 30.</summary>
+    [Fact]
+    public void FindsWordsWhoseLettersArePictures()
+    {
+        string letters = "<</Type/Font/Subtype/Type3/FontBBox[0 -2 8 8]/FontMatrix[0.1 0 0 0.1 0 0]/FirstChar 27/LastChar 122/Widths[" + string.Join(' ', Enumerable.Repeat("6", 96)) + "]/Encoding<</Differences[27/a27/a28/a29/a30/a31 97" + string.Concat(Enumerable.Range(97, 26).Select(code => $"/a{code}")) + "]>>/CharProcs<<"
+            + string.Concat(Enumerable.Range(27, 5).Concat(Enumerable.Range(97, 26)).Select(code => $"/a{code} 8 0 R")) + ">>/Resources<<>>>>";
+        using var document = Samples.Open(Page("BT /T 12 Tf 40 250 Td (e\\036cient) Tj 0 -20 Td (a\\033ord \\034rst) Tj 0 -20 Td (plain) Tj ET", "/Resources<</Font<</T 7 0 R>>>>", letters, Samples.Stream("6 0 0 0 5 7 d1 0 0 5 7 re f")));
+        var text = document.View.GetText(0);
+        Assert.Contains("efficient", text.Text);
+        Assert.Contains("afford", text.Text);
+        Assert.Contains("first", text.Text);
+        Assert.Equal(text.Text.Length, text.Areas.Length);
+        Assert.Single(text.Find("efficient", wholeWords: true));
+        Assert.False(text.Areas[text.Text.IndexOf("ffi", StringComparison.Ordinal) + 1].IsEmpty);
+        var (count, left) = document.ReplaceText("Replace", "plain", "simple", [0]);
+        Assert.Equal(0, count);
+        Assert.Equal((0, TextProblem.UnknownLetters), Assert.Single(left));
+    }
+
+    [Fact]
     public void WhatFollowsMovesAlongAndWhatIsBesideItStays()
     {
         // Pieces in several commands, a jump to another column in the same one, and text after it that has no place of its own.

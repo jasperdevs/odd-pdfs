@@ -357,7 +357,7 @@ public sealed unsafe partial class PdfView : IDisposable
 
                     if (letters is not null)
                     {
-                        letters.Add(new(isPair ? char.ConvertFromUtf32((int)code) : ((char)code).ToString(), area, lastSpan, piece, Pdfium.FPDFText_IsGenerated(text, i) == 1));
+                        letters.Add(new(isPair ? char.ConvertFromUtf32((int)code) : TextRepair.Joined(code) ?? ((char)code).ToString(), area, lastSpan, piece, Pdfium.FPDFText_IsGenerated(text, i) == 1));
                         if (isBroken)
                         {
                             letters.Add(new("\r", default, default, piece, true));
@@ -377,6 +377,13 @@ public sealed unsafe partial class PdfView : IDisposable
                     {
                         (found[length], areas[length++]) = ((char)(0xD7C0 + (code >> 10)), area);
                         code = 0xDC00 | code & 0x3FF;
+                    }
+                    else if (TextRepair.Joined(code) is { } joined)
+                    {
+                        // Each of them is where all are, as everywhere else where one drawing stands for more letters.
+                        foreach (char one in joined.AsSpan(0, joined.Length - 1))
+                            (found[length], areas[length++]) = (one, area);
+                        code = joined[^1];
                     }
 
                     (found[length], areas[length++]) = ((char)code, area);

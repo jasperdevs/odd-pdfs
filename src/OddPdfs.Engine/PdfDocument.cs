@@ -613,13 +613,15 @@ public sealed class PdfDocument : IDisposable
                     int page = wanted[i];
                     var shape = view.GetShape(page);
                     var changed = new List<(RectD, RectD, string)>();
-                    int found = 0;
+                    int found = 0, seen = 0;
                     var sofar = file.Current;
-                    foreach (var line in TextLines.List(file, list[page], shape))
+                    var lines = TextLines.List(file, list[page], shape);
+                    foreach (var line in lines)
                     {
                         var places = new PageText(line.Text, new RectD[line.Text.Length]).Find(find, wholeWords, exact);
                         if (places.Count == 0)
                             continue;
+                        seen += places.Count;
                         string text = line.Text;
                         foreach (var (start, length) in places.OrderByDescending(place => place.Start))
                             text = text[..start] + with + text[(start + length)..];
@@ -643,6 +645,9 @@ public sealed class PdfDocument : IDisposable
                         }
                     }
 
+                    // Whoever searches finds more than the lines have. Nobody should think that all of them were changed.
+                    if (view.GetText(page).Find(find, wholeWords, exact).Count > seen)
+                        left.Add((page, lines.Any(line => line.Problem == TextProblem.UnknownLetters) ? TextProblem.UnknownLetters : TextProblem.Apart));
                     if (changed.Count == 0)
                         continue;
                     using (var after = Look(_turn))

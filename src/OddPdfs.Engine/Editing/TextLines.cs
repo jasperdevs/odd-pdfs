@@ -20,6 +20,8 @@ public enum TextProblem
     Special,
     /// <summary>A new letter is in no font that could be used.</summary>
     MissingLetter,
+    /// <summary>It goes on in the next line, or its words are put together from pieces that are far apart.</summary>
+    Apart,
     /// <summary>The page would look different in other places too.</summary>
     Unsafe
 }

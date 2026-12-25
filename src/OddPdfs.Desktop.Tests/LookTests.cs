@@ -4,6 +4,7 @@ using OddPdfs.Engine.Editing;
 using OddPdfs.Engine.Viewing;
 using OddPdfs.Services;
 using OddPdfs.UI;
+using OddSnap.UI;
 using static OddPdfs.Desktop.Tests.AppThread;
 
 namespace OddPdfs.Desktop.Tests;
@@ -41,6 +42,34 @@ public sealed class LookTests
         Wait(300);
         return window;
     }
+
+    private sealed class Talking : Dialog
+    {
+        public Talking() : base(null, "Talking")
+        {
+            Body.Children.Add(Ui.Text("Something"));
+            Build(null, WindowParts.Answer("Cancel", Close, cancels: true));
+        }
+
+        public void Talk(string text) => Say(text);
+    }
+
+    [Fact]
+    public void A_dialog_grows_when_it_says_something() => Run(() =>
+    {
+        UseLook(mac: false, dark: false);
+        var window = new Talking();
+        window.Show();
+        Wait(200);
+        double before = window.ActualHeight;
+        window.Talk("The two are not the same.");
+        Wait(200);
+        Assert.True(window.ActualHeight > before + 20, $"{before} {window.ActualHeight}");
+        window.Talk("");
+        Wait(200);
+        Assert.Equal(before, window.ActualHeight, 1.0);
+        window.Close();
+    });
 
     internal static void CloseWithoutSaving(UI.MainWindow window)
     {

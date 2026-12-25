@@ -455,6 +455,32 @@ public sealed class ChangeTests
         Assert.True(Saved(view, path, document => document.InkIn(1, new RectD(240, 480, 360, 520))) > 200);
     });
 
+    [Fact]
+    public void A_dialog_grows_when_it_has_something_to_say() => With((window, view, path) =>
+    {
+        // A real one, as somebody opens it, and not only measured.
+        var merge = MergeDialog.ForTest(window, [path]);
+        merge.Show();
+        Wait(200);
+        double before = merge.ActualHeight, client = merge.Surface!.Root.RenderSize.Height;
+        FilePicking.ChooseInstead = (_, _) => [path, path];
+        Click(Inside<ToolButton>(merge).First(button => System.Windows.Automation.AutomationProperties.GetName(button) == "Add files"));
+        Wait(200);
+        Save(merge, "change-merge-grown");
+        Assert.True(merge.ActualHeight >= before + 70, $"{before} {client} {merge.ActualHeight} {merge.Surface!.Root.RenderSize.Height} {merge.Host!.Height} {merge.Host.ClientSize} {Inside<ToolButton>(merge).Count()} {((FrameworkElement)merge.Content).DesiredSize}");
+        Assert.True(Inside<ToolButton>(merge).Count() >= 10);
+        merge.Close();
+        var asks = LockDialog.ForTest(view);
+        asks.Show();
+        Wait(200);
+        before = asks.ActualHeight;
+        Press(asks, PhysicalKey.Enter);
+        Wait(200);
+        Save(asks, "change-lock-says");
+        Assert.True(asks.ActualHeight > before + 15, $"{before} {asks.ActualHeight}");
+        asks.Close();
+    });
+
     [Theory]
     [InlineData("One. Two! Three?", "One.|Two!|Three?")]
     [InlineData("Dr. Smith came at 3.30 p.m. on Monday. Then he left.", "Dr. Smith came at 3.30 p.m. on Monday.|Then he left.")]

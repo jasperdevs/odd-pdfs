@@ -14,6 +14,12 @@ internal static class TextRepair
     /// <param name="IsGuess">A space or a line break that PDFium put there because of a gap.</param>
     internal readonly record struct Letter(string Text, RectD Area, nint Span, nint Piece, bool IsGuess);
 
+    /// <summary>
+    /// Old LaTeX files draw their letters as small pictures and don't say what they mean. Most come out right anyway, but
+    /// "ffi" and its relatives have numbers in them that mean nothing anywhere else, and "office" could not be found.
+    /// </summary>
+    internal static string? Joined(uint code) => code switch { 27 => "ff", 28 => "fi", 29 => "fl", 30 => "ffi", 31 => "ffl", _ => null };
+
     public static PageText Apply(List<Letter> letters)
     {
         letters = Once(letters);

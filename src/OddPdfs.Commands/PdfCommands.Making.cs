@@ -117,6 +117,7 @@ public static partial class PdfCommands
         TextProblem.Script => "Lines in this script can't be changed yet.",
         TextProblem.Shared => "This text is on several pages at once, so it stays as it is.",
         TextProblem.Special => "This line is drawn in a special way, so it stays as it is.",
+        TextProblem.Apart => "This place goes over two lines, so it stays as it is.",
         TextProblem.MissingLetter => "No font here has all letters of the new text.",
         _ => "Something else on the page would look different then, so the line stays as it is."
     };
