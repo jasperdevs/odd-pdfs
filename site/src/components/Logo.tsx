@@ -1,10 +1,10 @@
-import { LOGO, NAME, NAME_BOX, O } from "./shapes";
+import { LOGO, NAME, NAME_AT, NAME_BOX, NAME_O } from "./shapes";
 
-/** The name in the letters drawn for it. The logo is its O. */
+/** The name in Oddface. The logo is its O. */
 export const Name = () => (
   <svg className="name" viewBox={NAME_BOX} fill="currentColor" role="img" aria-label="OddPDFs">
-    <g transform={O}><path className="burst" fillRule="evenodd" d={LOGO} /></g>
-    <path fillRule="evenodd" d={NAME} />
+    <path className="burst" fillRule="evenodd" d={NAME_O} />
+    <path transform={NAME_AT} d={NAME} />
   </svg>
 );
 

@@ -8,6 +8,8 @@ import type { System } from "./systems";
 export const released: boolean = state.released;
 
 export const repo = "https://github.com/jasperdevs/odd-pdfs";
+/** One server for all apps of the family. Bugs still go to the issues. */
+export const discord = "https://discord.gg/SbqR2C2wBC";
 
 const newest = `${repo}/releases/latest/download/App-OddPDFs-`;
 export type Download = { system: System; name: string; processor: "x64" | "arm64"; url: string };

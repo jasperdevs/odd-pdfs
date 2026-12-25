@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { GitHubIcon } from "./Icons";
+import { DiscordIcon, GitHubIcon } from "./Icons";
 import Logo, { Name } from "./Logo";
-import { released, repo } from "../data/release";
+import { discord, released, repo } from "../data/release";
 import { addressIn, blog, language, languages, start, t, type Key } from "../i18n";
 
 const titles: Record<string, Key> = { "/downloads": "nav.downloads", "/compare": "nav.compare", "/blog": "nav.blog", "/donate": "nav.donate", "/privacy": "foot.privacy" };
@@ -44,6 +44,7 @@ export default function Layout() {
           <nav aria-label={t("nav.primary")}>
             <NavLink to="/downloads/">{t("nav.downloads")}</NavLink>
             <NavLink to="/donate/">{t("nav.donate")}</NavLink>
+            <a href={discord} target="_blank" rel="noopener noreferrer" className="wide-only" aria-label="Discord" title="Discord"><DiscordIcon /></a>
             <a href={repo} target="_blank" rel="noopener noreferrer" aria-label="GitHub"><GitHubIcon /><span>GitHub</span></a>
           </nav>
         </div>
@@ -61,6 +62,7 @@ export default function Layout() {
           </div>
           <div>
             <a href={repo} target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href={discord} target="_blank" rel="noopener noreferrer">Discord</a>
             <Link to="/compare/">{t("nav.compare")}</Link>
             {start === import.meta.env.BASE_URL ? <Link to="/blog/">{t("nav.blog")}</Link> : <a href={blog}>{t("nav.blog")}</a>}
             {released && <a href={`${repo}/releases`} target="_blank" rel="noopener noreferrer">{t("foot.changelog")}</a>}

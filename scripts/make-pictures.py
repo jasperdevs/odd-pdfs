@@ -631,9 +631,18 @@ def name_mark(height):
 
 def banner(width=1920, height=720):
     return [backdrop(width, height, (1500, 180, 1000, 14), (60, 640, 640, 14)),
-            f'<div style="position:absolute;left:96px;top:214px">{name_mark(178)}</div>',
+            f'<div style="position:absolute;left:92px;top:196px">{name_mark(200)}</div>',
             '<div style="position:absolute;left:100px;top:432px;font:600 46px/60px Onest;color:#fff">A free PDF app for<br>Windows, Mac, and Linux</div>',
             window("windows-light-highlight", 1010, 96, 1.3)]
+
+
+def social(width=1280, height=640):
+    """What shows when somebody shares a link to the website."""
+    return [backdrop(width, height, (1040, 60, 700, 14), (130, 640, 460, 14)),
+            f'<div style="position:absolute;left:62px;top:132px">{name_mark(122)}</div>',
+            '<div style="position:absolute;left:64px;top:290px;font:600 46px/51px Onest;color:#fff">A free and open source<br>PDF app</div>',
+            '<div style="position:absolute;left:64px;top:412px;font:400 26px/36px Onest;color:#fff">Windows, Mac, and Linux</div>',
+            window("windows-light-black-out", 590, 92, 1.12)]
 
 
 def tour(page):
@@ -696,11 +705,13 @@ def make_buttons():
     for system in ("Mac", "Linux"):
         found = re.search(rf"{system}\w*(?: = |: )[^\n]*?d=\"([^\"]+)\"", signs)
         ICONS[system.lower()] = f'<path fill="{{0}}" d="{found[1]}"/>'
+    found = re.search(r'DiscordIcon = .*?d="([^"]+)"', signs, re.S)
+    ICONS["discord"] = f'<path fill="{{0}}" d="{found[1]}"/>'
     README.mkdir(parents=True, exist_ok=True)
     strong = {"windows": ("windows", "Windows"), "mac": ("mac", "Mac"), "linux": ("linux", "Linux")}
     pale = {"website": ("website", "Website"), "windows-x64": ("windows", "Most PCs (x64)"), "windows-arm64": ("windows", "Arm64"), "windows-portable": ("zip", "Portable ZIP"), "mac-arm64": ("mac", "Apple silicon"),
             "mac-x64": ("mac", "Intel"), "linux-x64": ("linux", "Most computers (x64)"), "linux-arm64": ("linux", "Arm64"), "report": ("report", "Report a problem"),
-            "kofi": (None, "Ko-fi"), "paypal": (None, "PayPal")}
+            "discord": ("discord", "Join the Discord"), "kofi": (None, "Ko-fi"), "paypal": (None, "PayPal")}
     for kind, ground, ink in ((strong, c["solid"], "#fff"), (pale, c["tint"], c["solid"])):
         for name, (icon, text) in kind.items():
             end, shapes = letters(text, 54, 30.6, 19, "Medium")
@@ -737,6 +748,7 @@ def place():
         save(three, ROOT / "site/public/pictures/all-three.webp")
         save(three.resize((1600, 827), 1), README / "all-three.webp")
         save(draw(page, banner(), 1920, 720), README / "banner.webp", 90)
+        draw(page, social(), 1280, 640).save(ROOT / "site/public/assets/site/social.png", optimize=True)
         tour(page)
         chrome.close()
 

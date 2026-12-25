@@ -173,7 +173,7 @@ const tiles: Record<string, [string, ReactNode]> = {
   password: [BRAND, <g className="press"><path d="M32 46V34a18 18 0 0 1 36 0v12" {...stroke(PALE, 8)} /><rect x="22" y="44" width="56" height="42" rx="9" fill={WHITE} /><circle cx="50" cy="62" r="6" fill={BRAND} /><path d="M50 62v11" {...stroke(BRAND, 5)} /></g>],
   saving: [MID, <><g transform="translate(-6 -2) scale(0.86)"><Sheet fill="#f1564d" fold="#ff8b7f" /></g><g className="hop"><g transform="translate(18 14) scale(0.86)"><Sheet><Words /></Sheet></g></g></>],
   phone: [WHITE, <><rect x="30" y="10" width="40" height="80" rx="9" fill={BRAND} /><path d="M45 80h10" {...stroke(WHITE, 4)} /><path className="slash" pathLength={1} d="M18 16 82 88" {...stroke(BLACK, 7)} /></>],
-  default: [DEEP, <><g transform="translate(-10 10) scale(0.8)"><Sheet fill="#f1564d" fold="#ff8b7f" /></g><Mark x={68} y={56} size={50} className="appear" /></>],
+  help: [DEEP, <><path d="M16 14h44a7 7 0 0 1 7 7v24a7 7 0 0 1-7 7H34L20 64V52h-4a7 7 0 0 1-7-7V21a7 7 0 0 1 7-7z" fill={PALE} /><path className="hop" d="M42 40h42a7 7 0 0 1 7 7v24a7 7 0 0 1-7 7h-4v12L66 78H42a7 7 0 0 1-7-7V47a7 7 0 0 1 7-7z" fill={WHITE} /><path d="M49 59v.1M63 59v.1M77 59v.1" {...stroke(BRAND, 8)} /></>],
 };
 
 /** What each fact is about, in the same order. */

@@ -23,6 +23,8 @@ OddPDFs itself is under the [GPL 3.0](LICENSE). It is made with the parts below,
 
 Reading the text in scans uses what the system has: Windows, macOS, or Tesseract on Linux when it is installed. None of that comes with OddPDFs.
 
+The website also uses [Oddface](https://github.com/jasperdevs/odd-suite/tree/main/font) and [Onest](https://github.com/googlefonts/onest), both under the SIL Open Font License 1.1.
+
 The licenses of the two fonts are next to them, in `Assets/Fonts`. The one of OddSnap is the same as the one of OddPDFs.
 
 ## MIT License

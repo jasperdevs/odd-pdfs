@@ -11,14 +11,19 @@ import AppPicture from "../components/Pictures";
 import { usePlayback } from "../components/Playback";
 import StickerPile from "../components/StickerPile";
 import { featureText, highlights } from "../data/features";
-import { released } from "../data/release";
+import { discord, released, repo } from "../data/release";
 import { systems } from "../data/systems";
 import { linked, t, type Key } from "../i18n";
 
 const facts = [1, 2, 3, 4, 5, 6] as const;
 const missing = ["edit", "certificate", "phone", "online"] as const;
 // There are three tiles in a row next to them, and the first is as wide as two.
-const questions = [released ? "warning" : "out", "systems", "offline", "black", "edit", "sign", "signed", "notes", "forms", "scans", "password", "saving", "phone", "default"];
+const questions = [released ? "warning" : "out", "systems", "offline", "black", "edit", "sign", "signed", "notes", "forms", "scans", "password", "saving", "phone", "help"];
+
+function Help() {
+  const [before, server, between, issues, after] = t("q.help.a").split(/[[\]]/);
+  return <>{before}<a href={discord} target="_blank" rel="noopener noreferrer">{server}</a>{between}<a href={`${repo}/issues`} target="_blank" rel="noopener noreferrer">{issues}</a>{after}</>;
+}
 
 export default function Home() {
   const { playing } = usePlayback();
@@ -146,7 +151,7 @@ export default function Home() {
           {questions.map((id) => (
             <details key={id} onToggle={(e) => { const { open } = e.currentTarget; setQuestion((now) => (open ? id : now === id ? "" : now)); }}>
               <summary>{t(`q.${id}.q` as Key)}</summary>
-              <p>{t(`q.${id}.a` as Key)}</p>
+              <p>{id === "help" ? <Help /> : t(`q.${id}.a` as Key)}</p>
             </details>
           ))}
         </div>

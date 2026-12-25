@@ -32,12 +32,13 @@ copies with our name and compiles those (`NameFiles` in `OddPdfs.Desktop.csproj`
 ## The design language
 
 The look of the logo, the website and the words follows `design/` of [odd-suite](https://github.com/jasperdevs/odd-suite).
-The shades of red are its tokens for OddPDFs, copied into `site/src/index.css`. Its `design/logo/logo.py check` passes our
+Colors and sizes are its tokens, in `site/src/tokens.css`. Its `design/logo/logo.py check` passes our
 logo.
 
 - Our own movement on the website is a page that turns over, with one corner folded. Titles are marked with a
   highlighter. OddSnap's frame with dots, its pointer and its flash are not used.
-- The two d's of the name are OddSnap's. The other letters were drawn before Oddface existed.
+- The name is set in Oddface by the family's `font/wordmark.py`, which `scripts/make-logo.py` calls. `site/src/tokens.css` and
+  `site/src/fonts` are copies from there, unchanged.
 
 ## Worth giving back
 

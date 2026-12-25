@@ -11,6 +11,10 @@
 </p>
 
 <p align="center">
+  <strong>Not out yet.</strong> The first version is being tested, and the downloads below work once it is released.
+</p>
+
+<p align="center">
   <a href="https://jasperdevs.github.io/odd-pdfs/downloads/"><img src="assets/readme/windows.svg" alt="Download for Windows" height="48" /></a>
   &nbsp;
   <a href="https://jasperdevs.github.io/odd-pdfs/downloads/"><img src="assets/readme/mac.svg" alt="Download for Mac" height="48" /></a>
@@ -18,6 +22,8 @@
   <a href="https://jasperdevs.github.io/odd-pdfs/downloads/"><img src="assets/readme/linux.svg" alt="Download for Linux" height="48" /></a>
   &nbsp;
   <a href="https://jasperdevs.github.io/odd-pdfs/"><img src="assets/readme/website.svg" alt="Website" height="48" /></a>
+  &nbsp;
+  <a href="https://discord.gg/SbqR2C2wBC"><img src="assets/readme/discord.svg" alt="Join the Discord" height="48" /></a>
 </p>
 
 <p align="center">
@@ -286,7 +292,7 @@ All three come from the same code. [ARCHITECTURE.md](ARCHITECTURE.md) explains h
 
 ## Contributing
 
-Pull requests are welcome. For a larger change, open an issue first. Everybody can read issues, so don't attach files with private things in them. Donations help keep OddPDFs free.
+Pull requests are welcome. For a larger change, open an issue first. For a question or an idea, [join the Discord](https://discord.gg/SbqR2C2wBC), one server for all Odd apps. Everybody can read issues, so don't attach files with private things in them. Donations help keep OddPDFs free.
 
 <p>
   <a href="https://github.com/jasperdevs/odd-pdfs/issues/new/choose"><img src="assets/readme/report.svg" alt="Report a problem" height="48" /></a>

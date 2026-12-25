@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route } from "react-router";
 import "@fontsource-variable/onest/index.css";
+import "./tokens.css";
 import "./index.css";
 import "./pictures.css";
 import Layout from "./components/Layout";
