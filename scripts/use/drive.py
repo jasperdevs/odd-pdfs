@@ -150,8 +150,9 @@ def window():
     return ui.WindowControl(searchDepth=1, Compare=lambda control, depth: control.ProcessId == app.pid)
 
 
-def find(name, depth=14):
-    for kind in (ui.ButtonControl, ui.MenuItemControl, ui.TabItemControl, ui.CheckBoxControl, ui.EditControl, ui.ComboBoxControl):
+def find(name, depth=14, in_menu=False):
+    # "Pages" is a button beside the pages too.
+    for kind in (ui.MenuItemControl,) if in_menu else (ui.ButtonControl, ui.MenuItemControl, ui.TabItemControl, ui.CheckBoxControl, ui.EditControl, ui.ComboBoxControl):
         for root in (window(), ui.GetRootControl()):
             found = kind(searchFromControl=root, searchDepth=depth, Name=name)
             if found.Exists(0.3, 0.1):
@@ -159,8 +160,8 @@ def find(name, depth=14):
     raise LookupError(name)
 
 
-def hit(name):
-    box = find(name).BoundingRectangle
+def hit(name, in_menu=False):
+    box = find(name, in_menu=in_menu).BoundingRectangle
     click((box.left + box.right) // 2, (box.top + box.bottom) // 2)
 
 
@@ -303,10 +304,10 @@ def windows():
                 ("More", "Export", "Save pages as pictures..."), ("More", "Export", "Word document..."), ("More", "Print..."), ("More", "About this file"), ("More", "Settings"),
                 ("Add", "Stamp..."), ("Add", "Page numbers..."), ("Add", "Header and footer..."), ("Add", "Watermark..."), ("Add", "Chapter...")):
         name = way[-1].strip(".").lower().replace(" ", "-")
-        for step in way[:-1]:
-            hit(step)
+        for at, step in enumerate(way[:-1]):
+            hit(step, in_menu=at > 0)
             time.sleep(0.4)
-        film("dialog-" + name, lambda: hit(way[-1]), 1.4)
+        film("dialog-" + name, lambda: hit(way[-1], in_menu=True), 1.4)
         film("close-" + name, lambda: press(ESC), 0.5)
     end()
 

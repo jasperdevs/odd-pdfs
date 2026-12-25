@@ -89,6 +89,18 @@ internal class Dialog : Window
         }
     }
 
+    private Rect Room => WindowPlacement.WorkAreaOf(Owner ?? this);
+
+    private void StayOnScreen()
+    {
+        if (!IsLoaded)
+            return;
+        var room = Room;
+        double top = Math.Max(room.Top, Math.Min(Top, room.Bottom - ActualHeight));
+        if (Math.Abs(top - Top) > 0.5)
+            Top = top;
+    }
+
     /// <summary>False while something goes on that must not be left halfway.</summary>
     protected virtual bool CanClose => true;
 
@@ -115,11 +127,15 @@ internal class Dialog : Window
             Body.Margin = new Thickness(Sizes.WindowEdge);
         }
 
-        _layout.Children.Add(Body);
+        // On a small screen the middle is scrolled, and the title and the answers stay where they can be seen.
+        _layout.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = Body });
         Content = _layout;
         LocalizationService.ApplyTo(this);
         WindowReveal.ShowWhenDrawn(this);
         UiScale.ApplyToWindow(this, _layout, scaleWindowBounds: true);
+        MaxHeight = Math.Max(240, Room.Height);
+        Loaded += (_, _) => StayOnScreen();
+        SizeChanged += (_, _) => StayOnScreen();
         OddSnapWindowChrome.BlendTitleBar(this);
     }
 

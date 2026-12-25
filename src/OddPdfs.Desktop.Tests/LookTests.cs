@@ -54,6 +54,29 @@ public sealed class LookTests
         public void Talk(string text) => Say(text);
     }
 
+    /// <summary>On a small screen the answers of a dialog can still be seen, and the rest is scrolled.</summary>
+    [Fact]
+    public void A_dialog_fits_on_a_small_screen() => Run(() =>
+    {
+        UseLook(false, false);
+        var main = OpenWindow(Guide);
+        var dialog = AboutFileDialog.ForTest(main.Current!);
+        dialog.MaxHeight = 320;
+        dialog.Show();
+        Wait(200);
+        Save(dialog, "dialog-small-screen");
+        Assert.InRange(dialog.ActualHeight, 300, 321);
+        var all = All(dialog).ToList();
+        var close = all.OfType<global::System.Windows.Controls.Button>().Last(button => button.IsVisible && button.ActualWidth > 40);
+        Assert.InRange(close.TranslatePoint(new global::System.Windows.Point(0, close.ActualHeight), (UIElement)dialog.Content).Y, 200, 320);
+        Assert.Contains(all.OfType<global::System.Windows.Controls.ScrollViewer>(), viewer => viewer.ScrollableHeight > 50);
+        dialog.Close();
+        CloseWithoutSaving(main);
+
+        static IEnumerable<DependencyObject> All(DependencyObject from) => Enumerable.Range(0, global::System.Windows.Media.VisualTreeHelper.GetChildrenCount(from))
+            .Select(index => global::System.Windows.Media.VisualTreeHelper.GetChild(from, index)!).SelectMany(child => All(child).Prepend(child));
+    });
+
     [Fact]
     public void A_dialog_grows_when_it_says_something() => Run(() =>
     {

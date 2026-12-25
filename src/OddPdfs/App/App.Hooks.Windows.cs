@@ -15,7 +15,11 @@ public partial class App
             Try(() => InTerminal.Set(false));
         });
 
-    static partial void PrepareWindows() => OddPdfs.UI.WholeScrollBar.Register();
+    static partial void PrepareWindows()
+    {
+        OddPdfs.UI.WholeScrollBar.Register();
+        OddPdfs.UI.TallMenus.Register();
+    }
 
     private static void Register()
     {

@@ -156,6 +156,38 @@ public sealed class WindowsTests
     });
 
     [Fact]
+    public void A_menu_that_is_too_tall_can_be_scrolled() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(false, false);
+        var main = LookTests.OpenWindow(LookTests.Guide);
+        TallMenus.Register();
+        var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = main, MaxHeight = 200 };
+        for (int i = 0; i < 30; i++)
+            menu.Items.Add(new System.Windows.Controls.MenuItem { Header = "Entry " + i });
+        foreach (int time in (int[])[1, 2])
+        {
+            menu.IsOpen = true;
+            AppThread.Wait(200);
+            var last = (System.Windows.Controls.MenuItem)menu.Items[29]!;
+            bool CanBeSeen() => last.TranslatePoint(new System.Windows.Point(0, last.ActualHeight), menu).Y <= menu.ActualHeight;
+            Assert.False(CanBeSeen(), $"it begins at the top, time {time}");
+            last.BringIntoView();
+            AppThread.Wait(100);
+            Assert.True(CanBeSeen(), $"the last entry comes into view, time {time}");
+            menu.IsOpen = false;
+            AppThread.Wait(100);
+        }
+
+        // A small one stays as it is.
+        var small = new System.Windows.Controls.ContextMenu { PlacementTarget = main, Items = { new System.Windows.Controls.MenuItem { Header = "One" } } };
+        small.IsOpen = true;
+        AppThread.Wait(100);
+        Assert.InRange(small.ActualHeight, 20, 80);
+        small.IsOpen = false;
+        LookTests.CloseWithoutSaving(main);
+    });
+
+    [Fact]
     public void Everything_that_can_be_used_has_a_name() => AppThread.Run(() =>
     {
         AppThread.UseLook(false, false);
