@@ -113,6 +113,47 @@ public class ReadingTests
     }
 
     [Fact]
+    public void BlackOutCoversWholeWords()
+    {
+        // Two lines with letters 10 wide and 10 high: "Maria Lopez" and "lives here".
+        const string said = "Maria Lopez\nlives here";
+        var text = new PageText(said, [.. said.Select((c, i) => c == '\n' ? default : i < 12 ? new RectD(i * 10, 20, i * 10 + 10, 30) : new RectD((i - 12) * 10, 32, (i - 12) * 10 + 10, 42))]);
+        // A little too low, and not to the end of the word.
+        Assert.Equal(new RectD(59.5, 19.5, 110.5, 31.8), Assert.Single(text.Cover(new RectD(62, 24, 100, 33))));
+        // Only just touched is still meant when nothing else is there.
+        Assert.True(Assert.Single(text.Cover(new RectD(62, 12, 108, 22))).Contains(new PointD(105, 29.9)));
+        // Over both lines, the words that stand out are covered too.
+        var both = text.Cover(new RectD(65, 18, 95, 44));
+        Assert.All((PointD[])[new(61, 25), new(109, 25), new(61, 37), new(99, 37)], at => Assert.Contains(both, area => area.Contains(at)));
+        Assert.DoesNotContain(both, area => area.Contains(new PointD(45, 25)) || area.Contains(new PointD(45, 37)) || area.Contains(new PointD(109, 37)));
+        // A place without text stays as it was drawn.
+        Assert.Equal(new RectD(200, 100, 220, 130), Assert.Single(text.Cover(new RectD(200, 100, 220, 130))));
+    }
+
+    [Fact]
+    public void BesideATitleInTheMiddleTheTitleIsMeant()
+    {
+        // The title is 100 to 200, and the line below begins further left.
+        const string words = "Title\nBelow";
+        var areas = Enumerable.Range(0, words.Length).Select(i => i < 5 ? new RectD(100 + i * 20, 10, 120 + i * 20, 24) : i == 5 ? default : new RectD(10 + (i - 6) * 20, 26, 30 + (i - 6) * 20, 40)).ToArray();
+        var text = new PageText(words, areas);
+        Assert.Equal(0, text.StartAt(new PointD(12, 20)));
+        Assert.Equal(5, text.StartAt(new PointD(290, 15)));
+        Assert.Equal(6, text.StartAt(new PointD(12, 33)));
+    }
+
+    [Theory]
+    [InlineData("Rent 12,940.75 a month.", 8, "12,940.75")]
+    [InlineData("Rent 12,940.75 a month.", 7, "12,940.75")]
+    [InlineData("Rent 940. Then", 6, "940")]
+    [InlineData("Rent 940. Then", 8, ".")]
+    public void ANumberIsOneWord(string text, int at, string word)
+    {
+        var (start, length) = new PageText(text, new RectD[text.Length]).WordAt(at);
+        Assert.Equal(word, text.Substring(start, length));
+    }
+
+    [Fact]
     public void RepairsAFileWithoutATable()
     {
         var broken = Samples.Pdf(["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>"], withTable: false);

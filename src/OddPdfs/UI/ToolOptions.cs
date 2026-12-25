@@ -136,6 +136,12 @@ internal sealed class ToolOptions : Border
                 AddBlackOut(row);
                 break;
             case Tool.Edit:
+                if (_view.Reader.TypedLook is { } own)
+                {
+                    AddTyped(row, own);
+                    break;
+                }
+
                 if (_view.Reader.EditedLine is { } line)
                 {
                     AddLine(row, line);
@@ -394,14 +400,85 @@ internal sealed class ToolOptions : Border
         for (int i = 0; i < colors.Length; i++)
         {
             string color = colors[i];
-            var dot = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Theme.Brush(Ui.ToColor(color)), BorderThickness = new Thickness(1), BorderBrush = Theme.Brush(Color.FromArgb((byte)(color == PenColors[0] ? 170 : 60), 140, 140, 140)) };
-            row.Children.Add(new Swatch(dot, T(names[i]), color.Equals(chosen, StringComparison.OrdinalIgnoreCase), () =>
-            {
-                choose(color);
-                SettingsStore.Save();
-                Again();
-            }));
+            var dot = Dot(color);
+            if (color != PenColors[0])
+                dot.BorderBrush = Theme.Brush(Color.FromArgb(60, 140, 140, 140));
+            row.Children.Add(new Swatch(dot, T(names[i]), color.Equals(chosen, StringComparison.OrdinalIgnoreCase), () => Choose(color)));
         }
+
+        // What has another color shows it, so that nothing else has to look like the one that is chosen.
+        bool isBlack = Ui.ToColor(chosen) is var c && Math.Max(c.R, Math.Max(c.G, c.B)) < 0x20;
+        if (!isBlack && !colors.Contains(chosen, StringComparer.OrdinalIgnoreCase))
+            row.Children.Add(new Swatch(Dot(chosen), chosen.ToUpperInvariant(), true, () => { }));
+        var all = new Grid { Width = 18, Height = 18 };
+        foreach (var (color, across, down) in ((string, HorizontalAlignment, VerticalAlignment)[])[(PenColors[1], HorizontalAlignment.Center, VerticalAlignment.Top), (PenColors[3], HorizontalAlignment.Left, VerticalAlignment.Bottom), (PenColors[2], HorizontalAlignment.Right, VerticalAlignment.Bottom)])
+            all.Children.Add(new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = Theme.Brush(Ui.ToColor(color)), HorizontalAlignment = across, VerticalAlignment = down });
+        row.Children.Add(new Swatch(all, T("More colors"), false, () => ShowMoreColors(colors, chosen, Choose)));
+
+        void Choose(string color)
+        {
+            choose(color);
+            SettingsStore.Save();
+            Again();
+        }
+    }
+
+    private static Border Dot(string color) =>
+        new() { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Theme.Brush(Ui.ToColor(color)), BorderThickness = new Thickness(1), BorderBrush = Theme.Brush(Color.FromArgb(170, 140, 140, 140)) };
+
+    private static readonly (string Color, string Name)[] MorePens =
+    [
+        ("#FFFFFF", "White"), ("#BDBDBD", "Light gray"), ("#757575", "Gray"), ("#424242", "Dark gray"), ("#8B0000", "Dark red"), ("#E91E63", "Pink"), ("#7A4B2A", "Brown"), ("#F2B600", "Yellow"),
+        ("#6B7A1E", "Olive"), ("#2FA84F", "Light green"), ("#0F8B8D", "Teal"), ("#2EA7E0", "Light blue"), ("#12307A", "Dark blue")
+    ];
+
+    // Text under a mark has to stay readable, so all of them are light.
+    private static readonly (string Color, string Name)[] MoreMarks =
+        [("#FFF3A3", "Light yellow"), ("#CDEFA9", "Light green"), ("#A8F0D8", "Mint"), ("#BFE6FF", "Light blue"), ("#D3C4FF", "Purple"), ("#FFC9DD", "Light pink"), ("#FFD0A6", "Light orange"), ("#D9D9D9", "Light gray")];
+
+    /// <summary>All colors in the place of the bar, so that nothing covers the page. Whoever types goes on with it afterwards.</summary>
+    private void ShowMoreColors(string[] few, string chosen, Action<string> choose)
+    {
+        _view.Reader.GoOnTyping();
+        bool isMark = few.SequenceEqual(MarkColors);
+        var row = new WrapPanel { VerticalAlignment = VerticalAlignment.Center, MinHeight = Sizes.ControlHeight };
+        row.Children.Add(new ToolButton(Icons.Left, "Back", clicked: () => { _view.Reader.GoOnTyping(); Again(); }) { Margin = new Thickness(0, 0, 4, 0) });
+        foreach (var (color, name) in (isMark ? MarkNames : PenNames).Zip(few, (name, color) => (color, name)).Concat(isMark ? MoreMarks : MorePens))
+            row.Children.Add(new Swatch(Dot(color), T(name), color.Equals(chosen, StringComparison.OrdinalIgnoreCase), () => choose(color)));
+        if (!isMark)
+        {
+            var box = new TextBox { Width = 104, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, Text = chosen.ToUpperInvariant(), MaxLength = 7, Margin = new Thickness(8, 0, 0, 0), ToolTip = T("Any color, as #RRGGBB") };
+            AutomationProperties.SetName(box, T("Any color, as #RRGGBB"));
+            box.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape)
+                {
+                    e.Handled = true;
+                    _view.Reader.GoOnTyping();
+                    Again();
+                }
+                else if (e.Key == Key.Enter)
+                {
+                    e.Handled = true;
+                    string digits = box.Text.Trim().TrimStart('#');
+                    if (digits.Length == 3)
+                        digits = string.Concat(digits.Select(digit => new string(digit, 2)));
+                    if (digits.Length != 6 || !digits.All(char.IsAsciiHexDigit))
+                    {
+                        _view.Say(T("A color has six digits from 0 to F, such as #0B57D0."));
+                        return;
+                    }
+
+                    _view.Reader.GoOnTyping();
+                    choose("#" + digits.ToUpperInvariant());
+                }
+            };
+            row.Children.Add(box);
+        }
+
+        Child = row;
+        if (_view.Reader.OffersSelection)
+            PlaceBesideSelection();
     }
 
     public static readonly IReadOnlyList<double> TextSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 32, 48];

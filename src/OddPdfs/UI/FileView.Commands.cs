@@ -111,7 +111,7 @@ internal sealed partial class FileView
     }
 
     /// <summary>Adds the pages of other files, and pictures as pages.</summary>
-    private async Task InsertFilesAsync(string[]? files, int place)
+    internal async Task InsertFilesAsync(string[]? files, int place)
     {
         files ??= FilePicking.Open(Owner, "Add files", many: true);
         if (files.Length == 0 || !File.MayStart(Rights.Arrange))

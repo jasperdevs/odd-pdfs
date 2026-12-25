@@ -224,7 +224,7 @@ internal sealed class OpenFile : IDisposable
                 Say(Ui.T("Some of the words can't be seen now, because there is no room for them. Ctrl+Z brings the old text back."));
             else if (done.IsTooLong)
                 Say(Ui.T("The text runs into something else now. Ctrl+Z brings the old text back."));
-            else if (done.UsesOtherFont && style.Kind is null)
+            else if (done.UsesOtherFont && style is { Kind: null, IsBold: null, IsItalic: null })
                 Say(Ui.T("This font has no such letters in the file. A similar font shows them."));
             return done.Area;
         }
@@ -325,7 +325,33 @@ internal sealed class OpenFile : IDisposable
         if (!Document.CanUndo)
             return;
         _pages = Document.PageList;
-        Document.Undo();
+        int step = Document.Step;
+        Go(Document.Undo, step);
+    }
+
+    /// <summary>The page that is read, for coming back to it when a change is undone.</summary>
+    public Func<int>? PageNow { get; set; }
+
+    /// <summary>A change was undone or made again, which was made while this page was read.</summary>
+    public event Action<int>? WentTo;
+
+    private readonly Dictionary<int, int> _pageOfStep = [];
+    private bool _isGoing;
+
+    private void Go(Action go, int step)
+    {
+        _isGoing = true;
+        try
+        {
+            go();
+        }
+        finally
+        {
+            _isGoing = false;
+        }
+
+        if (_pageOfStep.TryGetValue(step, out int page) && page < PageCount)
+            WentTo?.Invoke(page);
     }
 
     public void Redo()
@@ -333,7 +359,7 @@ internal sealed class OpenFile : IDisposable
         if (!Document.CanRedo)
             return;
         _pages = Document.PageList;
-        Document.Redo();
+        Go(Document.Redo, Document.Step + 1);
     }
 
     /// <summary>For a change that is made in the background: call it before.</summary>
@@ -365,6 +391,8 @@ internal sealed class OpenFile : IDisposable
             return;
         }
 
+        if (!_isGoing && PageNow is not null)
+            _pageOfStep[Document.Step] = PageNow();
         int?[]? moved = null;
         bool isSame = true;
         if (_pages is not null)

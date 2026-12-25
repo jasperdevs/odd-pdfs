@@ -71,7 +71,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Copy as a table | `oddpdfs export` with a name that ends with `.csv` |
 | Compare with another file, Another file | `oddpdfs compare` |
 | Move to a new window | This only arranges the windows. |
-| Select, Tools, Add, More, Side panel, Close, Close others, Keyboard shortcuts | These only arrange the window. |
+| Select, Tools, Add, More, Back, Side panel, Close, Close others, Keyboard shortcuts | These only arrange the window. |
 | Zoom in, Zoom out, Fit width, Whole page, Larger pictures, Smaller pictures | These only change what you see in the window. |
 | Show in folder, Copy path | Every command writes the whole path of what it made. |
 | Log of problems | The window writes this file. A command says right away what is wrong. |

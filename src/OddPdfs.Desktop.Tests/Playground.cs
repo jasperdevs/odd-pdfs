@@ -169,7 +169,9 @@ public sealed class Playground
                     _chosen = line["choose ".Length..].Split('|', StringSplitOptions.TrimEntries);
                     break;
                 case "drop":
-                    _ = UI.MainWindow.All[^1].OpenAsync(line["drop ".Length..].Split('|', StringSplitOptions.TrimEntries));
+                    // While pages are arranged, they fall on these. Everywhere else, they are opened.
+                    var fallen = line["drop ".Length..].Split('|', StringSplitOptions.TrimEntries);
+                    _ = UI.MainWindow.All[^1] is { Current: { IsOrganizing: true } arranged } ? arranged.InsertFilesAsync(fallen, arranged.File.PageCount) : UI.MainWindow.All[^1].OpenAsync(fallen);
                     break;
                 case "size":
                     (Windows[0].Width, Windows[0].Height) = (numbers[0], numbers[1]);

@@ -152,7 +152,7 @@ internal class Dialog : Window
 
         await Copying.SetText(text);
         Say(T("Copied. Paste it into a terminal."));
-    }, showText: true);
+    });
 
     protected void Say(string text, bool working = false)
     {
@@ -204,7 +204,7 @@ internal sealed class Question : Dialog
         Body.Children.Add(text);
         var buttons = new List<UIElement>();
         // Names of files are long. What does not fit beside each other goes below each other, and nothing is cut off.
-        double wide = answers.Sum(answer => Math.Max(Sizes.AnswerWidth, WidthOf(T(answer)) + 34) + 8);
+        double wide = answers.Sum(answer => Math.Max(Sizes.AnswerWidth, WidthOf(T(answer)) + 44) + 8);
         bool isStacked = wide > 560;
         if (!isStacked)
             Width = Math.Max(Width, wide + 2 * Sizes.WindowEdge);

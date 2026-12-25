@@ -176,6 +176,13 @@ public class TextLineTests
         Assert.False(Change(document, "abc cab", "abc cba").UsesOtherFont);
         Assert.True(Change(document, "abc cba", "abc xyz cba").UsesOtherFont);
         Assert.Equal(["abc xyz cba"], Lines(document));
+        // A word is in one font, also when only one of its letters is missing.
+        Assert.Equal(1, document.GetTextLines(0)[0].Cells.Skip(4).Take(3).Select(cell => cell.Show!.FontName).Distinct().Count());
+        Change(document, "abc xyz cba", "abc xyz cxba");
+        var cells = document.GetTextLines(0)[0].Cells;
+        Assert.Single(cells.Skip(8).Select(cell => cell.Show!.FontName).Distinct());
+        Assert.NotEqual(cells[0].Show!.FontName, cells[8].Show!.FontName);
+        document.Undo();
         var problem = Assert.Throws<TextProblemException>(() => Change(document, "abc xyz cba", "abc \u0416 cba"));
         Assert.Equal((TextProblem.MissingLetter, "\u0416"), (problem.Problem, problem.Letter));
         Assert.Equal(["abc xyz cba"], Lines(document));
@@ -349,6 +356,61 @@ public class TextLineTests
         using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (940.00) Tj ET 0.5 w 36 244 44 18 re S"));
         Assert.Equal(80 - document.GetTextLines(0)[0].End, document.GetTextLines(0)[0].Room, 0.1);
         Assert.True(Change(document, "940.00", "12,940.75").IsTooLong);
+    }
+
+    /// <summary>Two columns and three rows, with their lines drawn in the ways that programs do it.</summary>
+    private static string Table(int way)
+    {
+        const string words = "BT /F1 12 Tf 46 246 Td (Wall paint, white) Tj 160 0 Td (3) Tj -160 -24 Td (Paint roller) Tj 160 0 Td (1) Tj -160 -24 Td (Sum) Tj 160 0 Td (4) Tj -166 -40 Td (Please pay within 14 days.) Tj ET ";
+        double[] rows = [264, 240, 216, 192], columns = [40, 200, 240];
+        string N(FormattableString text) => FormattableString.Invariant(text);
+        string drawn = way switch
+        {
+            // A frame around every cell.
+            0 => string.Concat(Enumerable.Range(0, 3).SelectMany(row => Enumerable.Range(0, 2).Select(column => N($"{columns[column]} {rows[row + 1]} {columns[column + 1] - columns[column]} 24 re S ")))),
+            // All lines of the table at once.
+            1 => string.Concat(rows.Select(row => N($"40 {row} m 240 {row} l "))) + string.Concat(columns.Select(column => N($"{column} 264 m {column} 192 l "))) + "S",
+            // Thin boxes with a color, and a color behind the first row, in other coordinates.
+            _ => "q 0.5 0 0 -0.5 0 300 cm 0.8 g 80 72 400 48 re f 0 g " + string.Concat(rows.Select(row => N($"80 {2 * (300 - row)} 400 1.6 re f "))) + string.Concat(columns.Select(column => string.Concat(Enumerable.Range(0, 3).Select(row => N($"{2 * column} {72 + 48 * row} 1.6 48 re f "))))) + "Q "
+        };
+        // What has a color behind it has to come later.
+        return "0 G 0.8 w " + drawn + " 0 g " + words;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void TheRowOfATableGetsHigher(int way)
+    {
+        using var document = Samples.Open(Page(Table(way)));
+        var others = document.GetTextLines(0).Where(line => line.Text != "Wall paint, white").ToDictionary(line => line.Text, line => line.Area);
+        var change = Change(document, "Wall paint, white", "Wall paint, white, matte and washable");
+        Assert.False(change.IsTooLong);
+        var lines = document.GetTextLines(0);
+        Assert.Contains(lines, line => line.Text == "washable" || line.Text == "and washable");
+        Assert.All(lines.Where(line => line.Text.Contains("wash", StringComparison.Ordinal) || line.Text.StartsWith("Wall", StringComparison.Ordinal)), line => Assert.True(line.Area.Right < 200 && line.Area.Bottom < 75));
+        // The number beside it stays, and the rows below go down together.
+        Assert.Equal(others["3"].Top, lines.First(line => line.Text == "3").Area.Top, 0.01);
+        double by = lines.First(line => line.Text == "Sum").Area.Top - others["Sum"].Top;
+        Assert.InRange(by, 13, 16);
+        foreach (string text in (string[])["Paint roller", "1", "4", "Please pay within 14 days."])
+            Assert.Equal(others[text].Top + by, lines.First(line => line.Text == text).Area.Top, 0.05);
+        // The upright lines have no gap, and the level ones are where the rows end now.
+        foreach (double x in (double[])[40, 200, 240])
+            for (double y = 40; y < 105; y += 4)
+                Assert.True(document.InkIn(0, new RectD(x - 1, y, x + 2, y + 2)) > 0, $"{x} {y}");
+        foreach (double y in (double[])[60 + by, 84 + by, 108 + by])
+            Assert.True(document.InkIn(0, new RectD(100, y - 1.5, 110, y + 1.5)) > 0.1, $"{y}");
+    }
+
+    [Fact]
+    public void CellsThatAreCloseTogetherStayApart()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 42 250 Td (Heating) Tj 47 0 Td (85.50) Tj ET 0.5 w 40 244 46 18 re S 86 244 40 18 re S"));
+        Assert.Equal(["Heating", "85.50"], Lines(document));
+        Change(document, "Heating", "Heating and water");
+        Assert.Equal(["Heating", "85.50", "and", "water"], Lines(document));
     }
 
     [Fact]

@@ -608,6 +608,147 @@ public sealed partial class UseTests
     }));
 
     [Fact]
+    public void A_field_follows_what_is_typed() => Use(() => With(Copy(), (window, view) =>
+    {
+        Until(() => view.File.Fields.Count >= 7, "the fields");
+        var name = view.File.Fields.First(field => field.Name == "name");
+        Go(view, name.Page);
+        ClickPage(view, name.Page, name.Area.Middle.X, name.Area.Middle.Y);
+        var box = Inside<System.Windows.Controls.TextBox>(view.Reader).Single();
+        double wide = box.ActualWidth;
+        Type(window, string.Concat(Enumerable.Repeat("a long name ", 30)));
+        Wait(150);
+        Assert.Equal(wide, box.ActualWidth, 1.5);
+        var inside = Inside<System.Windows.Controls.ScrollViewer>(box).Single();
+        Assert.True(inside.HorizontalOffset > 0 || inside.ExtentWidth <= inside.ViewportWidth + 1, $"{inside.HorizontalOffset} {inside.ExtentWidth} {inside.ViewportWidth}");
+        Assert.True(inside.ViewportWidth <= wide);
+        Press(window, PhysicalKey.Escape);
+    }));
+
+    [Fact]
+    public void What_was_added_can_be_changed_with_the_edit_tool_too() => Use(() => With(Write("a.pdf", Samples.Pages("One line")), (window, view) =>
+    {
+        view.File.Edit("Shape", (edit, pages) => Notes.Shape(edit, pages[0], view.File.Document.View.GetShape(0), NoteKind.Rectangle, new PointD(100, 150), new PointD(200, 220), new Ink(200, 0, 0), 2, ""));
+        view.File.Edit("Text", (edit, pages) => Notes.Write(edit, pages[0], view.File.Document.View.GetShape(0), new RectD(100, 240, 220, 260), "My own words", new Ink(0, 0, 0), 12, ""));
+        Go(view, 0);
+        view.Reader.Tool = Tool.Edit;
+        Until(() => view.Reader.KnowsLinesOf(0), "the lines");
+        DragPage(view, 0, (150, 185), (170, 185), (190, 185));
+        Assert.Equal(NoteKind.Rectangle, view.Reader.SelectedNote?.Kind);
+        Assert.Equal(140, view.Reader.SelectedNote!.Area.Left, 3.0);
+        view.Reader.Tool = Tool.Edit;
+        Wait(700);
+        ClickPage(view, 0, 130, 250);
+        Assert.Equal("My own words", Inside<System.Windows.Controls.TextBox>(view.Reader).Single().Text); Save(window, "own-text-with-edit");
+        Press(window, PhysicalKey.Escape);
+        // In a page that fits the window, the bar that comes with it leaves the page less room.
+        view.Reader.Tool = Tool.Select;
+        Go(view, 0);
+        Wait(700);
+        ClickPage(view, 0, 130, 250);
+        ClickPage(view, 0, 130, 250);
+        Wait(200);
+        Assert.Equal("My own words", Inside<System.Windows.Controls.TextBox>(view.Reader).Single().Text);
+        Press(window, PhysicalKey.Escape);
+    }));
+
+    [Fact]
+    public void Half_covered_words_are_blacked_out_as_a_whole() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        var line = view.File.Document.GetTextLines(1).First(line => line.Text.Contains("What is in here", StringComparison.Ordinal));
+        view.Reader.Tool = Tool.BlackOut;
+        // Too low, and only from the middle of the first word to the middle of the last one.
+        DragPage(view, 1, (line.Area.Left + 8, line.Area.Middle.Y), (line.Area.Middle.X, line.Area.Bottom + 4), (line.Area.Right - 8, line.Area.Bottom + 8));
+        var mark = Assert.Single(view.File.MarksOf(1));
+        Assert.True(mark.Left <= line.Area.Left + 2 && mark.Right >= line.Area.Right - 2 && mark.Top <= line.Area.Top + 6, $"{mark} {line.Area}");
+        view.File.ClearMarks();
+    }));
+
+    [Fact]
+    public void Undo_goes_to_the_page_that_changes() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.File.Edit("Shape", (edit, pages) => Notes.Shape(edit, pages[1], view.File.Document.View.GetShape(1), NoteKind.Rectangle, new PointD(100, 100), new PointD(200, 200), new Ink(200, 0, 0), 2, ""));
+        Go(view, 5);
+        Assert.False(view.Reader.Sees(1));
+        Press(window, PhysicalKey.Z, CommandKey);
+        Wait(100);
+        Assert.Equal(1, view.Reader.CurrentPage);
+        // What can be seen anyway does not move.
+        double at = view.Reader.OnScreen(1, 0, 0).Y;
+        Press(window, PhysicalKey.Y, CommandKey);
+        Assert.Equal(at, view.Reader.OnScreen(1, 0, 0).Y, 0.5);
+    }));
+
+    [Fact]
+    public void The_first_file_is_in_the_list_after_it_was_closed() => Use(() =>
+    {
+        SettingsStore.Now.Recent.Clear();
+        var window = OpenWindow();
+        try
+        {
+            Assert.DoesNotContain(Inside<ToolButton>(window), button => button.Name == "Clear list");
+            string path = Copy();
+            Finish(window.OpenAsync([path]));
+            Until(() => window.Current is not null, "the file");
+            Press(window, PhysicalKey.W, CommandKey);
+            Until(() => window.Current is null, "closing");
+            Wait(100);
+            Assert.Contains(Inside<ToolButton>(window), button => button.Name == "Clear list" && button.IsVisible);
+        }
+        finally
+        {
+            CloseWithoutSaving(window);
+        }
+    });
+
+    [Fact]
+    public void Text_gets_any_color() => Use(() => With(Write("a.pdf", Samples.Pages("One line")), (window, view) =>
+    {
+        Go(view, 0);
+        view.Reader.Tool = Tool.Text;
+        ClickPage(view, 0, 100, 220);
+        Type(window, "Mine");
+        Click(Button(window, "More colors"));
+        Wait(50);
+        Save(window, "more-colors");
+        Click(Button(window, "Brown"));
+        Wait(50);
+        // Typing goes on, and the bar shows the color that is not one of the usual ones.
+        Type(window, " too");
+        Assert.Contains(Inside<ToolButton>(window), button => button.Name == "#7A4B2A");
+        Click(Button(window, "More colors"));
+        Wait(50);
+        var box = Inside<System.Windows.Controls.TextBox>(window).Single(one => one.Text == "#7A4B2A");
+        Click(box);
+        box.SelectAll();
+        Type(window, "0f8");
+        Press(window, PhysicalKey.Enter);
+        Wait(50);
+        Type(window, "!");
+        view.Reader.EndTyping();
+        var note = Assert.Single(NotesIn(view.File.Document, 0));
+        Assert.Equal(("Mine too!", new Ink(0, 255, 136)), (note.Text, note.Color));
+    }));
+
+    [Fact]
+    public void The_list_goes_to_the_place_that_is_shown() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, view.File.PageCount / 2);
+        view.ShowSearch("the");
+        Until(() => view.Panel.Result.IsDone, "the search");
+        var (count, at, _, _, list) = view.Panel.Result;
+        Assert.True(at > 8, $"{at} of {count}");
+        Wait(100);
+        var (first, rows) = list.Shown;
+        Assert.InRange(at, first, first + rows.Count - 1);
+        var row = rows[at - first];
+        double top = row.TranslatePoint(new System.Windows.Point(0, 0), list).Y;
+        Assert.True(top >= 0 && top + row.ActualHeight <= list.ActualHeight + 1, $"{top} {list.ActualHeight}");
+    }));
+
+    [Fact]
     public void A_wide_page_does_not_push_the_others_aside() => Use(() => With(Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 5).Select(i => "Page " + i)])), (window, view) =>
     {
         double Off() => (view.Reader.OnScreen(0, 0, 0).X + view.Reader.OnScreen(0, view.File.Document.View.GetShape(0).Width, 0).X) / 2 - view.Reader.ActualWidth / 2;

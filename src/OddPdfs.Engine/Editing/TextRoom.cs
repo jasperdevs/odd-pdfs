@@ -16,6 +16,9 @@ internal static class TextRoom
     internal sealed record Move(RectD Band, double By)
     {
         public RectD After => Band with { Top = Band.Top + By, Bottom = Band.Bottom + By };
+
+        /// <summary>Whether the row of a table gets higher. Then its lines and colors get longer, and do not only go down.</summary>
+        public bool IsRow { get; init; }
     }
 
     /// <summary>What has to move so that there is room below a line, or null when the page is too full.</summary>
@@ -37,9 +40,136 @@ internal static class TextRoom
         mine = [.. mine.Where(thing => thing.Top > under - 0.3 * size && thing.Top < end).OrderBy(thing => thing.Top)];
         if (mine.Count == 0)
             return null;
-        double bottom = mine[0].Bottom;
+        if (Until(mine, mine[0].Bottom, end, by, size) is not { } to)
+            return null;
+        double from = Math.Min((under + mine[0].Top) / 2, mine[0].Top - 0.5);
+        var band = new RectD(Math.Max(0, left), from, Math.Min(shape.Width, right), to + 0.5);
+        // Something that goes over into the next column can't move alone.
+        if (!isAlone && mine.Any(thing => thing.Top < to && (thing.Left < left - size || thing.Right > right + size)))
+            return null;
+        return new Move(band, by);
+    }
+
+    /// <summary>
+    /// The same for a cell of a table: its row gets higher, and the rows below move down. Null when there is no line under
+    /// the cell, or when something goes through there that can't get longer.
+    /// </summary>
+    public static Move? FindRow(IReadOnlyList<TextLine> lines, IReadOnlyList<TextLines.Drawing> drawings, byte[] data, PageShape shape, TextLine above, double by)
+    {
+        if (!IsUpright(shape))
+            return null;
+        double size = above.Size, under = above.Area.Bottom;
+        var paths = drawings.Where(drawing => !IsWholePage(drawing, shape) && !above.Rules.Contains(drawing)).Select(drawing => (Drawing: drawing, Box: shape.ToView(drawing.Box), Steps: Steps(drawing, data, shape))).ToList();
+        var edges = paths.Where(path => path.Steps is not null && !path.Drawing.IsClip && path.Box.Bottom > under - 0.3 * size && path.Box.Top < under + 3 * size).SelectMany(path => path.Drawing.Edges).Select(shape.ToView).Where(edge => edge.Width > edge.Height).Select(edge => (Y: edge.Middle.Y, edge.Left, edge.Right)).ToList();
+        var floor = edges.Where(edge => edge.Y > under - 0.3 * size && edge.Y < under + 3 * size && edge.Left < above.Area.Left + 1 && edge.Right > above.Area.Left + size).ToList();
+        if (floor.Count == 0)
+            return null;
+        double row = floor.Min(edge => edge.Y), cut = row - 0.6;
+        var level = edges.Where(edge => Math.Abs(edge.Y - row) < 1.2).ToList();
+        var (left, right) = (level.Min(edge => edge.Left) - 1, level.Max(edge => edge.Right) + 1);
+        // The next line of the same cell would have to move too.
+        if (lines.Any(line => line != above && line.Area.Left < above.Area.Right && line.Area.Right > above.Area.Left && line.Area.Middle.Y > under && line.Area.Middle.Y < cut))
+            return null;
+        double lowest = lines.Where(line => line.Area.Middle.Y > above.Area.Top && line.Area.Middle.Y < cut && line.Area.Left > left && line.Area.Right < right).Select(line => line.Area.Bottom).Append(under).Max();
+        double scale = Math.Round(shape.Height * PdfView.MostScale(shape, 1, 4e6)) / shape.Height;
+        by = Math.Ceiling((by - (lowest - under)) * scale - 0.01) / scale;
+        if (by < 0.5)
+            return null;
+        if (lines.Any(line => line.Area.Top < under + size && line.Area.Bottom > above.Area.Top - size && (line.Area.Left > right || line.Area.Right < left)))
+        {
+            // Something stands beside the table, and stays there.
+            if (paths.Exists(path => path.Box.Bottom > cut && path.Box.Left < left && path.Box.Right > left + 1 || path.Box.Bottom > cut && path.Box.Right > right && path.Box.Left < right - 1))
+                return null;
+        }
+        else
+            (left, right) = (0, shape.Width);
+        var mine = paths.Where(path => path.Box.Bottom >= cut && path.Box.Left < right && path.Box.Right > left).ToList();
+        var longer = mine.Where(path => path.Box.Top < cut).ToList();
+        if (longer.Exists(path => path.Steps is null))
+            return null;
+        var things = mine.Where(path => path.Box.Top >= cut && !path.Drawing.IsClip).Select(path => path.Box).Concat(lines.Select(line => line.Area).Where(area => area.Middle.Y > cut && area.Left < right && area.Right > left)).OrderBy(thing => thing.Top).ToList();
+        if (things.Exists(thing => thing.Left < left - size || thing.Right > right + size))
+            return null;
+        return Until(things, longer.Select(path => path.Box.Bottom).Append(row).Max(), shape.Height - 30, by, size) is { } to ? new Move(new RectD(left, cut, right, to + 0.5), by) { IsRow = true } : null;
+    }
+
+    private static bool IsUpright(PageShape shape) => shape.ToFile(new PointD(0, 0)) is var zero && shape.ToFile(new PointD(0, 1)) is var down && Math.Abs(down.X - zero.X) < 1e-6 && down.Y < zero.Y;
+
+    private static bool IsWholePage(TextLines.Drawing drawing, PageShape shape) => shape.ToView(drawing.Box) is var box && box.Width > 0.9 * shape.Width && box.Height > 0.8 * shape.Height;
+
+    /// <summary>The commands of a path, with their points as the page is shown. Null when it is a picture, or something else that is not only lines.</summary>
+    private static List<(string Word, PointD[] Points)>? Steps(TextLines.Drawing drawing, byte[] data, PageShape shape)
+    {
+        double[] m = drawing.Matrix;
+        var steps = new List<(string, PointD[])>();
+        var values = new List<double>();
+        var lexer = new Lexer(data[(int)drawing.Start..(int)drawing.End]);
+        while (true)
+        {
+            lexer.SkipSpace();
+            object? item;
+            try
+            {
+                item = lexer.Read(false);
+            }
+            catch (PdfFormatException)
+            {
+                return null;
+            }
+
+            if (ReferenceEquals(item, Lexer.EndOfFile))
+                return steps;
+            if (item is not Lexer.Keyword { Text: var word })
+            {
+                values.Add(PdfValues.Number(item));
+                continue;
+            }
+
+            int wanted = word switch { "m" or "l" => 2, "c" => 6, "v" or "y" or "re" => 4, "h" or "W" or "W*" or "n" or "S" or "s" or "f" or "F" or "f*" or "B" or "B*" or "b" or "b*" => 0, _ => -1 };
+            if (values.Count != wanted)
+                return null;
+            PointD At(double x, double y) => shape.ToView(new PointD(x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]));
+            steps.Add((word, word == "re"
+                ? [At(values[0], values[1]), At(values[0] + values[2], values[1]), At(values[0] + values[2], values[1] + values[3]), At(values[0], values[1] + values[3])]
+                : [.. Enumerable.Range(0, wanted / 2).Select(i => At(values[2 * i], values[2 * i + 1]))]));
+            values.Clear();
+        }
+    }
+
+    /// <summary>The same path, but everything in it that is below the cut stands lower.</summary>
+    private static byte[] Longer(TextLines.Drawing drawing, List<(string Word, PointD[] Points)> steps, PageShape shape, Move move)
+    {
+        double[] m = drawing.Matrix;
+        double area = m[0] * m[3] - m[1] * m[2];
+        if (Math.Abs(area) < 1e-9)
+            throw new TextProblemException(TextProblem.Unsafe);
+        var text = new StringBuilder(" ");
+        PointD Back(PointD at)
+        {
+            var on = shape.ToFile(at.Y >= move.Band.Top ? at with { Y = at.Y + move.By } : at);
+            double x = on.X - m[4], y = on.Y - m[5];
+            return new PointD((x * m[3] - y * m[2]) / area, (y * m[0] - x * m[1]) / area);
+        }
+
+        string Say(PointD at) => Back(at) is var on ? $"{PdfWriter.Format(on.X)} {PdfWriter.Format(on.Y)} " : "";
+        foreach (var (word, points) in steps)
+        {
+            if (word != "re")
+                text.Append(string.Concat(points.Select(Say))).Append(word).Append(' ');
+            else if (Math.Abs(m[1]) + Math.Abs(m[2]) < 1e-9 && (Back(points[0]), Back(points[2])) is var (one, other))
+                text.Append($"{PdfWriter.Format(one.X)} {PdfWriter.Format(one.Y)} {PdfWriter.Format(other.X - one.X)} {PdfWriter.Format(other.Y - one.Y)} re ");
+            else
+                text.Append($"{Say(points[0])}m {Say(points[1])}l {Say(points[2])}l {Say(points[3])}l h ");
+        }
+
+        return Encoding.Latin1.GetBytes(text.ToString());
+    }
+
+    /// <summary>Down to where what is there has to move, so that the room is taken from empty paper. Null when there is not enough.</summary>
+    private static double? Until(List<RectD> mine, double bottom, double end, double by, double size)
+    {
         (double At, double Left)? best = null;
-        foreach (var thing in mine.Skip(1))
+        foreach (var thing in mine)
         {
             double free = thing.Top - bottom - by;
             if (free >= 2.5 * size)
@@ -55,14 +185,7 @@ internal static class TextRoom
 
         if (best is not { Left: var most } || most < 2.5 * size && end - bottom - by > 0)
             best = end - bottom - by >= 0 ? (bottom, end - bottom - by) : best;
-        if (best is not { At: var to })
-            return null;
-        double from = Math.Min((under + mine[0].Top) / 2, mine[0].Top - 0.5);
-        var band = new RectD(Math.Max(0, left), from, Math.Min(shape.Width, right), to + 0.5);
-        // Something that goes over into the next column can't move alone.
-        if (!isAlone && mine.Any(thing => thing.Top < to && (thing.Left < left - size || thing.Right > right + size)))
-            return null;
-        return new Move(band, by);
+        return best?.At;
     }
 
     /// <exception cref="TextProblemException" />
@@ -89,11 +212,23 @@ internal static class TextRoom
             pieces.Add((show.Start, show.End, Around($"{go}{N(show.Rise + rise)} Ts ", show.Start, show.End, $" {N(show.Rise)} Ts {back}")));
         }
 
-        foreach (var drawing in drawings.Where(drawing => IsInside(shape.ToView(drawing.Box), move.Band)))
+        foreach (var drawing in drawings)
+        {
+            var box = shape.ToView(drawing.Box);
+            if (move.IsRow && box.Top < move.Band.Top && box.Bottom >= move.Band.Top && box.Left < move.Band.Right && box.Right > move.Band.Left && !IsWholePage(drawing, shape))
+            {
+                pieces.Add((drawing.Start, drawing.End, Longer(drawing, Steps(drawing, top.Data, shape) ?? throw new TextProblemException(TextProblem.Unsafe), shape, move)));
+                continue;
+            }
+
+            if (!IsInside(box, move.Band))
+                continue;
             pieces.Add((drawing.Start, drawing.End, drawing.IsClip
                 // What it cuts comes after it, so it can't be closed off.
                 ? Around(Matrix(drawing, shift), drawing.Start, drawing.End, " " + Matrix(drawing, [1, 0, 0, 1, -x, -y]))
                 : Around("q " + Matrix(drawing, shift), drawing.Start, drawing.End, " Q ")));
+        }
+
         TextLines.Put(edit, dict, top, TextLines.Join(top.Data, pieces), new PdfDict());
         foreach (var note in edit.Array(dict.Get("Annots")) ?? [])
             if (note is PdfRef reference && edit.Dict(reference) is { } about && edit.Array(about.Get("Rect")) is { Count: 4 } place && shape.ToView(Fields.Rect(place)) is var area && move.Band.Contains(area.Middle))

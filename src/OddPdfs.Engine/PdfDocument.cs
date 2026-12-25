@@ -370,6 +370,8 @@ public sealed class PdfDocument : IDisposable
 
     public bool CanUndo => _now > 0;
     public bool CanRedo => _now < _moments.Count - 1;
+    /// <summary>How many changes were made up to now.</summary>
+    public int Step => _now;
     public string UndoName => CanUndo ? _moments[_now].Name : "";
     public string RedoName => CanRedo ? _moments[_now + 1].Name : "";
     public bool IsUnsaved => _now != _saved;

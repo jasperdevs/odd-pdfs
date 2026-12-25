@@ -520,7 +520,7 @@ internal sealed partial class Reader
         }
         else
         {
-            int place = text.PlaceAt(at) ?? 0;
+            int place = text.StartAt(at) ?? 0;
             (_selectFrom, _selectTo) = ((page, place), (page, place));
         }
 
@@ -827,8 +827,8 @@ internal sealed partial class Reader
         if (area.Width > 2 && text.At(_from, 2) is { } letter && area.Height < text.Areas[letter].Height * 0.7
             && text.PlaceAt(_from) is { } one && text.PlaceAt(_to) is { } other && one != other
             && text.LinesOf(Math.Min(one, other), Math.Abs(one - other)) is [var line])
-            return [line.Grow(0.5)];
-        return area.Width > 2 && area.Height > 2 ? [area] : [];
+            return text.Cover(line);
+        return area.Width > 2 && area.Height > 2 ? text.Cover(area) : [];
     }
 
     private void PutShape()
@@ -1143,7 +1143,7 @@ internal sealed partial class Reader
                 if (!IsOnPage(over, on))
                     return Cursors.Arrow;
                 if (_tool == Tool.Edit)
-                    return LineToChange(over, on) is { } line ? line.Problem == TextProblem.None ? Cursors.IBeam : Cursors.Arrow : PieceAt(over, on) is not null ? Cursors.SizeAll : Cursors.Arrow;
+                    return OwnAt(over, on) is { } own ? own.Kind == NoteKind.Text ? Cursors.IBeam : Cursors.SizeAll : LineToChange(over, on) is { } line ? line.Problem == TextProblem.None ? Cursors.IBeam : Cursors.Arrow : PieceAt(over, on) is not null ? Cursors.SizeAll : Cursors.Arrow;
                 if (_tool == Tool.Link)
                     return LinksOf(over).Any(link => link.Area.Contains(on)) ? Cursors.Hand : Cursors.Cross;
                 return PieceAt(over, on) is not null || _crop is { } shown && shown.Page == over && shown.Area.Contains(on) ? Cursors.SizeAll : Cursors.Cross;

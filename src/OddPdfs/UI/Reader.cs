@@ -463,6 +463,9 @@ internal sealed partial class Reader : Grid
     private readonly List<(int Page, double Down)> _before = [], _after = [];
 
     /// <summary>Goes to a page from far away, as a link does, and remembers the way back.</summary>
+    /// <summary>Whether a part of this page is in the window.</summary>
+    public bool Sees(int page) => page >= 0 && page < _sizes.Length && PlaceInView(page) is var place && place.Bottom > 24 && place.Top < _scroller.ViewportHeight - 24;
+
     public void JumpTo(int page, double down = 0)
     {
         var here = Place;
@@ -684,7 +687,8 @@ internal sealed partial class Reader : Grid
         protected override Size MeasureOverride(Size availableSize)
         {
             foreach (UIElement child in Children)
-                child.Measure(child is PageSurface ? new Size(Math.Max(0, reader._scroller.ViewportWidth), Math.Max(0, reader._scroller.ViewportHeight)) : new Size(double.PositiveInfinity, double.PositiveInfinity));
+                // A field has the room that it has on the page. In a wider one, the words would not follow the place where someone types.
+                child.Measure(reader._typing is { Field: not null } typing && ReferenceEquals(child, typing.Box) ? new Size(typing.Area.Width * reader._scale, typing.Area.Height * reader._scale) : child is PageSurface ? new Size(Math.Max(0, reader._scroller.ViewportWidth), Math.Max(0, reader._scroller.ViewportHeight)) : new Size(double.PositiveInfinity, double.PositiveInfinity));
             // A page that was made as wide as the window may be a part of a pixel wider, which is nothing to scroll.
             return new Size(reader._extentWidth <= reader._scroller.ViewportWidth + 2 ? 0 : reader._extentWidth, reader._extentHeight);
         }

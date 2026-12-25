@@ -69,6 +69,14 @@ public sealed record PageText(string Text, RectD[] Areas)
         return point.X > Areas[letter].Middle.X != toTheLeft ? letter + 1 : letter;
     }
 
+    /// <summary>The same for the first press. Beside a title in the middle of the page, that title is meant and not the line below it.</summary>
+    public int? StartAt(PointD point)
+    {
+        if (At(point, 3) is null && Enumerable.Range(0, Areas.Length).Where(i => !Areas[i].IsEmpty && point.Y > Areas[i].Top && point.Y < Areas[i].Bottom).ToList() is { Count: > 0 } level)
+            point = point with { X = level.Select(i => Math.Clamp(point.X, Areas[i].Left, Areas[i].Right)).MinBy(x => Math.Abs(x - point.X)) };
+        return PlaceAt(point);
+    }
+
     public (int Start, int Length) WordAt(int index)
     {
         if (Text.Length == 0)
@@ -76,11 +84,13 @@ public sealed record PageText(string Text, RectD[] Areas)
         index = Math.Clamp(index, 0, Text.Length - 1);
         bool IsWord(char c) => char.IsLetterOrDigit(c) || c is '_' or '\'' or '\u2019' || char.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark;
         int start = index, end = index + 1;
-        if (!IsWord(Text[index]))
+        // A number is one word with its points and commas.
+        bool IsInNumber(int at) => at > 0 && at + 1 < Text.Length && Text[at] is '.' or ',' && char.IsAsciiDigit(Text[at - 1]) && char.IsAsciiDigit(Text[at + 1]);
+        if (!IsWord(Text[index]) && !IsInNumber(index))
             return (index, 1);
-        while (start > 0 && IsWord(Text[start - 1]))
+        while (start > 0 && (IsWord(Text[start - 1]) || IsInNumber(start - 1)))
             start--;
-        while (end < Text.Length && IsWord(Text[end]))
+        while (end < Text.Length && (IsWord(Text[end]) || IsInNumber(end)))
             end++;
         return (start, end - start);
     }
@@ -150,6 +160,38 @@ public sealed record PageText(string Text, RectD[] Areas)
 
     /// <summary>The words of the page and where they are, for writing them again.</summary>
     public IEnumerable<(string Text, RectD Area)> Words() => WordPlaces().Select(word => (Text.Substring(word.Start, word.Length), word.Area));
+
+    /// <summary>
+    /// What somebody means who draws around text to black it out. Words that are hit are covered as a whole, and lines that
+    /// it only just reaches into stay free, so that no half letters are left to be read.
+    /// </summary>
+    public IReadOnlyList<RectD> Cover(RectD area)
+    {
+        var near = WordPlaces().Where(word => word.Area.Touches(area) && Math.Min(word.Area.Right, area.Right) - Math.Max(word.Area.Left, area.Left) > Math.Min(1, 0.3 * word.Area.Width)).Select(word => word.Area).ToList();
+        double Share(RectD word) => (Math.Min(word.Bottom, area.Bottom) - Math.Max(word.Top, area.Top)) / word.Height;
+        // Text that goes up the page has words that are higher than the area. It is hit wherever it is touched.
+        var hit = near.Where(word => Share(word) >= 0.3 || word.Height > 1.5 * word.Width).ToList();
+        if (hit.Count == 0)
+            hit = near;
+        if (hit.Count == 0)
+            return [area];
+        var main = area;
+        foreach (var word in near.Except(hit))
+            main = word.Middle.Y < area.Middle.Y ? main with { Top = Math.Max(main.Top, word.Bottom + 0.2) } : main with { Bottom = Math.Min(main.Bottom, word.Top - 0.2) };
+        if (main.Bottom <= main.Top)
+            main = area;
+        var lines = new List<RectD>();
+        foreach (var word in hit.OrderBy(word => word.Middle.Y))
+            if (lines.Count > 0 && word.Middle.Y < lines[^1].Bottom && word.Middle.Y > lines[^1].Top)
+                lines[^1] = lines[^1].Union(word);
+            else
+                lines.Add(word);
+        main = main with { Top = Math.Min(main.Top, lines[0].Top - 0.5), Bottom = Math.Max(main.Bottom, lines.Max(line => line.Bottom) + 0.5) };
+        if (lines.Count == 1)
+            return [main with { Left = Math.Min(main.Left, lines[0].Left - 0.5), Right = Math.Max(main.Right, lines[0].Right + 0.5) }];
+        // Words that stand out at the side of several lines are covered by themselves.
+        return [main, .. lines.Where(line => line.Left < main.Left || line.Right > main.Right).Select(line => line.Grow(0.5))];
+    }
 
     internal IEnumerable<(int Start, int Length, RectD Area)> WordPlaces()
     {

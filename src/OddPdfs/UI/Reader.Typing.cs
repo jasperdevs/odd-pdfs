@@ -145,6 +145,9 @@ internal sealed partial class Reader
         }
     }
 
+    /// <summary>The keys go back to the text that is typed, or to the page when there is none.</summary>
+    public void GoOnTyping() => (_typing is { } typing ? typing.Box : KeyTarget).Focus();
+
     /// <summary>Whether it is new text, which the next one will look like.</summary>
     public bool TypesNewText => _typing is { Look: not null, Note: null };
 
@@ -164,7 +167,12 @@ internal sealed partial class Reader
         box.FontFamily = new FontFamily(Letters.FamilyOf(look.Kind));
         box.FontWeight = look.IsBold ? FontWeights.Bold : FontWeights.Normal;
         box.TextAlignment = look.Side switch { TextSide.Middle => TextAlignment.Center, TextSide.Right => TextAlignment.Right, _ => TextAlignment.Left };
-        box.Foreground = Paint(Ui.ToColor(written.Color));
+        var color = Ui.ToColor(written.Color);
+        box.Foreground = Paint(color);
+        // White words are for a dark place, and could not be seen in a white box.
+        bool isLight = 0.3 * color.R + 0.59 * color.G + 0.11 * color.B > 200;
+        box.Background = Paint(isLight ? Color.FromRgb(0x55, 0x55, 0x55) : Colors.White);
+        box.CaretBrush = Paint(isLight ? Colors.White : Colors.Black);
     }
 
     private void TypingKey(object sender, KeyEventArgs e)

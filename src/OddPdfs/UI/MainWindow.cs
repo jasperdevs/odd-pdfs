@@ -209,8 +209,12 @@ internal sealed partial class MainWindow : Window
             PlaceBelowHead();
         }
 
-        if (_start is not null)
-            _start.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        if (_start is null)
+            return;
+        // What was opened since then is in its list now.
+        if (shows && _start.Visibility != Visibility.Visible)
+            _start.Refresh();
+        _start.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // Where the panel goes up to the top, the tabs and the toolbar are beside it
@@ -520,10 +524,7 @@ internal sealed partial class MainWindow : Window
         view.Reader.EndTyping();
         view.Reader.FinishStrokes();
         await view.Panel.Marking;
-        // A comparison can be made again at any time. It is only worth a question when somebody worked on it.
-        if (view.IsOnlyToLookAt && !view.File.Document.CanUndo && view.File.MarkCount == 0)
-            return false;
-        return view.File.Document.IsUnsaved || view.File.MarkCount > 0;
+        return IsWorthSaving(view);
     }
 
     /// <summary>One question for all of them, when more than one was changed.</summary>

@@ -2,11 +2,11 @@
 - **Read.** Tabs, windows, search, thumbnails, links, and dark pages. Every file opens where you left it.
 - **Show and listen.** Full screen for a talk, and a voice of your computer that reads aloud.
 - **Arrange pages.** Drag them where they belong. Turn, delete, crop, extract, split, and merge. Copy pages into another file, or drag them onto its tab.
-- **Change what is there.** Click a line of text and type. Words without room go on in the next line, and what is below makes room. Numbers in a table keep their place. Give a line, some words, or a whole paragraph another color, size, or font, or drag it elsewhere. Move, replace, or remove pictures. Find a word and replace it everywhere.
+- **Change what is there.** Click a line of text and type. Words without room go on in the next line, and what is below makes room. Numbers in a table keep their place, and a row gets higher when its words need it. Give a line, some words, or a whole paragraph another color, size, or font, or drag it elsewhere. Move, replace, or remove pictures. Find a word and replace it everywhere.
 - **Add to all pages.** Page numbers, a header, a footer, or a watermark, with a preview. They come off again too.
 - **Fill in and sign.** Forms, and a signature that you draw, type, or take from a photo. Make fields where a form has none.
 - **Mark up.** Select text, and Copy and Highlight are right beside it. Highlight, draw, write in three fonts, stamp, and leave notes that other PDF readers show too. Add links and chapters.
-- **Black out.** What is under the black is gone from the file, not just covered.
+- **Black out.** What is under the black is gone from the file, not just covered. A word is covered as a whole, also when you only drag over a part of it.
 - **Make smaller.** See the pages and the new size before you decide.
 - **Search in scans.** The text in scanned pages is read on your computer.
 - **Pictures.** Pictures become a PDF, and pages become pictures.

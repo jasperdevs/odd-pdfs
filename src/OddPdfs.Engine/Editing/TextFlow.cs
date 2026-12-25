@@ -22,8 +22,15 @@ internal static class TextFlow
         text = string.Join(' ', text.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)).Normalize();
         text = Raised.Keep([.. line.Cells.Select(cell => cell.Text)], text);
         var (steps, below, move) = line.Problem == TextProblem.None
-            ? Plan(TextLines.List(edit, page, shape), shape, line, text, isEmpty, canMove ? (above, column, by) => TextRoom.Find(TextLines.List(edit, page, shape), TextLines.Read(edit.Get, edit.ChangeDict(page)).Drawings, shape, above, column, by) : null)
+            ? Plan(TextLines.List(edit, page, shape), shape, line, text, isEmpty, canMove ? Room : null)
             : ([(line, text, 0)], [], null);
+        TextRoom.Move? Room(TextLine above, (double, double) column, double by, bool isRow)
+        {
+            var (_, drawings, top) = TextLines.Read(edit.Get, edit.ChangeDict(page));
+            var lines = TextLines.List(edit, page, shape);
+            return isRow ? TextRoom.FindRow(lines, drawings, top.Data, shape, above, by) : TextRoom.Find(lines, drawings, shape, above, column, by);
+        }
+
         if (move is not null)
         {
             changed.Add(new Changed(double.NaN, double.NaN, move.Band.Union(move.After).Grow(1), move.After, "", move));
@@ -70,7 +77,7 @@ internal static class TextFlow
         };
     }
 
-    private static (List<(TextLine Line, string Text, int Cut)> Steps, List<(TextLine Like, double Across, string Text, double Start)> Below, TextRoom.Move? Move) Plan(IReadOnlyList<TextLine> lines, PageShape shape, TextLine line, string text, Func<RectD, bool> isEmpty, Func<TextLine, (double, double), double, TextRoom.Move?>? moves)
+    private static (List<(TextLine Line, string Text, int Cut)> Steps, List<(TextLine Like, double Across, string Text, double Start)> Below, TextRoom.Move? Move) Plan(IReadOnlyList<TextLine> lines, PageShape shape, TextLine line, string text, Func<RectD, bool> isEmpty, Func<TextLine, (double, double), double, bool, TextRoom.Move?>? moves)
     {
         var steps = new List<(TextLine, string, int)>();
         var below = new List<(TextLine, double, string, double)>();
@@ -83,7 +90,7 @@ internal static class TextFlow
         double down = line.IsMirrored ? 1 : -1;
         var alike = lines.Where(other => other.Problem == TextProblem.None && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.Size - line.Size) < 0.06 * line.Size).ToList();
         double Gap(TextLine from, TextLine to) => (to.Baseline - from.Baseline) * down;
-        TextLine? Next(TextLine from) => alike.Where(other => Gap(from, other) > 0.8 * line.Size && Gap(from, other) < 2.2 * line.Size && other.Start < from.End && other.End > from.Start).MinBy(other => Gap(from, other));
+        TextLine? Next(TextLine from) => from.HasFloor ? null : alike.Where(other => Gap(from, other) > 0.8 * line.Size && Gap(from, other) < 2.2 * line.Size && other.Start < from.End && other.End > from.Start).MinBy(other => Gap(from, other));
 
         // The first line of a paragraph often starts further in, and the first line of a list further out.
         var next = Next(line);
@@ -98,13 +105,18 @@ internal static class TextFlow
         double limit = Math.Max(line.End, column.Max(other => other.End));
         // One long line does not make a column, and a table is none.
         var full = column.Append(line).Distinct().Where(other => other.End >= limit - 0.2 * (limit - start)).ToList();
-        bool isColumn = full.Count(other => other.Text.Length >= 25) >= 2 || full.Count(other => other.Text.Length >= 12 && other.Text.Contains(' ', StringComparison.Ordinal)) >= 4 || IsFull(Paragraph(line));
+        // Above or below another cell, the words are not a column.
+        bool isCell = !line.EndsAtEdge && column.Count(other => other.HasFloor) * 4 >= column.Count;
+        bool isColumn = !isCell && (full.Count(other => other.Text.Length >= 25) >= 2 || full.Count(other => other.Text.Length >= 12 && other.Text.Contains(' ', StringComparison.Ordinal)) >= 4 || IsFull(Paragraph(line)));
+        bool isRow = false;
         if (!isColumn)
         {
-            // As much empty paper as on the other side. In a table, the other cells never move.
+            // As much empty paper as on the other side. In a table, the row gets higher.
             limit = Math.Max(line.End, line.End + line.Room - (line.EndsAtEdge ? Math.Clamp(line.Margin, line.Size, 6 * line.Size) : 0.3 * line.Size));
-            if (!line.EndsAtEdge)
-                moves = null;
+            isRow = !line.EndsAtEdge;
+            // And no further than the other lines of the page go.
+            if (!isRow && lines.Where(other => other != line && other.EndsAtEdge && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && other.End > start + 0.6 * (limit - start)).Select(other => other.End).DefaultIfEmpty(limit).Max() is var most && most < limit)
+                limit = Math.Max(line.End, most);
         }
         else if (Paragraph(line) is var near && near.Count >= 3)
         {
@@ -167,7 +179,7 @@ internal static class TextFlow
             // Lines that have no empty paper get it when what is there moves down. It also moves when it would stand too close.
             if (left.Length == 0 && moves is not null && Math.Abs(line.Angle) < 0.1)
             {
-                TextRoom.Move? Down(int count) => moves(now, (Math.Min(start, line.Start), limit), count * step);
+                TextRoom.Move? Down(int count) => moves(now, (Math.Min(start, line.Start), limit), count * step, isRow);
                 var last = TextLines.AreaBelow(now, across, begin, limit, shape);
                 if (free >= 0 && (move = Down(added.Count) ?? (free > 0 ? Down(added.Count - free) : null)) is null)
                     break;
@@ -227,7 +239,7 @@ internal static class TextFlow
         double down = line.IsMirrored ? 1 : -1, size = line.Size;
         var alike = lines.Where(other => other.Problem == TextProblem.None && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.Size - size) < 0.06 * size).ToList();
         double Gap(TextLine from, TextLine to) => (to.Baseline - from.Baseline) * down;
-        TextLine? Next(TextLine from) => alike.Where(other => Gap(from, other) > 0.8 * size && Gap(from, other) < 1.9 * size && other.Start < from.End && other.End > from.Start).MinBy(other => Gap(from, other));
+        TextLine? Next(TextLine from) => from.HasFloor ? null : alike.Where(other => Gap(from, other) > 0.8 * size && Gap(from, other) < 1.9 * size && other.Start < from.End && other.End > from.Start).MinBy(other => Gap(from, other));
         double side = TextLines.SideOf(lines, line);
         // First what stands below each other at the same distance, and then what goes on from line to line.
         var block = Together((from, to, gap) => Math.Abs(Gap(from, to) - gap) <= 0.08 * size && Math.Abs(from.Start - to.Start) <= (side == 0 ? 4 * size : double.MaxValue));

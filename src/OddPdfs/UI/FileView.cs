@@ -128,6 +128,8 @@ internal sealed partial class FileView : Grid
 
         file.Said += Say;
         file.Changed += _ => StateChanged?.Invoke();
+        file.PageNow = () => Reader.CurrentPage;
+        file.WentTo += page => { if (!Reader.Sees(page)) Reader.JumpTo(page); };
         file.MarksChanged += () => StateChanged?.Invoke();
         Reader.Moved += () =>
         {

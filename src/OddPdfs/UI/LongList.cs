@@ -38,7 +38,7 @@ internal sealed class LongList : ScrollViewer
         _count = count;
         if (_on >= 0)
             _on += before;
-        if (before > 0 && VerticalOffset > 0)
+        if (before > 0 && (VerticalOffset > 0 || _on >= 0))
         {
             double to = VerticalOffset + before * _height;
             Fill(true, to);

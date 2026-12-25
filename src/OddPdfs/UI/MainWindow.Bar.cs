@@ -179,7 +179,10 @@ internal sealed partial class MainWindow
         _pageCount.Text = "/ " + view.File.PageCount.ToString(System.Globalization.CultureInfo.CurrentCulture);
     }
 
-    private void ShowTabs() => _tabs.Show([.. _views.Select(view => (view.File.Title, view.File.Document.Path, view.File.Document.IsUnsaved || view.File.MarkCount > 0))], Current is null ? -1 : _views.IndexOf(Current));
+    /// <summary>A comparison can be made again at any time. It only counts when somebody worked on it.</summary>
+    private static bool IsWorthSaving(FileView view) => view.File.MarkCount > 0 || view.File.Document.IsUnsaved && (!view.IsOnlyToLookAt || view.File.Document.CanUndo);
+
+    private void ShowTabs() => _tabs.Show([.. _views.Select(view => (view.File.Title, view.File.Document.Path, IsWorthSaving(view)))], Current is null ? -1 : _views.IndexOf(Current));
 
     /// <summary>Shows what can be done now.</summary>
     private void Update()

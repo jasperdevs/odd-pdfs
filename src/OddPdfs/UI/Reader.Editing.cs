@@ -290,6 +290,21 @@ internal sealed partial class Reader
             return;
         }
 
+        // What somebody added stands above the page. Words are typed right here, and the arrow moves everything else.
+        if (_tool == Tool.Edit && IsOnPage(page, at) && OwnAt(page, at) is { } own)
+        {
+            if (own.Kind == NoteKind.Text)
+            {
+                Choose(null);
+                TypeInto(own);
+                return;
+            }
+
+            Tool = Tool.Select;
+            PressedToSelect(page, at, p, 1);
+            return;
+        }
+
         if (_tool == Tool.Edit && LineToChange(page, at) is { } line)
         {
             Choose(null);
@@ -307,6 +322,8 @@ internal sealed partial class Reader
         else if (_tool == Tool.Edit && EditableOf(page) is { } editable && editable.Pictures.Any(picture => picture.Area.Contains(at) && IsWholePage(page, picture.Area)) && editable.Lines.All(line => line.Problem == TextProblem.Hidden))
             _file.Say(OpenFile.Explain(TextProblem.Hidden, ""));
     }
+
+    private Note? OwnAt(int page, PointD at) => NoteAt(page, at) is { Kind: NoteKind.Text or NoteKind.Picture or NoteKind.Ink or NoteKind.Rectangle or NoteKind.Oval or NoteKind.Line or NoteKind.Arrow } note ? note : null;
 
     private int CornerOf(int page, RectD area, Point p) => Array.FindIndex(Corners(ToView(area, PlaceInView(page), _scale)), corner => (corner - p).Length <= HandleSize);
 

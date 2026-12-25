@@ -52,6 +52,8 @@ public sealed record TextLine(string Text, RectD Area, double Size, double Angle
     internal bool EndsAtEdge { get; init; }
     /// <summary>The lines under it, or through it.</summary>
     internal IReadOnlyList<TextLines.Drawing> Rules { get; init; } = [];
+    /// <summary>Whether a line of a table, or the end of a frame, is right under it. Then nothing that stands lower goes on from it.</summary>
+    internal bool HasFloor { get; init; }
     /// <summary>How much paper is before it.</summary>
     internal double Margin { get; init; }
     internal double Start => Cells[0].Start;
@@ -130,7 +132,13 @@ public static partial class TextLines
     /// <summary>Lines, shapes, and pictures on the page itself, or a place that cuts what comes after it.</summary>
     /// <param name="Matrix">What its coordinates mean on the page.</param>
     /// <param name="Box">Where it is, as the file counts.</param>
-    internal sealed record Drawing(long Start, long End, double[] Matrix, RectD Box, bool IsClip);
+    internal sealed record Drawing(long Start, long End, double[] Matrix, RectD Box, bool IsClip)
+    {
+        /// <summary>Its level and upright edges that are long enough for a table, as the file counts.</summary>
+        public IReadOnlyList<RectD> Edges { get; init; } = [];
+        /// <summary>Whether its edges are drawn as lines, and it is not only filled with a color.</summary>
+        public bool IsLined { get; init; }
+    }
 
     /// <summary>A part of the page that may have other words for whoever can't see it.</summary>
     private sealed class Mark
@@ -187,6 +195,7 @@ public static partial class TextLines
             long start = 0, shapeStart = -1;
             bool cuts = false;
             var shape = new List<PointD>();
+            var edges = new List<RectD>();
             while (true)
             {
                 lexer.SkipSpace();
@@ -226,11 +235,18 @@ public static partial class TextLines
                     shape.Add(new PointD(x * now.Matrix[0] + y * now.Matrix[2] + now.Matrix[4], x * now.Matrix[1] + y * now.Matrix[3] + now.Matrix[5]));
                 }
 
-                void Drawn(bool isClip = false)
+                void Edge(PointD from, PointD to)
+                {
+                    if (Math.Min(Math.Abs(from.X - to.X), Math.Abs(from.Y - to.Y)) < 0.1 && Math.Max(Math.Abs(from.X - to.X), Math.Abs(from.Y - to.Y)) >= 4 && edges.Count < 100_000)
+                        edges.Add(RectD.Around(from, to));
+                }
+
+                void Drawn(bool isClip = false, bool isLined = false)
                 {
                     if (part.Name is null && shapeStart >= 0 && shape.Count > 0 && drawings.Count < 200_000)
-                        drawings.Add(new Drawing(shapeStart, lexer.Position, now.Matrix, new RectD(shape.Min(p => p.X), shape.Min(p => p.Y), shape.Max(p => p.X), shape.Max(p => p.Y)), isClip));
+                        drawings.Add(new Drawing(shapeStart, lexer.Position, now.Matrix, new RectD(shape.Min(p => p.X), shape.Min(p => p.Y), shape.Max(p => p.X), shape.Max(p => p.Y)), isClip) { Edges = [.. edges], IsLined = isLined });
                     shape.Clear();
+                    edges.Clear();
                     shapeStart = -1;
                 }
 
@@ -238,16 +254,20 @@ public static partial class TextLines
                 {
                     case "m" or "l":
                         Point(N(2), N(1));
+                        if (word == "l" && shape.Count > 1)
+                            Edge(shape[^2], shape[^1]);
                         break;
                     case "c" or "v" or "y":
                         for (int i = values.Count; i >= 2; i -= 2)
                             Point(N(i), N(i - 1));
                         break;
                     case "re":
-                        Point(N(4), N(3));
+                        Point(N(4) + N(2), N(3));
                         Point(N(4) + N(2), N(3) + N(1));
                         Point(N(4), N(3) + N(1));
-                        Point(N(4) + N(2), N(3));
+                        Point(N(4), N(3));
+                        for (int i = 1; i <= 4; i++)
+                            Edge(shape[^i], shape[^(i % 4 + 1)]);
                         break;
                     case "W" or "W*":
                         cuts = true;
@@ -259,7 +279,7 @@ public static partial class TextLines
                         break;
                     case "S" or "s" or "f" or "F" or "f*" or "B" or "B*" or "b" or "b*":
                         // Drawn and cutting at once is too much to take apart.
-                        Drawn(cuts);
+                        Drawn(cuts, word is not ("f" or "F" or "f*"));
                         break;
                     case "BI":
                         Point(0, 0);
@@ -507,16 +527,28 @@ public static partial class TextLines
             }
 
             bool Begins(double along) => Enumerable.Range((int)Math.Round(along * 2) - 1, 3).Sum(place => begins.GetValueOrDefault(place)) >= 3;
+            var walls = Walls(drawings, direction.First().Show.Direction);
             foreach (var row in rows)
             {
                 for (int first = 0, i = 1; i <= row.Count; i++)
                 {
-                    if (i < row.Count && row[i].Along - row[i - 1].End < (Begins(row[i].Along) ? 0.7 : 1.2) * Math.Max(row[i].Size, row[i - 1].Size))
+                    if (i < row.Count && row[i].Along - row[i - 1].End < (Begins(row[i].Along) ? 0.7 : 1.2) * Math.Max(row[i].Size, row[i - 1].Size) && !IsWalled(row[i - 1], row[i]))
                         continue;
                     if (Make(row[first..i], i < row.Count ? row[i].Along : double.PositiveInfinity, shape, direction, raised) is { } line)
                         lines.Add(line);
                     first = i;
                 }
+            }
+
+            // In a narrow table, the next cell is not further away than the next word.
+            bool IsWalled(Placed one, Placed next)
+            {
+                if (walls.Count == 0 || next.Along - one.End < 0.1 * next.Size)
+                    return false;
+                for (int at = (int)Math.Floor(one.End) - 1; at <= next.Along; at++)
+                    if (walls.TryGetValue(at, out var here) && here.Exists(wall => wall.Left > one.End - 0.05 * one.Size && wall.Right < next.Along + 0.05 * next.Size && wall.Low < next.Across + 0.05 * next.Size && wall.High > next.Across + 0.5 * next.Size))
+                        return true;
+                return false;
             }
         }
 
@@ -542,6 +574,33 @@ public static partial class TextLines
                 if ((long)lines.Count * drawings.Count < 40_000_000)
                     lines[i] = WithDrawings(lines[i], drawings, shape);
         return [.. lines.OrderBy(line => Math.Round(line.Area.Top)).ThenBy(line => line.Area.Left)];
+    }
+
+    /// <summary>The upright lines between the cells of tables, by where they are along the text.</summary>
+    private static Dictionary<int, List<(double Left, double Right, double Low, double High)>> Walls(List<Drawing> drawings, (double X, double Y) direction)
+    {
+        var walls = new Dictionary<int, List<(double, double, double, double)>>();
+        var (ux, uy) = direction;
+        foreach (var drawing in drawings)
+        {
+            if (drawing.IsClip)
+                continue;
+            foreach (var edge in Math.Min(drawing.Box.Width, drawing.Box.Height) <= 3 ? [drawing.Box] : drawing.IsLined ? drawing.Edges : [])
+                Add(edge);
+        }
+
+        return walls;
+
+        void Add(RectD box)
+        {
+            PointD Turn(double x, double y) => new(x * ux + y * uy, y * ux - x * uy);
+            var (one, other) = (Turn(box.Left, box.Top), Turn(box.Right, box.Bottom));
+            var (left, right, low, high) = (Math.Min(one.X, other.X), Math.Max(one.X, other.X), Math.Min(one.Y, other.Y), Math.Max(one.Y, other.Y));
+            if (right - left > 3 || high - low < 4)
+                return;
+            int at = (int)Math.Floor(left);
+            (walls.TryGetValue(at, out var here) ? here : walls[at] = []).Add((left, right, low, high));
+        }
     }
 
     /// <summary>Puts small letters above or below a line, such as in "2nd", into the row of the word that they belong to.</summary>
@@ -623,10 +682,20 @@ public static partial class TextLines
         var rules = new List<Drawing>();
         var beside = new List<RectD>();
         double next = line.End + line.Room, size = line.Size;
+        bool hasFloor = false;
         foreach (var drawing in drawings)
         {
             if (drawing.IsClip || drawing.Box.Left > row.Right || drawing.Box.Right < row.Left || drawing.Box.Top > row.Bottom || drawing.Box.Bottom < row.Top)
                 continue;
+            foreach (var edge in drawing.Edges)
+            {
+                var one = Seen(line, edge);
+                if (one.Width > one.Height)
+                    hasFloor |= one.Top < -0.15 * size && one.Top > -1.5 * size && one.Left < line.Start + 0.1 * size && one.Right > line.End - 0.1 * size && one.Width > Math.Max(2 * size, line.End - line.Start + 0.6 * size);
+                else if (drawing.IsLined && one.Left > line.End - 0.1 * size && one.Top < 0.1 * size && one.Bottom > 0.5 * size)
+                    next = Math.Min(next, one.Left);
+            }
+
             var at = Seen(line, drawing.Box);
             if (at.Top > size || at.Bottom < -0.4 * size)
                 continue;
@@ -646,6 +715,8 @@ public static partial class TextLines
         // What meets the lines of its neighbors is the edge of a cell, and that stays where it is.
         rules.RemoveAll(rule => Seen(line, rule.Box).Grow(0.05 * size) is var at && beside.Exists(other => other.Left < at.Right && at.Left < other.Right && other.Top < at.Bottom && at.Top < other.Bottom));
 
+        if (hasFloor)
+            line = line with { HasFloor = true };
         // A color behind the whole page ends where the page does.
         return next < line.End + line.Room - 1 ? line with { Rules = rules, Room = Math.Max(0, next - line.End), EndsAtEdge = false } : rules.Count > 0 ? line with { Rules = rules } : line;
     }
@@ -749,7 +820,7 @@ public static partial class TextLines
     internal static double? EndOf(TextLine line, string text, int length)
     {
         var cells = line.Cells;
-        var (first, last, from, to) = Different(cells, text);
+        var (first, last, from, to) = ToChange(cells, text);
         try
         {
             if (length <= from)
@@ -787,6 +858,29 @@ public static partial class TextLines
             to -= cells[--last].Text.Length;
         return (first, last, from, to);
     }
+
+    /// <summary>The same, and the rest of a word too when its new letters are not in its font. A word in two fonts looks broken.</summary>
+    private static (int First, int Last, int From, int To) ToChange(IReadOnlyList<Cell> cells, string text)
+    {
+        var (first, last, from, to) = Different(cells, text);
+        string added = text[from..to];
+        if (added.Length == 0 || !cells.Any(cell => cell.IsBase))
+            return (first, last, from, to);
+        var font = HostOf(cells, first, last, added).Show.Font!;
+        var words = added.Split(' ');
+        bool IsPart(Cell cell) => cell.IsBase && !string.IsNullOrWhiteSpace(cell.Text) && ReferenceEquals(cell.Show?.Font, font);
+        var (one, other, begin, end) = (first, last, from, to);
+        if (words[0].Length > 0 && !HasAll(font, words[0]))
+            while (one > 0 && IsPart(cells[one - 1]))
+                begin -= cells[--one].Text.Length;
+        if (words[^1].Length > 0 && !HasAll(font, words[^1]))
+            while (other < cells.Count && IsPart(cells[other]))
+                end += cells[other++].Text.Length;
+        // A word that looks different in the middle stays as it is.
+        return one > 0 && !string.IsNullOrWhiteSpace(cells[one - 1].Text) && one < first || other < cells.Count && !string.IsNullOrWhiteSpace(cells[other].Text) && other > last ? (first, last, from, to) : (one, other, begin, end);
+    }
+
+    private static bool HasAll(PageFont font, string word) => word.EnumerateRunes().All(rune => Rune.IsWhiteSpace(rune) || OwnCode(font, Raised.Is(rune) ? Raised.Read(rune).Letter : rune.ToString()) is not null);
 
     /// <summary>The new letters look like those that they replace, or like the ones before them. After the dot of a list they look like what follows.</summary>
     private static (Show Show, double Start, double End) HostOf(IReadOnlyList<Cell> cells, int first, int last, string added)
@@ -913,7 +1007,7 @@ public static partial class TextLines
         var now = lines.Find(other => other.Text == line.Text && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Cells[0].Start - line.Cells[0].Start) < 0.01)
             ?? throw new TextProblemException(TextProblem.Unsafe);
         var cells = now.Cells;
-        var (first, last, from, to) = Different(cells, text);
+        var (first, last, from, to) = ToChange(cells, text);
         if (first == last && from == to)
             return new TextChange(now.Area, false, false);
         string added = text[from..to];
@@ -1097,10 +1191,23 @@ public static partial class TextLines
         PageFont? other = null;
         var drawn = new Dictionary<string, PageFont>(StringComparer.Ordinal);
         var pieces = new List<Piece>();
+        // A word is in one font. When its own does not have all the letters, another one has them all.
+        bool isElsewhere = false, isStart = true;
+        int at = 0;
         foreach (var rune in text.EnumerateRunes())
         {
+            bool isSpace = Rune.IsWhiteSpace(rune);
+            if (isStart && !isSpace)
+            {
+                string word = text[at..];
+                word = word[..(word.AsSpan().IndexOfAny(' ', '\u00A0', '\t') is >= 0 and var stop ? stop : word.Length)];
+                isElsewhere = !HasAll(font, word) && HasAll(other ??= PageFont.Standard(font), word);
+            }
+
+            isStart = isSpace;
+            at += rune.Utf16SequenceLength;
             var (letter, ratio, rise) = Raised.Is(rune) ? Raised.Read(rune) : (rune.ToString(), 1, 0);
-            if (OwnCode(font, letter) is { } own)
+            if ((!isElsewhere || isSpace) && OwnCode(font, letter) is { } own)
             {
                 Add(null, font, own, ratio, rise);
                 continue;
@@ -1113,8 +1220,8 @@ public static partial class TextLines
             }
 
             other ??= PageFont.Standard(font);
-            var from = other.CodeOf(letter) is null ? drawn.GetValueOrDefault(letter) ?? (drawn[letter] = PageFont.Drawn(letter) ?? throw new TextProblemException(TextProblem.MissingLetter, letter)) : other;
-            Add(from, from, from.CodeOf(letter)!.Value, ratio, rise);
+            var from = OwnCode(other, letter) is null ? drawn.GetValueOrDefault(letter) ?? (drawn[letter] = PageFont.Drawn(letter) ?? throw new TextProblemException(TextProblem.MissingLetter, letter)) : other;
+            Add(from, from, OwnCode(from, letter)!.Value, ratio, rise);
         }
 
         return pieces;
