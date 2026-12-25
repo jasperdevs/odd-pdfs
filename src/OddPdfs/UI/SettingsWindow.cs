@@ -383,7 +383,7 @@ internal sealed class SetupWindow : Window
         var body = new StackPanel { Margin = new Thickness(32, 16, 32, 0), Children = { logo, title, about, SettingRows.DarkPagesRow(), SettingRows.NameRow(),
             SettingRows.Card(Icons.Refresh, "Look for updates by itself", "Once a day, from GitHub. Nothing is installed without asking.", SettingRows.Switch(SettingsStore.Now.CheckForUpdates, on => SettingsStore.Now.CheckForUpdates = on)) } };
         if (SettingRows.OpenWithRow() is { } openWith)
-            body.Children.Add(openWith);
+            body.Children.Insert(body.Children.Count - 1, openWith);
         var done = WindowParts.Answer("Start", Close, does: true, cancels: true);
         done.IsDefault = true;
         var layout = new DockPanel { Children = { WindowParts.Footer(null, done).Docked(Dock.Bottom), body } };

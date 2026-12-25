@@ -6,7 +6,7 @@ OddPDFs itself is under the [GPL 3.0](LICENSE). It is made with the parts below,
 | --- | --- | --- | --- | --- |
 | [PDFium 162.0.8230](https://pdfium.googlesource.com/pdfium/) | draws and reads pages | all | BSD-3-Clause and Apache-2.0, with parts under the licenses below | The PDFium Authors |
 | [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) | PDFium, built for every system | all | MIT and Apache-2.0 | Benoît Blanchon |
-| [OddSnap](https://github.com/jasperdevs/oddsnap) | the look of the windows, and the Toolkit for Linux and macOS | all | GPL-3.0 | jasperdevs |
+| [OddSnap](https://github.com/jasperdevs/odd-snap) | the look of the windows, and the Toolkit for Linux and macOS | all | GPL-3.0 | jasperdevs |
 | [StbImageSharp 2.30.16](https://github.com/StbSharp/StbImageSharp) | reads pictures | all | Public domain (Unlicense) or MIT | StbSharp, after stb by Sean Barrett |
 | [StbImageWriteSharp 1.16.7](https://github.com/StbSharp/StbImageWriteSharp) | writes pictures | all | Public domain | StbSharp, after stb by Sean Barrett |
 | [Velopack 0.0.1298](https://github.com/velopack/velopack) | setup and updates | all | MIT | Velopack Ltd., Caelan Sayler |

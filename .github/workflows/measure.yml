@@ -1,0 +1,26 @@
+name: Measure
+
+# Started by hand: OddPDFs next to OddSnap on the same machine.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dotnet tool install -g vpk --version 0.0.1298
+          ./scripts/windows/pack.ps1 win-x64 dist
+          gh release download --repo jasperdevs/odd-snap --pattern App-OddSnap-Setup-x64.exe --dir other
+          ./scripts/windows/measure.ps1 -Setup (Resolve-Path dist/App-OddPDFs-Setup-x64.exe) -Other (Resolve-Path other/App-OddSnap-Setup-x64.exe)

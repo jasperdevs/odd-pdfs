@@ -26,6 +26,7 @@ public partial class App : Application
         PrepareInstall(install);
         install.Run();
         _arguments = TakeOptions(args);
+        SelfCheck.Mark("main");
         // Before anything is drawn: when the app runs already, this one only hands over its files.
         if (!OneInstance.Start([.. _arguments.Select(Full)], files => Current?.Dispatcher.BeginInvoke(() => (Current as App)?.OpenFiles(files))))
             return;
@@ -93,6 +94,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        SelfCheck.Mark("system");
         base.OnStartup(e);
         if (OnlyHasResources)
             return;
@@ -113,9 +115,12 @@ public partial class App : Application
         if (isNewHere && !ChecksItself)
             new SetupWindow().ShowDialog();
 
+        SelfCheck.Mark("look");
         _window = new OddPdfs.UI.MainWindow();
+        SelfCheck.Mark("window");
         _window.Closed += (_, _) => Shutdown();
         _window.Show();
+        SelfCheck.Mark("shown");
         WatchSystem(OpenFiles);
         _ = StartAsync(isNewHere);
     }
@@ -135,6 +140,7 @@ public partial class App : Application
 
         if (_arguments.Length > 0)
             await window.OpenAsync(_arguments);
+        SelfCheck.Mark("opened");
         if (ChecksItself)
         {
             await SelfCheck.RunAsync(window, _arguments);

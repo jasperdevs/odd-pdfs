@@ -39,6 +39,9 @@ function Invoke-App([string[]] $arguments, [int] $expected = 0) {
 
 $run = Start-Process $Setup -ArgumentList '--silent' -Wait -PassThru
 if ($run.ExitCode -ne 0 -or -not (Test-Path $program)) { throw "Setup ended with $($run.ExitCode)." }
+# Silent as it was, setup doesn't start it.
+Stop-App
+Start-Process $program
 Start-Sleep 12
 ./scripts/screen.ps1 (Join-Path $Pictures '1-first-start.png')
 Stop-App
