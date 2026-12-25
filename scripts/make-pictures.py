@@ -585,6 +585,7 @@ def scenes():
     """What is in each picture. A window reaches over the lower edge, so that it can be larger."""
     behind = (backdrop(W, H, (1010, 250, 1050, 14)),)
     page = lambda shot, more="": [*behind, window(shot, 60, 64, 1.125), more]
+    full = lambda shot: f'<img style="position:absolute;inset:0;width:{W}px;height:{H}px;object-fit:cover" src="{data(SHOTS / (shot + ".png"))}">'
     small = lambda shot, title, x, y, scale, above_another=False: window(shot, x, y, scale, title, above_another=above_another)
     return {
         "tabs": page("mac-dark-tabs"),
@@ -613,6 +614,14 @@ def scenes():
         "scripts": page("mac-dark-scripts"),
         "pictures-to-pdf": page("mac-dark-pictures-to-pdf"),
         "pdf-to-pictures": page("mac-dark-pdf-to-pictures", small("mac-dark-pdf-to-pictures-dialog", "Save pages as pictures", 330, 200, 1.3, True)),
+        "change-text": page("mac-dark-change-text"),
+        "stamps": page("mac-dark-stamps"),
+        "crop": page("mac-dark-crop"),
+        "compare": page("mac-dark-compare"),
+        "read-aloud": page("mac-dark-read-aloud"),
+        "full-screen": [behind[0], full("mac-dark-full-screen-show")],
+        "page-numbers": [*behind, small("mac-dark-page-numbers-dialog", "Page numbers", 200, 90, 1.25)],
+        "to-word": page("mac-dark-to-word", small("mac-dark-to-word-dialog", "Export", 330, 230, 1.4, True)),
         "print": page("mac-dark-print", small("mac-dark-print-dialog", "Print", 330, 150, 1.3, True)),
     }
 
@@ -644,11 +653,13 @@ def save(image, path, quality=88, most=118_000):
 
 # The names are those of the website, and what the list of the tour says is what the README calls them.
 NAMES = {
-    "Read": {"tabs": "Tabs", "search": "Search", "contents": "Contents and links", "dark-pages": "Dark pages", "remembers": "Remembers the page", "two-pages": "Two pages at once"},
-    "Pages": {"reorder": "Move pages", "merge": "Merge files", "split": "Split a file", "turn": "Turn and delete", "insert": "Add pages", "extract": "Take pages out"},
-    "Write": {"highlight": "Highlight and underline", "draw": "Draw", "text": "Write on a page", "notes": "Notes", "forms": "Fill in forms", "sign": "Sign"},
+    "Read": {"tabs": "Tabs", "search": "Search", "contents": "Contents and links", "dark-pages": "Dark pages", "remembers": "Remembers the page", "two-pages": "Two pages at once",
+             "compare": "Compare two versions", "full-screen": "Full screen", "read-aloud": "Read aloud"},
+    "Pages": {"reorder": "Move pages", "merge": "Merge files", "split": "Split a file", "turn": "Turn and delete", "insert": "Add pages", "extract": "Take pages out",
+              "crop": "Crop", "page-numbers": "Page numbers"},
+    "Write": {"change-text": "Change the text", "highlight": "Highlight and underline", "draw": "Draw", "text": "Write on a page", "stamps": "Stamps", "notes": "Notes", "forms": "Fill in forms", "sign": "Sign"},
     "Protect": {"black-out": "Black out for real", "password": "Passwords", "signed": "Careful with signed files", "scripts": "Scripts never run"},
-    "Convert": {"smaller": "Make files smaller", "scans": "Search scanned pages", "pictures-to-pdf": "Pictures to PDF", "pdf-to-pictures": "PDF to pictures", "print": "Print"},
+    "Convert": {"smaller": "Make files smaller", "scans": "Search scanned pages", "to-word": "PDF to Word", "pictures-to-pdf": "Pictures to PDF", "pdf-to-pictures": "PDF to pictures", "print": "Print"},
 }
 README = ROOT / "assets/readme"
 

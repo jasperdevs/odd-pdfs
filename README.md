@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Read, sign, rearrange, shrink, and black out PDFs on your own computer.
+  Read, sign, change, rearrange, and black out PDFs on your own computer.
   <br />
   OddPDFs is fast, free, open source, and modern. No account, no ads, no uploads.
   <br />
@@ -32,7 +32,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/tour.webp" alt="A tour of 20 features of OddPDFs" width="100%" />
+  <img src="assets/readme/tour.webp" alt="A tour of the features of OddPDFs" width="100%" />
 </p>
 
 <p align="center">
@@ -121,10 +121,14 @@ Searching scanned pages needs Tesseract, which is in the software manager of you
       <img src="assets/readme/features/two-pages.webp" alt="" width="100%" />
       <strong>Two pages at once</strong>
     </td>
+    <td width="33%" valign="top">
+      <img src="assets/readme/features/compare.webp" alt="" width="100%" />
+      <strong>Compare two versions</strong>
+    </td>
   </tr>
 </table>
 
-It also remembers where you were: close a long file, open it next week, and go on from the same page.
+It also remembers where you were: close a long file, open it next week, and go on from the same page. F11 shows one page on the full screen, and a voice of your computer can read aloud.
 
 </details>
 
@@ -151,10 +155,18 @@ It also remembers where you were: close a long file, open it next week, and go o
       <img src="assets/readme/features/extract.webp" alt="" width="100%" />
       <strong>Take pages out</strong>
     </td>
+    <td width="33%" valign="top">
+      <img src="assets/readme/features/crop.webp" alt="" width="100%" />
+      <strong>Crop</strong>
+    </td>
+    <td width="33%" valign="top">
+      <img src="assets/readme/features/page-numbers.webp" alt="" width="100%" />
+      <strong>Page numbers and watermarks</strong>
+    </td>
   </tr>
 </table>
 
-You can also add pages from another PDF or a photo, and split a long file into several smaller ones.
+You can also add pages from another PDF or a photo, and split a long file into several smaller ones. Headers and footers go on all pages at once, and several pages fit on one sheet, also as a booklet.
 
 </details>
 
@@ -178,9 +190,19 @@ You can also add pages from another PDF or a photo, and split a long file into s
   </tr>
   <tr>
     <td width="33%" valign="top">
+      <img src="assets/readme/features/change-text.webp" alt="" width="100%" />
+      <strong>Change the text</strong>
+    </td>
+    <td width="33%" valign="top">
+      <img src="assets/readme/features/stamps.webp" alt="" width="100%" />
+      <strong>Stamps</strong>
+    </td>
+    <td width="33%" valign="top">
       <img src="assets/readme/features/notes.webp" alt="" width="100%" />
       <strong>Notes</strong>
     </td>
+  </tr>
+  <tr>
     <td width="33%" valign="top">
       <img src="assets/readme/features/forms.webp" alt="" width="100%" />
       <strong>Fill in forms</strong>
@@ -191,6 +213,9 @@ You can also add pages from another PDF or a photo, and split a long file into s
     </td>
   </tr>
 </table>
+
+Click a line and type over it, or replace a word everywhere. Move and replace pictures, and add links, chapters, and form fields.
+
 </details>
 
 <details>
@@ -230,16 +255,21 @@ Scripts never run. A PDF can have programs inside, and OddPDFs leaves them alone
       <img src="assets/readme/features/scans.webp" alt="" width="100%" />
       <strong>Search scanned pages</strong>
     </td>
+    <td width="33%" valign="top">
+      <img src="assets/readme/features/to-word.webp" alt="" width="100%" />
+      <strong>PDF to Word</strong>
+    </td>
   </tr>
 </table>
 
-Photos become a PDF with a page for each, and any page can be saved as a picture. Printing takes all pages or just some, with your highlights and notes in place.
+Photos become a PDF with a page for each, and any page can be saved as a picture. Text goes into a Word document, Markdown, or plain text, and tables go into a spreadsheet. Printing takes all pages or just some, with your highlights and notes in place.
 
 </details>
 
 What it does not do:
 
-- **Change the text that is there.** You can write on a page, but not rewrite what is already on it.
+- **Move a whole paragraph over.** You can change a line, but the next lines stay where they are. Some lines can't be changed, and OddPDFs says why.
+- **Make a Word file that looks the same.** You get the text, headings, tables, and pictures, in one column and simpler than the page.
 - **Sign with a certificate.** It puts your signature on the page. It does not make the kind that a computer can check.
 - **Run scripts in forms.** Fields that fill in or add up by themselves stay as they are.
 - **Talk to screen readers on Mac and Linux.** On Windows every button has a name that they can read. On the other two they find nothing yet.

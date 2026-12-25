@@ -11,7 +11,7 @@
     ["c.black", ["yes"], ["no", "c.paid"], ["partly", "c.test"], ["yes"], ["yes"], ["yes"]],
     ["c.scans", ["yes"], ["no", "c.paid"], ["partly", "c.test"], ["yes"], ["partly", "c.server"], [null, "c.unknown"]],
     ["c.smaller", ["yes"], ["no", "c.paid"], [null, "c.unknown"], ["yes"], ["yes"], ["yes"]],
-    ["c.edit", ["no"], ["no", "c.paid"], ["partly", "c.test"], ["yes"], ["yes"], ["no"]],
+    ["c.edit", ["yes"], ["no", "c.paid"], ["partly", "c.test"], ["yes"], ["yes"], ["no"]],
     ["c.open", ["yes"], ["no"], ["yes"], ["no"], ["partly", "c.core"], ["no"]]
   ],
   "notes": [

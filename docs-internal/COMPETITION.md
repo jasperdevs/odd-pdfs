@@ -81,11 +81,10 @@ Every claim links to the page it came from. "Unverified" means I could not find 
 
 ## 5. Editing existing text in free tools
 
-It works badly, and leaving it out is honest.
+It works badly in most of them. OddPDFs changes one line at a time, and says so when it can't. It does not guess at paragraphs.
 - PDFgear, the best free one: a longer replacement word caused "awkward line breaks and overlapping text" that stayed after saving; it only worked cleanly on a simple PDF made from Word ([PCWorld](https://www.pcworld.com/article/3302187/pdfgear-review.html)).
 - LibreOffice Draw imports each line as its own text box, swaps missing fonts and lets text run off the page; a bug asking for a proper fix was closed as won't-fix ([Ask LibreOffice](https://ask.libreoffice.org/t/pdf-text-editing-issue-all-sentences-imported-as-separate-text-boxes/129870), [bug 157292](https://www.libreoffice.org/bugzilla/show_bug.cgi?id=157292)).
 - Okular, Xournal++ and PDF Arranger do not edit existing text at all ([It's FOSS](https://itsfoss.com/pdf-editors-linux/)).
 - Foxit and Master PDF Editor keep text editing for the paid version ([foxit.com](https://www.foxit.com/pdf-reader/), [code-industry.net](https://code-industry.net/free-pdf-editor/)).
 - Stirling-PDF's text editing quality: not checked.
 
-Suggested wording for the app: "OddPDFs does not rewrite existing text. Add text on top, or cover and retype."

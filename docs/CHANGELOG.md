@@ -1,11 +1,16 @@
 ### New
-- **Read.** Tabs, search, thumbnails, outline, links, and dark pages. Every file opens where you left it.
-- **Arrange pages.** Drag them where they belong. Turn, delete, extract, split, and merge, and add pages from other PDFs and pictures.
-- **Fill in and sign.** Forms, and a signature that you draw, type, or take from a photo.
-- **Mark up.** Highlight, draw, write, and leave notes that other PDF readers show too.
+- **Read.** Tabs, windows, search, thumbnails, links, and dark pages. Every file opens where you left it.
+- **Show and listen.** Full screen for a talk, and a voice of your computer that reads aloud.
+- **Arrange pages.** Drag them where they belong. Turn, delete, crop, extract, split, and merge, and add pages from other PDFs and pictures.
+- **Change what is there.** Click a line of text and type. Move, replace, or remove pictures. Find a word and replace it everywhere.
+- **Add to all pages.** Page numbers, a header, a footer, or a watermark, with a preview. They come off again too.
+- **Fill in and sign.** Forms, and a signature that you draw, type, or take from a photo. Make fields where a form has none.
+- **Mark up.** Highlight, draw, write, stamp, and leave notes that other PDF readers show too. Add links and chapters.
 - **Black out.** What is under the black is gone from the file, not just covered.
 - **Make smaller.** See the pages and the new size before you decide.
 - **Search in scans.** The text in scanned pages is read on your computer.
 - **Pictures.** Pictures become a PDF, and pages become pictures.
+- **Word, text, and tables.** Save a PDF as a Word document, Markdown, plain text, or tables for a spreadsheet.
+- **Compare.** See two versions side by side, with a list of what changed.
 - **Password.** Lock a file, or take the password off when you know it.
 - **In the terminal too.** Type `oddpdfs` for all of this in a script.

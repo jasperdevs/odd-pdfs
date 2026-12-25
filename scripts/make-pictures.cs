@@ -95,6 +95,64 @@ IEnumerable<(string, Action<string>)> Scenes()
 #if !WPF
     yield return ("print", shown => With(["Bread recipes.pdf"], shown, (_, view) => { At(view, 0); ShowDialog(Printing.ForTest(view, ["Office", "Living room"]), shown + "-dialog"); }, panel: true));
 #endif
+#if !WPF
+    yield return ("change-text", shown => With(["Bread recipes.pdf"], shown, (window, view) =>
+    {
+        At(view, 0);
+        view.Reader.Tool = Tool.Edit;
+        Until(() => view.Reader.KnowsLinesOf(0), "the lines");
+        var line = view.File.Document.GetTextLines(0).Where(line => line.Problem == TextProblem.None).OrderBy(line => line.Area.Middle.Y).Skip(1).First();
+        Click((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(0, line.Area.Right - 1, line.Area.Middle.Y));
+    }));
+    yield return ("stamps", shown => With(["Application.pdf"], shown, (_, view) =>
+    {
+        At(view, 0);
+        StampDialog.Take(view, "Approved", "14 March 2026, Nora", "#137A3F");
+        Click((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(0, 300, 330));
+    }));
+    yield return ("crop", shown => With(["Trip to Lisbon.pdf"], shown, (_, view) =>
+    {
+        At(view, 0);
+        view.Reader.Tool = Tool.Crop;
+        Wait(100);
+        Drag((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(0, 24, 30), view.Reader.OnScreen(0, 200, 200), view.Reader.OnScreen(0, 396, 400));
+    }));
+    yield return ("compare", shown =>
+    {
+        string newer = Path.Combine(files, "Rental agreement, new.pdf");
+        File.Copy(Path.Combine(files, "Rental agreement.pdf"), newer, true);
+        With(["Rental agreement.pdf", "Rental agreement, new.pdf"], shown, (window, view) =>
+        {
+            Finish(view.ReplaceAllAsync("three months", "two months", false, true));
+            Question.AnswerInstead = (_, _, answers) => answers.Length - 1;
+            Finish(window.CompareAsync(window.Views[0], view));
+            Until(() => window.Current!.File.Title == "Changes.pdf", "the changes");
+            At(window.Current!, 1, Reader.FitWidth);
+        }, panel: true);
+    });
+    yield return ("read-aloud", shown =>
+    {
+        ReadingBar.SayInstead = (_, stop) => Task.Delay(-1, stop);
+        With(["A long night.pdf"], shown, (_, view) => { At(view, 3); view.ReadAloud(); Until(() => view.IsReading, "a voice"); }, height: 620);
+        ReadingBar.SayInstead = null;
+    });
+    yield return ("full-screen", shown => With(["Holiday photos.pdf"], shown, (window, view) =>
+    {
+        view.Reader.GoTo(1);
+        Press(window, Avalonia.Input.PhysicalKey.F11);
+        Until(() => view.Show is not null, "the full screen");
+        Wait(1200);
+        SaveSharp(view.Show!, shown + "-show");
+        Press(view.Show!, Avalonia.Input.PhysicalKey.Escape);
+        Wait(200);
+    }));
+#endif
+    yield return ("page-numbers", shown => With(["Report.pdf"], shown, (_, view) =>
+    {
+        At(view, 1);
+        ShowDialog(PageNumberDialog.ForTest(view), shown + "-dialog", wait: 1500);
+    }));
+    yield return ("to-word", shown => With(["Report.pdf"], shown, (_, view) => { At(view, 1); ShowDialog(ExportDialog.ForTest(view, OddPdfs.Engine.Export.ExportKind.Word), shown + "-dialog"); }, panel: true));
     yield return ("highlight", shown => With(["Rental agreement.pdf"], shown, (_, view) =>
     {
         At(view, 1);

@@ -17,6 +17,7 @@ jobs:
           - { on: ubuntu-latest, kind: others, only: three }
           - { on: windows-latest, kind: windows, only: three }
     runs-on: ${{ matrix.on }}
+    timeout-minutes: 25
     env:
       ODDPDFS_PICTURES_WORK: ${{ github.workspace }}/pictures
     steps:

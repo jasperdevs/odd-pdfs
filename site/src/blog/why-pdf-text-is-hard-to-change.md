@@ -42,7 +42,9 @@ Adobe Acrobat has it in its paid plans. PDFgear does it for free on Windows and 
 
 ## What OddPDFs does
 
-It does not change text that is already there. [OddPDFs](/) will let you write on a page, strike things out, and swap pages. It is our own app, and it is not out yet. If you need to rewrite a sentence, use one of the others.
+[OddPDFs](/) will change one line at a time. You click a line and type. If the new words are longer, the rest of the line moves over, and the app tells you when it runs into something. The lines after it stay where they are. When a line can't be changed, for example in a scan, it says why.
+
+It does not guess at paragraphs. To rewrite one, go back to the document it was made from. It is our own app, and it is not out yet.
 
 ## Questions
 
