@@ -400,26 +400,11 @@ public static partial class BlackOut
     /// <summary>Text and drawings without losing anything, photos as a JPEG, whichever is right for this page.</summary>
     internal static PdfStream Pack(PageImage image)
     {
-        var rgb = Pictures.Rgb(image);
-        bool gray = true;
-        for (int i = 0; i < rgb.Length && gray; i += 3)
-            gray = rgb[i] == rgb[i + 1] && rgb[i] == rgb[i + 2];
-        byte[] pixels = rgb;
-        if (gray)
-        {
-            pixels = new byte[rgb.Length / 3];
-            for (int i = 0; i < pixels.Length; i++)
-                pixels[i] = rgb[i * 3];
-        }
-
-        var exact = Pictures.Pack(pixels, image.Width, image.Height, gray ? 1 : 3, Pictures.About(image.Width, image.Height, gray ? "DeviceGray" : "DeviceRGB"));
-        if (exact.Length < 400_000)
-            return exact;
-        var jpeg = Pictures.ToJpeg(rgb, image.Width, image.Height, 3, 88);
-        if (jpeg.Length > exact.Length * 0.7)
-            return exact;
-        var dict = Pictures.About(image.Width, image.Height, "DeviceRGB");
-        dict["Filter"] = new PdfName("DCTDecode");
-        return new PdfStream(dict, jpeg);
+        var (data, parts, isPhoto) = PictureWork.Page(image.Pixels, image.Width, image.Height);
+        var dict = Pictures.About(image.Width, image.Height, parts == 1 ? "DeviceGray" : "DeviceRGB");
+        dict["Filter"] = new PdfName(isPhoto ? "DCTDecode" : "FlateDecode");
+        if (!isPhoto)
+            dict["DecodeParms"] = Pictures.Rows(image.Width, parts);
+        return new PdfStream(dict, data);
     }
 }

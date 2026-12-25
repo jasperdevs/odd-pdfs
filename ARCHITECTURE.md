@@ -4,6 +4,7 @@ One app for three systems, on the look of [OddSnap](https://github.com/jasperdev
 
 ```
 src/OddPdfs.Engine          everything about PDFs, without a window
+core                        the Rust engine: the heavy work with pictures
 src/OddPdfs.Commands        everything the app does as commands, without a window
 src/OddPdfs.Cli             the program for the terminal on Windows: one line that starts the commands
 cli/Odd.Commands            how a command looks and behaves in all Odd apps, copied from odd-suite and not changed here
@@ -32,6 +33,14 @@ Two halves that know the same file.
 - **`Editing`** has the changes: pages, fields, notes, pictures, black-out, smaller. They only use `Format`.
 
 `PdfDocument` puts them together and is what the app talks to.
+
+### In Rust
+
+`core/` does the work that took longest: opening, shrinking, and writing photos, and packing the pictures of blacked-out pages. `PictureWork` calls it. Everything around it is the family's shared start from [odd-suite](https://github.com/jasperdevs/odd-suite/tree/main/core): `border/` and `csharp/` are the same in every Odd app and not changed here, `engine/` is ours. `dotnet build` builds it too, so Rust has to be there. The numbers before and after are in [SPEED.md](docs-internal/SPEED.md), also for the parts that stay in C#.
+
+- One call does all of a job, because every call copies the picture.
+- A panic becomes an `EngineException`. A photo that Rust can't open goes to StbImageSharp, which also opens what is a little broken.
+- `PictureWorkTests` compares it with the C# code that it took over from, kept there for that.
 
 ### Saving
 

@@ -21,6 +21,9 @@
     <PackageReference Include="bblanchon.PDFium.Linux" Version="162.0.8230" />
     <PackageReference Include="bblanchon.PDFium.macOS" Version="162.0.8230" />
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
-    <PackageReference Include="StbImageWriteSharp" Version="1.16.7" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The Rust engine. Every project that starts imports core\csharp\Native.targets, which builds it. -->
+    <ProjectReference Include="..\..\core\csharp\Odd.Core\Odd.Core.csproj" />
   </ItemGroup>
 </Project>

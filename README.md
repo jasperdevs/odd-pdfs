@@ -288,7 +288,7 @@ OddPDFs is only in English so far. The texts are in [`src/OddPdfs/Localization`]
 
 ## Build from source
 
-You need the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) or newer. OddPDFs uses code from OddSnap, which comes along as a submodule.
+You need the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0) or newer, and [Rust](https://rustup.rs) 1.95 or newer. OddPDFs uses code from OddSnap, which comes along as a submodule.
 
 ```bash
 git clone --recurse-submodules --shallow-submodules https://github.com/jasperdevs/odd-pdfs.git

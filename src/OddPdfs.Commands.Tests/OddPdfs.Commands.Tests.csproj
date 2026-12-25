@@ -17,4 +17,5 @@
     <Compile Include="../OddPdfs.Engine.Tests/Samples.cs" Link="Samples.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <Import Project="..\..\core\csharp\Native.targets" />
 </Project>

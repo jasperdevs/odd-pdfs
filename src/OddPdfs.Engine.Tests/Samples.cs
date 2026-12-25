@@ -135,7 +135,7 @@ internal static class Samples
                 pixels[at + 2] = (byte)((x + y) * 200 / (width + height) + noise);
             }
 
-        return Pictures.ToJpeg(pixels, width, height, 3, 95);
+        return PictureWork.Jpeg(pixels, width, height, 3, 95);
     }
 
     public static PdfDocument Open(byte[] data, string? password = null) => PdfDocument.Open(new MemorySource(data), null, password);

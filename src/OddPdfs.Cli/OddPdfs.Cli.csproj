@@ -24,10 +24,11 @@
   <ItemGroup>
     <ProjectReference Include="../OddPdfs.Commands/OddPdfs.Commands.csproj" />
   </ItemGroup>
-  <!-- In the download it takes the PDFium of the app. -->
-  <Target Name="LeaveOutPdfium" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(BesideTheApp)' == 'true'">
+  <!-- In the download it takes PDFium and the Rust engine of the app. -->
+  <Target Name="LeaveOutEngines" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(BesideTheApp)' == 'true'">
     <ItemGroup>
-      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'pdfium.dll'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'pdfium.dll' or '%(Filename)%(Extension)' == 'odd_engine.dll'" />
     </ItemGroup>
   </Target>
+  <Import Project="..\..\core\csharp\Native.targets" />
 </Project>

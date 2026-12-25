@@ -1,0 +1,23 @@
+[package]
+name = "odd-engine"
+description = "The work with pictures: opening, making smaller, and packing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+name = "odd_engine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+odd-border = { path = "../border" }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+jpeg-encoder = { version = "0.7", features = ["simd"] }
+simd-adler32 = "0.3"
+zune-jpeg = "0.5"
+
+[lints]
+workspace = true

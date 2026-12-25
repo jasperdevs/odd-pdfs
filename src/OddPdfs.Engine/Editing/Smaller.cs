@@ -68,54 +68,56 @@ public static class Smaller
         if (width < 16 || height < 16 || (long)width * height > 200_000_000 || file.Resolve(dict.Get("ImageMask")) is true || dict.ContainsKey("Decode") || dict.ContainsKey("Mask")
             || (int)file.Number(dict.Get("BitsPerComponent"), 8) != 8 || picture.Length < 8192)
             return null;
-        byte[] pixels;
-        int parts;
-        try
-        {
-            var result = file.Decode(picture);
-            if (result.Left is null)
-            {
-                (pixels, parts) = Open(file, dict, result.Data, width, height);
-                if (parts == 0)
-                    return null;
-            }
-            else if (result.Left == "DCTDecode" && Pictures.ReadJpeg(result.Data) is { Parts: 1 or 3 } about && about.Width == width && about.Height == height)
-            {
-                parts = about.Parts;
-                pixels = ImageResult.FromMemory(result.Data, parts == 1 ? ColorComponents.Grey : ColorComponents.RedGreenBlue).Data;
-            }
-            else
-                return null;
-        }
-        catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
-        {
-            return null; // A picture that can't be opened stays as it is.
-        }
-
         double dpi = Math.Max(width / Math.Max(1, shownWidth), height / Math.Max(1, shownHeight)) * 72;
         int newWidth = width, newHeight = height;
         if (dpi > options.Dpi * 1.2)
         {
             newWidth = Math.Max(8, (int)Math.Round(width * options.Dpi / dpi));
             newHeight = Math.Max(8, (int)Math.Round(height * options.Dpi / dpi));
-            pixels = Resize(pixels, width, height, parts, newWidth, newHeight);
         }
 
-        var about2 = new PdfDict(dict) { ["Width"] = (long)newWidth, ["Height"] = (long)newHeight, ["BitsPerComponent"] = 8L };
-        about2.Remove("DecodeParms");
+        var about = new PdfDict(dict) { ["Width"] = (long)newWidth, ["Height"] = (long)newHeight, ["BitsPerComponent"] = 8L };
+        about.Remove("DecodeParms");
         PdfStream made;
-        bool isMask = shownWidth > 0 && parts == 1 && !dict.ContainsKey("SMask") && file.Name(dict.Get("ColorSpace")) == "DeviceGray" && !dict.ContainsKey("Intent") && picture.Dict.IsName("Filter", "FlateDecode");
-        if (isMask)
-            made = Pictures.Pack(pixels, newWidth, newHeight, 1, about2);
-        else
+        try
         {
-            var jpeg = Pictures.ToJpeg(pixels, newWidth, newHeight, parts, options.Quality);
-            int now = Pictures.ReadJpeg(jpeg)!.Parts;
-            about2["Filter"] = new PdfName("DCTDecode");
-            // Its own colors are still right when there are as many of them.
-            if (now != parts || file.Array(dict.Get("ColorSpace")) is { } space && file.Name(space[0]) == "Indexed")
-                about2["ColorSpace"] = new PdfName(now == 1 ? "DeviceGray" : "DeviceRGB");
-            made = new PdfStream(about2, jpeg);
+            var result = file.Decode(picture);
+            byte[]? pixels = null, photo = null;
+            int parts;
+            if (result.Left is null)
+            {
+                (pixels, parts) = Open(file, dict, result.Data, width, height);
+                if (parts == 0)
+                    return null;
+            }
+            else if (result.Left == "DCTDecode" && Pictures.ReadJpeg(result.Data) is { Parts: 1 or 3 } jpeg && jpeg.Width == width && jpeg.Height == height)
+            {
+                parts = jpeg.Parts;
+                photo = PictureWork.Photo(result.Data, width, height, parts, newWidth, newHeight, options.Quality);
+                // The other one also opens what is a little broken.
+                if (photo is null)
+                    pixels = ImageResult.FromMemory(result.Data, parts == 1 ? ColorComponents.Grey : ColorComponents.RedGreenBlue).Data;
+            }
+            else
+                return null;
+
+            if (pixels is not null && (newWidth, newHeight) != (width, height))
+                pixels = PictureWork.Resize(pixels, width, height, parts, newWidth, newHeight);
+            bool isMask = shownWidth > 0 && parts == 1 && !dict.ContainsKey("SMask") && file.Name(dict.Get("ColorSpace")) == "DeviceGray" && !dict.ContainsKey("Intent") && picture.Dict.IsName("Filter", "FlateDecode");
+            if (isMask)
+                made = Pictures.Pack(pixels!, newWidth, newHeight, 1, about);
+            else
+            {
+                about["Filter"] = new PdfName("DCTDecode");
+                // Its own colors are still right, because there are as many of them.
+                if (file.Array(dict.Get("ColorSpace")) is { } space && file.Name(space[0]) == "Indexed")
+                    about["ColorSpace"] = new PdfName(parts == 1 ? "DeviceGray" : "DeviceRGB");
+                made = new PdfStream(about, photo ?? PictureWork.Jpeg(pixels!, newWidth, newHeight, parts, options.Quality));
+            }
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+        {
+            return null; // A picture that can't be opened stays as it is.
         }
 
         return made.Length < picture.Length * 0.9 ? made : null;
@@ -153,39 +155,6 @@ public static class Smaller
 
         int parts = Parts(space);
         return parts > 0 && data.Length >= (long)count * parts ? (data, parts) : ([], 0);
-    }
-
-    /// <summary>Every new pixel is the average of all that it covers.</summary>
-    internal static byte[] Resize(byte[] from, int width, int height, int parts, int newWidth, int newHeight)
-    {
-        var to = new byte[newWidth * newHeight * parts];
-        double stepX = (double)width / newWidth, stepY = (double)height / newHeight;
-        Parallel.For(0, newHeight, new ParallelOptions { MaxDegreeOfParallelism = 4 }, y =>
-        {
-            Span<double> sum = stackalloc double[4];
-            double top = y * stepY, bottom = Math.Min(height, top + stepY);
-            for (int x = 0; x < newWidth; x++)
-            {
-                double left = x * stepX, right = Math.Min(width, left + stepX), weight = 0;
-                sum.Clear();
-                for (int sy = (int)top; sy < bottom; sy++)
-                {
-                    double wy = Math.Min(sy + 1, bottom) - Math.Max(sy, top);
-                    for (int sx = (int)left; sx < right; sx++)
-                    {
-                        double w = wy * (Math.Min(sx + 1, right) - Math.Max(sx, left));
-                        weight += w;
-                        int at = (sy * width + sx) * parts;
-                        for (int k = 0; k < parts; k++)
-                            sum[k] += from[at + k] * w;
-                    }
-                }
-
-                for (int k = 0; k < parts; k++)
-                    to[(y * newWidth + x) * parts + k] = (byte)Math.Clamp(sum[k] / weight + 0.5, 0, 255);
-            }
-        });
-        return to;
     }
 
     /// <summary>Packs what is not packed, or packed the old way, and keeps only one of things that are the same.</summary>

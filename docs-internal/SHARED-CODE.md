@@ -31,6 +31,8 @@ copies with our name and compiles those (`NameFiles` in `OddPdfs.Desktop.csproj`
 
 ## The commands
 
+`core/border` and `core/csharp` are copies from [odd-suite](https://github.com/jasperdevs/odd-suite/tree/main/core), too. `core/engine` is ours.
+
 `cli/Odd.Commands` is a copy from [odd-suite](https://github.com/jasperdevs/odd-suite), as its `cli/README.md` says. It is
 never changed here. A newer one is copied over it. `site/src/components/Commands.tsx` comes from there too, with our texts.
 

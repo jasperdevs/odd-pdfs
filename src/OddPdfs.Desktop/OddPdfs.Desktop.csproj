@@ -88,4 +88,5 @@
     <PackageReference Include="Velopack" Version="0.0.1298" />
   </ItemGroup>
 
+  <Import Project="..\..\core\csharp\Native.targets" />
 </Project>

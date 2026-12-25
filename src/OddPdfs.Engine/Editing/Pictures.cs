@@ -87,47 +87,13 @@ public static class Pictures
     /// <summary>Without losing anything. Each row says how it differs from what is around it, as in a PNG.</summary>
     internal static PdfStream Pack(byte[] pixels, int width, int height, int parts, PdfDict dict)
     {
-        int rowLength = width * parts;
-        var rows = new byte[(long)(rowLength + 1) * height];
-        Parallel.For(0, height, () => new byte[4][], (y, _, tries) =>
-        {
-            for (int i = 0; i < 4; i++)
-                tries[i] ??= new byte[rowLength];
-            var row = pixels.AsSpan(y * rowLength, rowLength);
-            var above = y > 0 ? pixels.AsSpan((y - 1) * rowLength, rowLength) : default;
-            long least = long.MaxValue;
-            int best = 0;
-            for (int kind = 0; kind < 4; kind++)
-            {
-                long sum = 0;
-                var tried = tries[kind];
-                for (int i = 0; i < rowLength && sum < least; i++)
-                {
-                    int left = i >= parts ? row[i - parts] : 0, up = y > 0 ? above[i] : 0, upLeft = y > 0 && i >= parts ? above[i - parts] : 0;
-                    int guess = kind switch { 0 => 0, 1 => left, 2 => up, _ => Closest(left, up, upLeft) };
-                    tried[i] = (byte)(row[i] - guess);
-                    sum += tried[i] < 128 ? tried[i] : 256 - tried[i];
-                }
-
-                if (sum < least)
-                    (least, best) = (sum, kind);
-            }
-
-            int to = y * (rowLength + 1);
-            rows[to] = (byte)(best == 3 ? 4 : best);
-            tries[best].CopyTo(rows, to + 1);
-            return tries;
-        }, _ => { });
         dict["Filter"] = new PdfName("FlateDecode");
-        dict["DecodeParms"] = new PdfDict { ["Predictor"] = 15L, ["Colors"] = (long)parts, ["BitsPerComponent"] = 8L, ["Columns"] = (long)width };
-        return new PdfStream(dict, Filters.Deflate(rows, System.IO.Compression.CompressionLevel.Optimal));
+        dict["DecodeParms"] = Rows(width, parts);
+        return new PdfStream(dict, PictureWork.Pack(pixels, width, height, parts));
     }
 
-    private static int Closest(int left, int up, int upLeft)
-    {
-        int guess = left + up - upLeft, a = Math.Abs(guess - left), b = Math.Abs(guess - up), c = Math.Abs(guess - upLeft);
-        return a <= b && a <= c ? left : b <= c ? up : upLeft;
-    }
+    /// <summary>Says that each row begins with how it is written.</summary>
+    internal static PdfDict Rows(int width, int parts) => new() { ["Predictor"] = 15L, ["Colors"] = (long)parts, ["BitsPerComponent"] = 8L, ["Columns"] = (long)width };
 
     /// <summary>A new page with this picture on it.</summary>
     public static PdfRef? AddPage(PdfFile.Edit edit, byte[] picture, PictureSheet sheet = PictureSheet.SameAsPicture)
@@ -193,7 +159,7 @@ public static class Pictures
         if (scale >= 1)
             return picture;
         int width = Math.Max(1, (int)(picture.Width * scale)), height = Math.Max(1, (int)(picture.Height * scale));
-        return new Raw(width, height, Smaller.Resize(picture.Rgba, picture.Width, picture.Height, 4, width, height), picture.Dpi * scale);
+        return new Raw(width, height, PictureWork.Resize(picture.Rgba, picture.Width, picture.Height, 4, width, height), picture.Dpi * scale);
     }
 
     // Reading what a picture says about itself
@@ -280,29 +246,12 @@ public static class Pictures
 
     // Writing pictures
 
-    public static byte[] ToPng(PageImage image)
-    {
-        using var output = new MemoryStream();
-        new StbImageWriteSharp.ImageWriter().WritePng(Rgb(image), image.Width, image.Height, StbImageWriteSharp.ColorComponents.RedGreenBlue, output);
-        return output.ToArray();
-    }
+    public static byte[] ToPng(PageImage image) => PictureWork.Png(Rgb(image), image.Width, image.Height, 3);
 
     /// <summary>With what can be seen through.</summary>
-    public static byte[] ToPng(Raw picture)
-    {
-        using var output = new MemoryStream();
-        new StbImageWriteSharp.ImageWriter().WritePng(picture.Rgba, picture.Width, picture.Height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, output);
-        return output.ToArray();
-    }
+    public static byte[] ToPng(Raw picture) => PictureWork.Png(picture.Rgba, picture.Width, picture.Height, 4);
 
-    public static byte[] ToJpeg(PageImage image, int quality = 90) => ToJpeg(Rgb(image), image.Width, image.Height, 3, quality);
-
-    internal static byte[] ToJpeg(byte[] pixels, int width, int height, int parts, int quality)
-    {
-        using var output = new MemoryStream();
-        new StbImageWriteSharp.ImageWriter().WriteJpg(pixels, width, height, parts == 1 ? StbImageWriteSharp.ColorComponents.Grey : StbImageWriteSharp.ColorComponents.RedGreenBlue, output, quality);
-        return output.ToArray();
-    }
+    public static byte[] ToJpeg(PageImage image, int quality = 90) => PictureWork.Jpeg(Rgb(image), image.Width, image.Height, 3, quality);
 
     internal static byte[] Rgb(PageImage image)
     {

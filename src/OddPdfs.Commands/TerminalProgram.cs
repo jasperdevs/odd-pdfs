@@ -54,12 +54,18 @@ public static partial class TerminalProgram
         });
     }
 
-    /// <summary>PDFium is there once, beside the app.</summary>
+    /// <summary>PDFium and the Rust engine are there once, beside the app.</summary>
     private static void ShareEngine(string folder)
     {
-        string file = Path.Combine(folder, "pdfium.dll");
-        if (File.Exists(file))
-            NativeLibrary.SetDllImportResolver(typeof(PdfDocument).Assembly, (name, assembly, path) => name.StartsWith("pdfium", StringComparison.OrdinalIgnoreCase) ? NativeLibrary.Load(file) : 0);
+        Share(typeof(PdfDocument).Assembly, "pdfium");
+        Share(typeof(Odd.Core.Engine).Assembly, "odd_engine");
+
+        void Share(System.Reflection.Assembly user, string library)
+        {
+            string file = Path.Combine(folder, library + ".dll");
+            if (File.Exists(file))
+                NativeLibrary.SetDllImportResolver(user, (name, assembly, path) => name.StartsWith(library, StringComparison.OrdinalIgnoreCase) ? NativeLibrary.Load(file) : 0);
+        }
     }
 
     /// <summary>Where the app keeps its settings. The same as in AppStoragePaths, which asks Velopack.</summary>

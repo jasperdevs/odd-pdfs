@@ -22,4 +22,5 @@
     <Content Include="../../samples/*.pdf" Link="samples/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <Import Project="..\..\core\csharp\Native.targets" />
 </Project>
