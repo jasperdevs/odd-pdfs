@@ -213,9 +213,9 @@ internal sealed class StampDialog : Dialog
             drawing.DrawText(shown, new Point(area.X + (area.Width - shown.Width) / 2, area.Y + middle - shown.Height / 2));
         }
 
-        Say(words, size, below.Length > 0 ? size * 0.78 : area.Height / 2);
+        Say(words, size, below.Length > 0 ? size * 0.75 : area.Height / 2);
         if (below.Length > 0)
-            Say(below, size * 0.42, area.Height - size * 0.56);
+            Say(below, size * 0.42, area.Height - size * 0.55);
     }
 
     private sealed class Preview : FrameworkElement

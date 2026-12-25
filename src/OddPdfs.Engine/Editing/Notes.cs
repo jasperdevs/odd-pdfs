@@ -306,7 +306,7 @@ public static class Notes
 
     /// <summary>How large <see cref="StampWords"/> makes it.</summary>
     public static (double Width, double Height) StampSize(string text, string below, double size) =>
-        (Math.Max(StampWidth(text, size), StampWidth(below, size * 0.42)) + size * 1.1, size * (below.Length > 0 ? 1.95 : 1.5));
+        (Math.Max(StampWidth(text, size), StampWidth(below, size * 0.42)) + size * 1.1, size * (below.Length > 0 ? 2.15 : 1.5));
 
     /// <summary>A word in a frame, as a rubber stamp leaves it, such as "Paid".</summary>
     /// <param name="below">A second line in small letters, such as a date and a name.</param>
@@ -325,9 +325,9 @@ public static class Notes
                 look.Append(CultureInfo.InvariantCulture, $"q 1 0 0 1 {N(x)} {N(y)} cm {path} f Q\n");
         }
 
-        Say(text, size, below.Length > 0 ? height - size * 1.12 : (height - size * 0.72) / 2);
+        Say(text, size, below.Length > 0 ? height - size * 1.1 : (height - size * 0.72) / 2);
         if (below.Length > 0)
-            Say(below, small, size * 0.42);
+            Say(below, small, size * 0.4);
         var place = new RectD(middle.X - width / 2, middle.Y - height / 2, middle.X + width / 2, middle.Y + height / 2);
         double x = Math.Clamp(place.Left, 0, Math.Max(0, shape.Width - width)) - place.Left, y = Math.Clamp(place.Top, 0, Math.Max(0, shape.Height - height)) - place.Top;
         place = new RectD(place.Left + x, place.Top + y, place.Right + x, place.Bottom + y);

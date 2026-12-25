@@ -255,6 +255,11 @@ public sealed class ChangeTests
         Wait(100);
         Assert.Null(view.Show);
         Assert.Equal(2, view.Reader.CurrentPage);
+        // Also when nothing was turned over meanwhile.
+        Press(window, PhysicalKey.F11);
+        Until(() => view.Show!.Reader.IsSharp, "the full screen");
+        Press(view.Show!, PhysicalKey.Escape);
+        Until(() => view.Reader.IsSharp, "the page in its own size", seconds: 5);
     });
 
     [Fact]

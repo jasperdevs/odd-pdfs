@@ -62,6 +62,10 @@ internal sealed class ShowWindow : Window
             _hide.Stop();
             _reader.Leave();
             view.Reader.GoTo(_reader.CurrentPage);
+            // Both share their pictures, and the ones that are there now have the size of the whole screen.
+            view.Reader.LookChanged();
+            // Not every system goes back to the window by itself, and then no key would be heard.
+            view.File.Window?.Activate();
             view.Reader.KeyTarget.Focus();
         };
         WindowReveal.ShowWhenDrawn(this);
