@@ -191,3 +191,65 @@ internal static class Samples
         return count;
     }
 }
+
+/// <summary>Pages for the tests of what is on them. Places are counted from the top.</summary>
+internal sealed class Sheet
+{
+    public const int Width = 595, Height = 842;
+    private readonly StringBuilder _content = new();
+    private readonly List<string> _links = [];
+
+    /// <param name="font">F1 is normal, F2 bold, F3 slanted, F4 Hebrew, and F5 has letters that are none.</param>
+    public Sheet Text(double size, double x, double y, string text, string font = "F1") => Draw(FormattableString.Invariant($"0 g BT /{font} {size} Tf 1 0 0 1 {x} {Height - y} Tm ({text.Replace("(", "\\(").Replace(")", "\\)")}) Tj ET"));
+
+    public Sheet Draw(string content)
+    {
+        _content.Append(content).Append('\n');
+        return this;
+    }
+
+    public Sheet Grid(int x, int y, int[] columns, int[] rows)
+    {
+        for (int i = 0, at = y; i <= rows.Length; at += i < rows.Length ? rows[i] : 0, i++)
+            Draw(FormattableString.Invariant($"0 G 0.7 w {x} {Height - at} m {x + columns.Sum()} {Height - at} l S"));
+        for (int i = 0, at = x; i <= columns.Length; at += i < columns.Length ? columns[i] : 0, i++)
+            Draw(FormattableString.Invariant($"{at} {Height - y} m {at} {Height - y - rows.Sum()} l S"));
+        return this;
+    }
+
+    public Sheet Photo(int x, int y, int width, int height) => Draw($"q {width} 0 0 {height} {x} {Height - y - height} cm /Photo Do Q");
+
+    public Sheet Link(int left, int top, int right, int bottom, string address)
+    {
+        _links.Add($"<</Type/Annot/Subtype/Link/Rect[{left} {Height - bottom} {right} {Height - top}]/Border[0 0 0]/A<</S/URI/URI({address})>>>>");
+        return this;
+    }
+
+    public byte[] Pdf() => Pdf(this);
+
+    public static byte[] Pdf(params Sheet[] sheets)
+    {
+        string Letters(IEnumerable<(int Code, string Hex)> letters) => Samples.Stream($"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /X def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange {letters.Count()} beginbfchar {string.Join(' ', letters.Select(letter => $"<{letter.Code:X2}> <{letter.Hex}>"))} endbfchar endcmap end end");
+        byte[] photo = Samples.Photo(200, 280);
+        var objects = new List<string>
+        {
+            "<</Type/Catalog/Pages 2 0 R>>",
+            $"<</Type/Pages/Count {sheets.Length}/Kids[{string.Join(' ', sheets.Select((_, i) => $"{11 + i * 2} 0 R"))}]/MediaBox[0 0 {Width} {Height}]/Resources<</Font<</F1 3 0 R/F2 4 0 R/F3 5 0 R/F4 6 0 R/F5 7 0 R>>/XObject<</Photo 10 0 R>>>>>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Oblique/Encoding/WinAnsiEncoding>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding/ToUnicode 8 0 R>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding/ToUnicode 9 0 R>>",
+            Letters(Enumerable.Range(0, 27).Select(i => ('A' + i, (0x05D0 + i).ToString("X4", CultureInfo.InvariantCulture))).Append((' ', "0020"))),
+            Letters([('A', "0007"), ('B', "FFFE"), ('C', "D83D"), ('D', "0044")]),
+            Samples.Stream(Encoding.Latin1.GetString(photo), "/Type/XObject/Subtype/Image/Width 200/Height 280/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode")
+        };
+        for (int i = 0; i < sheets.Length; i++)
+        {
+            objects.Add($"<</Type/Page/Parent 2 0 R/Contents {12 + i * 2} 0 R{(sheets[i]._links.Count > 0 ? $"/Annots[{string.Join(' ', sheets[i]._links)}]" : "")}>>");
+            objects.Add(Samples.Stream(sheets[i]._content.ToString()));
+        }
+
+        return Samples.Pdf(objects);
+    }
+}

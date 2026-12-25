@@ -52,7 +52,7 @@ public sealed partial class PageTests
     [Fact]
     public void Every_command_has_a_test()
     {
-        string tests = File.ReadAllText(Path.Combine(Root, "src", "OddPdfs.Commands.Tests", "CommandTests.cs"));
+        string tests = string.Concat(Directory.EnumerateFiles(Path.Combine(Root, "src", "OddPdfs.Commands.Tests"), "*CommandTests.cs", SearchOption.TopDirectoryOnly).Select(File.ReadAllText));
         Assert.Empty(Program.Commands.Where(command => !tests.Contains($"\"{command.Name}\"")).Select(command => command.Name));
     }
 

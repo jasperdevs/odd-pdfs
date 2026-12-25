@@ -254,4 +254,29 @@ internal static unsafe partial class Pdfium
         GetRotation = &GetRotation,
         ExecuteNamedAction = &ExecuteNamedAction
     };
+
+    // For exporting: how letters look, and what else is drawn.
+
+    [LibraryImport(Library)] public static partial void FPDF_RenderPageBitmap(nint bitmap, nint page, int x, int y, int width, int height, int rotate, int flags);
+    [LibraryImport(Library)] public static partial int FPDFText_GetMatrix(nint text, int index, Matrix* matrix);
+    [LibraryImport(Library)] public static partial int FPDFText_GetCharOrigin(nint text, int index, double* x, double* y);
+    [LibraryImport(Library)] public static partial CULong FPDFText_GetFontInfo(nint text, int index, void* buffer, CULong length, int* flags);
+    [LibraryImport(Library)] public static partial int FPDFText_GetFontWeight(nint text, int index);
+    [LibraryImport(Library)] public static partial int FPDFText_GetFillColor(nint text, int index, uint* red, uint* green, uint* blue, uint* alpha);
+    [LibraryImport(Library)] public static partial int FPDFTextObj_GetTextRenderMode(nint piece);
+    [LibraryImport(Library)] public static partial int FPDFPageObj_GetMatrix(nint item, Matrix* matrix);
+    [LibraryImport(Library)] public static partial int FPDFPageObj_GetFillColor(nint item, uint* red, uint* green, uint* blue, uint* alpha);
+    [LibraryImport(Library)] public static partial int FPDFPageObj_SetIsActive(nint item, int active);
+    [LibraryImport(Library)] public static partial nint FPDFPageObj_GetClipPath(nint item);
+    [LibraryImport(Library)] public static partial int FPDFClipPath_CountPaths(nint clip);
+    [LibraryImport(Library)] public static partial int FPDFClipPath_CountPathSegments(nint clip, int path);
+    [LibraryImport(Library)] public static partial nint FPDFClipPath_GetPathSegment(nint clip, int path, int index);
+    [LibraryImport(Library)] public static partial int FPDFFormObj_CountObjects(nint form);
+    [LibraryImport(Library)] public static partial nint FPDFFormObj_GetObject(nint form, CULong index);
+    [LibraryImport(Library)] public static partial int FPDFPath_CountSegments(nint path);
+    [LibraryImport(Library)] public static partial nint FPDFPath_GetPathSegment(nint path, int index);
+    [LibraryImport(Library)] public static partial int FPDFPath_GetDrawMode(nint path, int* fill, int* stroke);
+    [LibraryImport(Library)] public static partial int FPDFPathSegment_GetPoint(nint segment, float* x, float* y);
+    [LibraryImport(Library)] public static partial int FPDFPathSegment_GetType(nint segment);
+    [LibraryImport(Library)] public static partial int FPDFPathSegment_GetClose(nint segment);
 }
