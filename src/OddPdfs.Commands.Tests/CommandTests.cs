@@ -153,6 +153,13 @@ public sealed class CommandTests : IDisposable
         await _desk.Works("black-out", a, "--area", "2:0,0,100%,100%", "-o", In("area.pdf"));
         Assert.Equal("", _desk.Texts("area.pdf")[1]);
 
+        // Where the same can still be read is said, for people and for scripts.
+        string twice = _desk.Pages("twice.pdf", "Code Zebrafish9", "Again Zebrafish9");
+        var half = await _desk.Do(["black-out", twice, "--text", Samples.Secret, "--pages", "1", "-o", In("half.pdf"), "--json"]);
+        Assert.Equal(1, half.Code);
+        Assert.Equal([2], half.Json.Single().GetProperty("stillReadableOn").EnumerateArray().Select(page => page.GetInt32()));
+        Assert.Contains("on page 2.", half.Error);
+
         var none = await _desk.Do(["black-out", a, "--text", "nowhere", "-o", In("none.pdf")]);
         Assert.Equal(1, none.Code);
         Assert.False(File.Exists(In("none.pdf")), "A file that looks done and isn't would be the worst of all.");

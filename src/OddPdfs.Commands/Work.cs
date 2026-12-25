@@ -150,7 +150,7 @@ internal sealed class Work(Run run, Host host)
                 var left = change(file, document);
                 Save(document, Target(output, file, many.Count > 1), before, left);
                 if (left is { Count: > 0 })
-                    run.Fail(file, $"The same can still be read on page {PageRanges.Write(left)}. Black it out there too.");
+                    run.Fail(file, $"The same, or a part of it, can still be read on page {PageRanges.Write(left)}. Black it out there too.");
             });
         }
 
@@ -211,6 +211,7 @@ internal sealed class Work(Run run, Host host)
     {
         run.Stop.ThrowIfCancellationRequested();
         int pages = document.View.PageCount;
+        left = left?.Select(page => page + 1).ToList(); // People count from 1.
         if (run.Has(Option.DryRun))
         {
             Made(new MadeFile(to == "-" ? null : to, pages, document.Measure(), false, before, left));
