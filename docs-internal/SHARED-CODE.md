@@ -1,0 +1,44 @@
+# What OddPDFs shares with OddSnap
+
+OddSnap's source is in `external/odd-snap`, a submodule pinned to a commit of its `main`. It is compiled from there and
+never changed here. A newer OddSnap comes in by moving the submodule and running all tests.
+
+## Compiled as it is
+
+| What | For |
+| --- | --- |
+| `src/OddSnap.Toolkit`, `src/OddSnap.Generator` | Linux and macOS |
+| `src/OddSnap/App.xaml`, `App/App.Look.Windows.cs` | styles, and Windows 11's controls in our colors |
+| `src/OddSnap/Presentation/*` | theme, look, sizes, accent |
+| `UI/Motion`, `WindowParts`, `OddSnapWindowChrome`, `WindowReveal`, `SnapLayouts`, `WindowPlacement`, `WheelScrolling`, `ThemedConfirmDialog`, `UiScale`, `PopupWindowHelper` | windows |
+| `Native/Dwm`, `User32*`, `Shcore` | Windows |
+| `Services/LocalizationService*`, `HttpContentReader`, `Helpers/HotkeyFormatter` | texts, release notes, names of keys |
+| `src/OddSnap.Desktop`: `Presentation`, `Native`, `Platform` (without sound), window chrome, localization | Linux and macOS |
+
+`Platform/Linux/LinuxDesktop`, `Portal` and `Platform/Systems` tell the system the name of the program. The build makes
+copies with our name and compiles those (`NameFiles` in `OddPdfs.Desktop.csproj`). Nothing else in them is different.
+
+## Our own version of a file
+
+| Ours | OddSnap's | Why |
+| --- | --- | --- |
+| `Bridge/AppStoragePaths.cs` | `Services/AppStoragePaths.cs` | names our folders |
+| `Bridge/AppDiagnostics.cs` | `Services/AppDiagnostics.cs` | a log without the parts for capturing |
+| `Bridge/Shims.cs`, `OddPdfs.Desktop/App/Shims.cs` | several | the few members that shared files ask for, of classes we don't have |
+| `App/App.cs` | `App/App.*.cs` | the class has OddSnap's name because `App.xaml` names it; what it does is ours |
+| `UI/WhatsNewWindow.cs`, `Services/Updates.cs` | the same names | the same window and source of updates, for our repository |
+| `scripts/desktop/pack.sh`, `scripts/desktop/Info.plist`, `scripts/windows/try.ps1` | the same names | our name, opening PDFs, and a test that updates and removes it |
+
+## The design language
+
+The look of the logo, the website and the words follows `design/` of [odd-suite](https://github.com/jasperdevs/odd-suite).
+The shades of red are its tokens for OddPDFs, copied into `site/src/index.css`. Its `design/logo/logo.py check` passes our
+logo.
+
+- Our own movement on the website is a page that turns over, with one corner folded. Titles are marked with a
+  highlighter. OddSnap's frame with dots, its pointer and its flash are not used.
+- The two d's of the name are OddSnap's. The other letters were drawn before Oddface existed.
+
+## Worth giving back
+
+- `Look` and `WindowParts` could be a project of their own for the family. That is for OddSnap to decide.

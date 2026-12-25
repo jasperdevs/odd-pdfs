@@ -2,32 +2,27 @@
 
 Kept current. Whoever continues should be able to start from this page.
 
-## Layout
-```
-src/OddPdfs.Engine         PDF work, no windows (PDFium shows, own code changes)
-src/OddPdfs.Cli            `oddpdfs` command line over the engine
-src/OddPdfs.Engine.Tests   tests of the engine, including redaction proofs
-src/OddPdfs                the Windows app (WPF), and the source of the others
-src/OddPdfs.Toolkit        compiles external/odd-snap's Toolkit sources
-src/OddPdfs.Generator      compiles external/odd-snap's XAML generator
-src/OddPdfs.Desktop        Linux and macOS: compiles src/OddPdfs again
-src/OddPdfs.Desktop.Tests  windows in memory, with pictures
-site/ -> docs/             website (GitHub Pages)
-```
+How it is built is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## Order
 1. [x] Research (RESEARCH.md)
 2. [x] Skeleton that builds: Windows app, Desktop app, Actions on three systems
 3. [x] Engine: open, render, text, save, page operations, with tests and CLI
-4. [ ] Reader window: tabs, pages, zoom, search, thumbnails, outline, links, dark pages, remembers place
-5. [ ] Pages view: reorder, rotate, delete, extract, insert, merge, split
-6. [ ] Annotate, sign, forms
-7. [ ] Redaction with proofs
-8. [ ] Compress, password, OCR, pictures in/out, print
-9. [ ] Settings, first start, updates, What's new
-10. [ ] Logo, website, README
-11. [ ] Packaging, release workflow, install test in Actions
+4. [x] Reader window: tabs, pages, zoom, search, thumbnails, outline, links, dark pages, remembers place
+5. [x] Pages view: reorder, rotate, delete, extract, insert, merge, split
+6. [x] Annotate, sign, forms
+7. [x] Redaction with proofs
+8. [x] Compress, password, OCR, pictures in/out, print
+9. [x] Settings, first start, updates, What's new
+10. [x] Logo and website; [ ] README with pictures
+11. [x] Packaging, install, update and remove tested in Actions
 12. [ ] Fresh reviewer, fixes, release, report
 
-## State
-See the checkboxes. Notes on what is half done go below.
+## Later, not in version 1
+- Other languages, once the texts have settled. Every text already goes through `Ui.T`.
+- Editing existing text, signing with a certificate, comparing two files.
+- Packages for winget, Homebrew and Flathub: the owner decides.
+
+## Notes
+- Making a file smaller works on pictures and on what is there twice. Fonts stay as they are.
+- HEIC and WebP open where the system can read them.

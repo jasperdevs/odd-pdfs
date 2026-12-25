@@ -60,10 +60,10 @@ a real signing tool on Linux.
 |---|---|
 | Reader: tabs, search, thumbnails, outline, links, dark pages, remembers place | In. This is the main job and comes first. |
 | Pages: merge, split, reorder, rotate, delete, extract, insert PDFs and pictures | In. |
-| Forms, signatures, highlight, draw, text, notes | In. Signatures and added text become page content, so every reader shows them. Highlights, drawings and notes are standard annotations with an appearance. |
+| Forms, signatures, highlight, draw, text, notes | In. All of them are standard annotations with their own appearance, so every reader shows them and they can still be moved. They can be made a part of the page. |
 | Make smaller, with preview and size | In. |
 | Password on and off | In (AES-256 when adding). |
-| Real redaction | In, with tests that look for the removed text in the raw file. When a page cannot be cleaned safely, the page becomes a picture, and the app says so. |
+| Real redaction | In, with tests that look for the removed text in the raw file. A page with a black-out always becomes a picture with the other words behind it, because that is the only way that leaves no trace. |
 | Make scans searchable | In where the system reads text: Windows and macOS have it built in, Linux uses Tesseract if installed. |
 | Pictures to PDF, PDF to pictures, print | In. |
 | Editing existing text | **Out, and said plainly.** No free tool does it well; cover and retype instead. |
@@ -75,8 +75,10 @@ a real signing tool on Linux.
 
 - **PDFium** (BSD-3-Clause / Apache-2.0, prebuilt by bblanchon/pdfium-binaries without V8): reading, drawing,
   text, forms, annotations, page changes and saving. It is what Chrome uses, so broken files open.
-- **PDFsharp** (MIT): writes passwords (AES-256) and cleans files after redaction (drops what nothing refers to).
-- **StbImageSharp / StbImageWriteSharp** (public domain / MIT): pictures in and out, in managed code.
+- **Our own `Format` layer**: reads and writes the objects of a file, for every change, passwords (AES-256) and clean
+  files after a black-out. PDFsharp was planned for this and dropped: it rewrites what it doesn't know, can't add to a
+  signed file, and refuses many broken ones.
+- **StbImageSharp / StbImageWriteSharp** (public domain / MIT): pictures in and out, in managed code. Windows and macOS add the kinds that they know, like HEIC.
 - Reading text from scans: Windows.Media.Ocr, Apple Vision, Tesseract (as OddSnap does).
 
 All allow GPL-3.0. MuPDF (AGPL), iText (AGPL) and Ghostscript (AGPL) were ruled out by their license.

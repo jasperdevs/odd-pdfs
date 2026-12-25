@@ -55,7 +55,12 @@ osx-*)
     mv "$out"/*-Portable.zip "$work/portable.zip"
     ditto -x -k "$work/portable.zip" "$work/image"
     ln -s /Applications "$work/image/Applications"
-    hdiutil create -volname OddPDFs -srcfolder "$work/image" -fs HFS+ -format ULFO -ov "$image"
+    # Now and then macOS still looks through the new files and says "Resource busy". It works a little later.
+    for try in 1 2 3 4 5; do
+        hdiutil create -volname OddPDFs -srcfolder "$work/image" -fs HFS+ -format ULFO -ov "$image" && break
+        [ "$try" -lt 5 ] || exit 1
+        sleep $((try * 5))
+    done
     if [ -n "${MAC_SIGN_APP:-}" ]; then
         codesign --sign "$MAC_SIGN_APP" --timestamp ${MAC_KEYCHAIN:+--keychain "$MAC_KEYCHAIN"} "$image"
     fi
