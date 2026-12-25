@@ -384,6 +384,14 @@ public sealed class CommandTests : IDisposable
         await _desk.Works("change-note", In("5.pdf"), NumberOf("Added").ToString(), "--color", "red", "-o", In("red.pdf"));
         Assert.Equal("#E03131", (await _desk.Works("notes", In("red.pdf"), "--json")).Json.Single(note => note.GetProperty("text").GetString() == "Added").GetProperty("color").GetString());
 
+        async Task<double> Height(string file) => (await _desk.Works("notes", In(file), "--json")).Json.Single(note => note.GetProperty("text").GetString() == "Added").GetProperty("area").GetProperty("height").GetDouble();
+        await _desk.Works("change-note", In("5.pdf"), NumberOf("Added").ToString(), "--size", "40", "-o", In("large.pdf"));
+        await _desk.Works("change-note", In("5.pdf"), NumberOf("Added").ToString(), "--size", "20", "-o", In("small.pdf"));
+        Assert.Equal(2, await Height("large.pdf") / await Height("small.pdf"), 0.3);
+        await _desk.Works("draw", "rectangle", _desk.Pages("shape.pdf", "Shape"), "--from", "50,50", "--to", "150,120", "-o", In("shape-1.pdf"));
+        await _desk.Works("change-note", In("shape-1.pdf"), "1", "--thickness", "9", "-o", In("shape-2.pdf"));
+        Assert.Equal(2, (await _desk.Do(["change-note", In("shape-1.pdf"), "1", "--size", "9", "-o", In("no.pdf")])).Code);
+        Assert.Equal(2, (await _desk.Do(["change-note", In("5.pdf"), NumberOf("Added").ToString(), "--thickness", "9", "-o", In("no.pdf")])).Code);
         await _desk.Works("delete-notes", In("5.pdf"), "1", "-o", In("8.pdf"));
         Assert.Equal(4, (await _desk.Works("notes", In("8.pdf"))).Lines.Length);
         await _desk.Works("delete-notes", In("5.pdf"), "--all", "-o", In("9.pdf"));
@@ -447,6 +455,10 @@ public sealed class CommandTests : IDisposable
         }
 
         Assert.Equal([false], _desk.InTerminal);
+        Assert.Equal(2, (await _desk.Do(["settings", "name", "--reset", "--yes"])).Code);
+        await _desk.Works("settings", "--reset", "--yes");
+        Assert.Equal(["off"], (await _desk.Works("settings", "dark-pages")).Lines);
+        Assert.Empty((await _desk.Works("settings", "name")).Lines);
         Assert.Equal(2, (await _desk.Do(["settings", "dark-pages", "purple"])).Code);
         Assert.Equal(2, (await _desk.Do(["settings", "colour"])).Code);
         // An open window takes it itself, or it would write its own over it.

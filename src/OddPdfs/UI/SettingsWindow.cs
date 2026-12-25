@@ -28,7 +28,17 @@ namespace OddPdfs.UI;
 /// <summary>Rows with a title, what it does, and something to change it with. Settings and the first start are made of them.</summary>
 internal static class SettingRows
 {
+    /// <summary>What a row says, for the search.</summary>
+    public sealed record Words(string Title, string About);
+
     public static Border Card(string? icon, string title, string about, FrameworkElement? control)
+    {
+        var card = Row(icon, title, about, control);
+        card.Tag = new Words(Ui.T(title), Ui.T(about));
+        return card;
+    }
+
+    private static Border Row(string? icon, string title, string about, FrameworkElement? control)
     {
         var name = Ui.Text(Ui.T(title));
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0), Children = { name } };
@@ -163,14 +173,16 @@ internal sealed class SettingsWindow : Window
     private readonly List<MenuRow> _tabs = [];
     private readonly StackPanel _menu = new();
     private readonly TextBlock _title = Ui.Text("", Sizes.Title, bold: true);
+    private readonly TextBox _search = new() { FontSize = Sizes.Text, ClearButtonEnabled = true, Margin = new Thickness(0, 0, 0, 12) };
+    private int _shown;
 
     internal SettingsWindow()
     {
         Title = Ui.T("Settings");
-        Width = 860;
-        Height = 620;
+        Width = 800;
+        Height = 634;
         MinWidth = 640;
-        MinHeight = 420;
+        MinHeight = 440;
         FontFamily = UiChrome.UiFontFamily;
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
         SetResourceReference(ForegroundProperty, "TextFillColorPrimaryBrush");
@@ -178,12 +190,24 @@ internal sealed class SettingsWindow : Window
         var head = new StackPanel
         {
             Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 16),
-            Children = { logo, new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(AppIdentity.Name, bold: true), Ui.Text(Ui.T("Version {0}", Updates.Version), Sizes.SmallText, quiet: true) } } },
+            Children = { logo, new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(AppIdentity.Name, bold: true), Ui.Text("v" + Updates.Version, Sizes.SmallText, quiet: true) } } },
         };
-        _menu.Children.Add(head);
+        _search.PlaceholderText = Ui.T("Find a setting");
+        AutomationProperties.SetName(_search, Ui.T("Find a setting"));
+        _search.TextChanged += (_, _) => Search();
+        // A Mac has the search first, under the buttons of the window.
+#if WINDOWS
+        UIElement[] first = [head, _search];
+#else
+        UIElement[] first = System.Windows.SystemLook.IsMac ? [_search, head] : [head, _search];
+#endif
+        foreach (var part in first)
+            _menu.Children.Add(part);
         Tab(Icons.Settings, "General", General);
         Tab(Icons.Document, "Reading", Reading);
-        Tab(Icons.Refresh, "Updates", UpdatesPage);
+        var line = new Border { Height = 1, Margin = new Thickness(4, 8, 4, 8) };
+        line.SetResourceReference(BackgroundProperty, "DividerStrokeColorDefaultBrush");
+        _menu.Children.Add(line);
         Tab(Icons.Info, "About", About);
         AutomationProperties.SetHeadingLevel(_title, AutomationHeadingLevel.Level1);
         var side = new Border { Width = 220, Padding = new Thickness(12, 8, 8, 0), Child = _menu };
@@ -214,7 +238,13 @@ internal sealed class SettingsWindow : Window
         OddSnapWindowChrome.BlendTitleBar(this);
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase)
+            if (e.Key != Key.Escape)
+                return;
+            e.Handled = true;
+            // What is typed in a row is kept already.
+            if (_search.IsKeyboardFocusWithin && _search.Text.Length > 0)
+                _search.Text = "";
+            else
                 Close();
         };
         Closed += (_, _) =>
@@ -225,6 +255,7 @@ internal sealed class SettingsWindow : Window
         Show(0);
     }
 
+    /// <summary>The page about the app begins with its updates.</summary>
     public const int UpdatesTab = 2;
 
     public static void Open(Window owner, int tab = 0)
@@ -257,6 +288,10 @@ internal sealed class SettingsWindow : Window
     {
         for (int i = 0; i < _tabs.Count; i++)
             _tabs[i].IsOn = i == number;
+        _shown = number;
+        if (_search.Text.Length > 0)
+            _search.Text = "";
+        _isSearching = false;
         _page.Children.Clear();
         _title.Text = _tabs[number].Name;
 #if WINDOWS
@@ -266,11 +301,88 @@ internal sealed class SettingsWindow : Window
         LocalizationService.ApplyTo(_page);
     }
 
+    /// <summary>Every row of every page. Null while nobody has searched.</summary>
+    private List<(int Tab, string Path, SettingRows.Words Words)>? _all;
+
+    private void Search()
+    {
+        string wanted = _search.Text.Trim();
+        if (wanted.Length < 2)
+        {
+            if (_search.Text.Length == 0 && _isSearching)
+                Show(_shown);
+            return;
+        }
+
+        if (_all is null)
+        {
+            _all = [];
+            for (int tab = 0; tab < _tabs.Count; tab++)
+            {
+                _page.Children.Clear();
+                _fill[tab]();
+                string path = _tabs[tab].Name;
+                foreach (var part in _page.Children.OfType<FrameworkElement>())
+                    if (part.Tag is string heading)
+                        path = _tabs[tab].Name + " > " + heading;
+                    else if (part.Tag is SettingRows.Words words && words.Title.Length > 0)
+                        _all.Add((tab, path, words));
+            }
+        }
+
+        _isSearching = true;
+        _page.Children.Clear();
+        foreach (var tab in _tabs)
+            tab.IsOn = false;
+        _title.Text = Ui.T("Search");
+#if WINDOWS
+        _page.Children.Add(_title);
+#endif
+        bool Has(string text) => text.Contains(wanted, StringComparison.CurrentCultureIgnoreCase);
+        var found = _all.Where(row => Has(row.Words.Title) || Has(row.Words.About)).OrderByDescending(row => Has(row.Words.Title)).Take(8).ToList();
+        foreach (var (tab, path, words) in found)
+        {
+            var row = new RowButton(new StackPanel { Children = { Ui.Text(words.Title), Ui.Text(path, Sizes.SmallText, quiet: true) } }, words.Title, () => GoTo(tab, words));
+            Add(row);
+        }
+
+        if (found.Count == 0)
+            Add(Ui.Text(Ui.T("No matching settings"), quiet: true));
+    }
+
+    private bool _isSearching;
+    internal void Find(string text) => _search.Text = text;
+    internal IReadOnlyList<RowButton> Found => [.. _page.Children.OfType<RowButton>()];
+    internal IReadOnlyList<SettingRows.Words> Rows => [.. _page.Children.OfType<FrameworkElement>().Select(row => row.Tag).OfType<SettingRows.Words>()];
+
+    /// <summary>Opens the page of a row, and marks the row for a moment.</summary>
+    private void GoTo(int tab, SettingRows.Words words)
+    {
+        Show(tab);
+        if (_page.Children.OfType<Border>().FirstOrDefault(card => words.Equals(card.Tag)) is not { } row)
+            return;
+        _ = Dispatcher.BeginInvoke(async () =>
+        {
+            row.BringIntoView();
+            row.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorTertiaryBrush");
+            row.SetResourceReference(Border.BorderBrushProperty, "AccentFillColorDefaultBrush");
+            await Task.Delay(1200);
+#if WINDOWS
+            row.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
+            row.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+#else
+            row.ClearValue(Border.BackgroundProperty);
+            row.ClearValue(Border.BorderBrushProperty);
+#endif
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private void Add(UIElement element) => _page.Children.Add(element);
     private void Heading(string text)
     {
         var heading = Ui.Text(Ui.T(text), bold: true);
-        heading.Margin = new Thickness(0, 16, 0, 8);
+        heading.Tag = Ui.T(text);
+        heading.Margin = new Thickness(0, _page.Children.Count > 1 ? 16 : 0, 0, 8);
 #if !WINDOWS
         heading.Margin = new Thickness(0, 20, 0, 8);
         heading.Padding = new Thickness(System.Windows.SystemLook.IsMac ? 10 : 0, 0, 0, 0);
@@ -282,6 +394,9 @@ internal sealed class SettingsWindow : Window
     private void General()
     {
         var now = SettingsStore.Now;
+        Heading("Startup");
+        Add(SettingRows.Card(Icons.Documents, "Open the files from last time", "They are there again when the app starts.", SettingRows.Switch(now.ReopenFiles, on => now.ReopenFiles = on)));
+        Heading("Appearance");
         var languages = LocalizationService.Languages.Where(language => language.Code == LocalizationService.DefaultLanguageCode || LocalizationService.HasInterfaceTranslations(language.Code)).ToList();
         if (languages.Count > 1)
             Add(SettingRows.Card(Icons.Globe, "Language", "", SettingRows.Choice(1 + languages.FindIndex(language => language.Code == now.Language), [Ui.T("As the system"), .. languages.Select(language => language.NativeName)], index =>
@@ -295,11 +410,10 @@ internal sealed class SettingsWindow : Window
             now.Scale = scales[index];
             UiScale.Set(now.Scale);
         }, 120)));
-        Add(SettingRows.NameRow());
         Heading("Files");
         if (SettingRows.OpenWithRow() is { } openWith)
             Add(openWith);
-        Add(SettingRows.Card(Icons.Documents, "Open the files from last time", "They are there again when the app starts.", SettingRows.Switch(now.ReopenFiles, on => now.ReopenFiles = on)));
+        Add(SettingRows.NameRow());
         Add(SettingRows.Card(Icons.Folder, "Remember files", "For the list on the start page, and to go on at the page where you were. The list stays on this computer.", SettingRows.Switch(now.RememberFiles, on =>
         {
             now.RememberFiles = on;
@@ -308,6 +422,17 @@ internal sealed class SettingsWindow : Window
         })));
         if (InTerminal.IsPossible)
             Add(SettingRows.InTerminalRow());
+        Heading("Reset");
+        Add(SettingRows.Card(Icons.Undo, "Reset all settings", "Everything here is as on the first day again. Your files stay as they are.", WindowParts.Answer("Reset", () =>
+        {
+            if (Question.Ask(this, "Reset all settings?", Ui.T("Your name and everything that you chose here are gone then. Your files stay as they are."), "Cancel", "Reset") != 1)
+                return;
+            SettingNames.Reset(now);
+            LocalizationService.ApplyCurrentCulture(now.Language);
+            UiScale.Set(now.Scale);
+            SettingsStore.SaveAndTell();
+            Show(_shown);
+        })));
     }
 
     private void Reading()
@@ -321,8 +446,9 @@ internal sealed class SettingsWindow : Window
 
     // Updates
 
-    private void UpdatesPage()
+    private void AddUpdates()
     {
+        Heading("Updates");
         var now = SettingsStore.Now;
         var status = Ui.Text(Ui.T("Version {0}", Updates.Version));
         var detail = Ui.Text("", Sizes.SmallText, quiet: true);
@@ -341,9 +467,12 @@ internal sealed class SettingsWindow : Window
 
     private void About()
     {
+        AddUpdates();
+        Heading("Links");
+        Add(SettingRows.Card(Icons.Bug, "GitHub", "The source code. Report a bug here.", Link("Open", AppIdentity.RepositoryUrl)));
+        Add(SettingRows.Card(Icons.Chat, "Discord", "Ask a question or talk to others.", Link("Open", AppIdentity.Discord)));
         Add(SettingRows.Card(Icons.Globe, "Website", "", Link("Open", AppIdentity.Website)));
-        Add(SettingRows.Card(Icons.Bug, "Report a bug or ask for something", "On GitHub. Don't attach files with anything private in them.", Link("Open", AppIdentity.Issues)));
-        Add(SettingRows.Card(Icons.Chat, "Discord", "Ask, or say what you think. One server for all Odd apps.", Link("Open", AppIdentity.Discord)));
+        Heading("Support");
         Add(SettingRows.Card(Icons.Heart, "Support it", "OddPDFs is free and stays free.", Link("Open", AppIdentity.Website + "donate/")));
         Add(SettingRows.Card(Icons.Folder, "Log of problems", "What went wrong, without names or contents of your files.", Do("Show", () =>
         {
@@ -417,7 +546,7 @@ internal sealed class UpdateRunner(TextBlock status, TextBlock detail, Wpf.Ui.Co
 {
     private Velopack.UpdateInfo? _found;
     private CancellationTokenSource? _loading;
-    private bool _isLoaded;
+    private bool _isLoaded, _sendsToWebsite;
 
     public async Task NextAsync()
     {
@@ -453,7 +582,9 @@ internal sealed class UpdateRunner(TextBlock status, TextBlock detail, Wpf.Ui.Co
                 status.Text = Ui.T("This copy can't update itself");
                 detail.Text = Ui.T("Get the newest version from the website.");
                 button.Content = Ui.T("Website");
-                button.Click += (_, _) => Ui.OpenAddress(AppIdentity.Website + "downloads/");
+                if (_sendsToWebsite)
+                    Ui.OpenAddress(AppIdentity.Website + "downloads/");
+                _sendsToWebsite = true;
                 return;
             }
 
@@ -485,43 +616,56 @@ internal sealed class UpdateRunner(TextBlock status, TextBlock detail, Wpf.Ui.Co
     }
 }
 
-/// <summary>The first start: one page, and everything on it can stay as it is.</summary>
+/// <summary>The first start, the same window in every Odd app: one page with one question. "Start" is enough.</summary>
 internal sealed class SetupWindow : Window
 {
+    private const double Edge = 32;
+    private bool _comesBack;
+
     internal SetupWindow()
     {
         Title = AppIdentity.Name;
         Width = 520;
-        SizeToContent = SizeToContent.Height;
+        Height = 560;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = UiChrome.UiFontFamily;
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
         SetResourceReference(ForegroundProperty, "TextFillColorPrimaryBrush");
-        var logo = new Image { Source = AppLogo.Picture, Width = 56, Height = 56, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 16) };
+        double top = TitleBar.HideName(this);
+        var logo = new Image { Source = AppLogo.Picture, Width = 56, Height = 56, HorizontalAlignment = HorizontalAlignment.Left };
         var title = Ui.Text(Ui.T("Welcome to {0}", AppIdentity.Name), Sizes.Title, bold: true);
+        title.Margin = new Thickness(0, 12, 0, 0);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
-        var about = Ui.Text(Ui.T("Read, sign, arrange, and black out PDFs. Your files stay on this computer: no account, no uploads."), quiet: true);
+        var about = Ui.Text(Ui.T("Read, sign, and change PDFs. Your files stay on this computer."), quiet: true);
         about.Margin = new Thickness(0, 4, 0, 20);
-        var body = new StackPanel { Margin = new Thickness(32, 16, 32, 0), Children = { logo, title, about, SettingRows.DarkPagesRow(), SettingRows.NameRow(),
-            SettingRows.Card(Icons.Refresh, "Look for updates by itself", "Once a day, from GitHub. Nothing is installed without asking.", SettingRows.Switch(SettingsStore.Now.CheckForUpdates, on => SettingsStore.Now.CheckForUpdates = on)) } };
+        var body = new StackPanel { Margin = new Thickness(Edge, top, Edge, 0), Children = { logo, title, about } };
         if (SettingRows.OpenWithRow() is { } openWith)
-            body.Children.Insert(body.Children.Count - 1, openWith);
-        // A Mac needs a line in a file of this person for it, so it is only offered. The other systems do it by themselves.
-        if (InTerminal.IsPossible && InTerminal.NeedsProfile)
-            body.Children.Insert(body.Children.Count - 1, SettingRows.InTerminalRow());
-        var done = WindowParts.Answer("Start", Close, does: true, cancels: true);
-        done.IsDefault = true;
-        var layout = new DockPanel { Children = { WindowParts.Footer(null, done).Docked(Dock.Bottom), body } };
+            body.Children.Add(openWith);
+        var start = WindowParts.Answer("Start", Close, does: true, cancels: true);
+        start.IsDefault = true;
+        start.HorizontalAlignment = HorizontalAlignment.Right;
+        start.Margin = new Thickness(Edge, 16, Edge, 24);
+        var layout = new DockPanel { Children = { start.Docked(Dock.Bottom), new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = body } } };
         Content = layout;
         LocalizationService.ApplyTo(this);
         WindowReveal.ShowWhenDrawn(this);
         UiScale.ApplyToWindow(this, layout, scaleWindowBounds: true);
         OddSnapWindowChrome.BlendTitleBar(this);
+        Loaded += (_, _) => start.Focus();
         Closed += (_, _) =>
         {
+            if (_comesBack)
+                return;
             SettingsStore.Now.IsSetUp = true;
             SettingsStore.Save();
         };
+    }
+
+    /// <summary>A file was opened meanwhile, and that comes first.</summary>
+    public void ComeBackLater()
+    {
+        _comesBack = true;
+        Close();
     }
 }

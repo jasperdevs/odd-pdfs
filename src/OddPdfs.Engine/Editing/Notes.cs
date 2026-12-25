@@ -489,6 +489,60 @@ public static class Notes
         return isDrawn;
     }
 
+    /// <summary>Whether the lines of this one can be thicker or thinner.</summary>
+    public static bool HasThickness(Note note) => note.IsOurs && note.Kind is NoteKind.Ink or NoteKind.Rectangle or NoteKind.Oval or NoteKind.Line or NoteKind.Arrow;
+
+    /// <summary>Draws a shape again, larger or with other lines. Its lines never get thicker only because it gets larger.</summary>
+    /// <param name="area">Its new place, with the lines that it has now.</param>
+    /// <returns>False when nobody knows how to draw this one again.</returns>
+    public static bool Reshape(PdfFile.Edit edit, PdfRef page, PageShape shape, Note note, RectD area, double thickness)
+    {
+        if (!HasThickness(note))
+            return false;
+        if (area != note.Area)
+            Place(edit, note.Reference, shape, area);
+        var dict = edit.ChangeDict(note.Reference);
+        PointD At(PdfArray points, int i) => shape.ToView(new PointD(PdfValues.Number(edit.Get(points[i])), PdfValues.Number(edit.Get(points[i + 1]))));
+        PdfRef made;
+        if (note.Kind is NoteKind.Rectangle or NoteKind.Oval)
+        {
+            double half = Math.Min(note.Size / 2, Math.Min(area.Width, area.Height) / 2);
+            made = Shape(edit, page, shape, note.Kind, new PointD(area.Left + half, area.Top + half), new PointD(area.Right - half, area.Bottom - half), note.Color, thickness);
+        }
+        else if (note.Kind == NoteKind.Ink)
+        {
+            var strokes = (edit.Array(dict.Get("InkList")) ?? []).Select(stroke => edit.Array(stroke) ?? []).Select(points => (IReadOnlyList<PointD>)[.. Enumerable.Range(0, points.Count / 2).Select(i => At(points, i * 2))]).Where(points => points.Count > 0).ToList();
+            if (strokes.Count == 0)
+                return false;
+            made = Draw(edit, page, shape, strokes, note.Color, thickness, PdfValues.Number(edit.Get(dict.Get("CA")), 1));
+        }
+        else if (edit.Array(dict.Get("L")) is { Count: 4 } ends)
+            made = Shape(edit, page, shape, note.Kind, At(ends, 0), At(ends, 2), note.Color, thickness);
+        else
+            return false;
+        Adopt(edit, page, note.Reference, made, "AP", "Rect", "BS", "OddSize");
+        return true;
+    }
+
+    /// <summary>The note stays the one that it is, and only looks like the other one, which goes.</summary>
+    private static void Adopt(PdfFile.Edit edit, PdfRef page, PdfRef note, PdfRef made, params string[] keys)
+    {
+        var drawn = edit.Dict(made)!;
+        var dict = edit.ChangeDict(note);
+        foreach (string key in keys)
+            dict[key] = drawn.Get(key);
+        dict["M"] = PdfString.Date(DateTimeOffset.Now);
+        Delete(edit, page, made);
+    }
+
+    /// <summary>Writes a text again with larger or smaller letters, and with the same lines.</summary>
+    /// <param name="at">Its upper left corner.</param>
+    public static void SetSize(PdfFile.Edit edit, PdfRef page, PageShape shape, Note note, PointD at, double size)
+    {
+        double before = note.Size > 0 ? note.Size : 12, width = Math.Max(1, note.Area.Width - 4) * size / before + 4.5;
+        Rewrite(edit, page, shape, note.Reference, new RectD(at.X, at.Y, at.X + width, at.Y), note.Text, note.Color, size);
+    }
+
     /// <summary>Whether its color can be changed.</summary>
     public static bool HasColor(Note note) => note.Kind is NoteKind.Highlight or NoteKind.Underline or NoteKind.StrikeOut or NoteKind.Ink or NoteKind.Text or NoteKind.Rectangle or NoteKind.Oval or NoteKind.Line or NoteKind.Arrow
         || note.Kind == NoteKind.Note && note.IsOurs;

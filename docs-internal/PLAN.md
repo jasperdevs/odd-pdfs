@@ -24,7 +24,7 @@ How it is built is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 17. [x] Good to use, not only finished: every part tried, what felt glitchy fixed, and what people do weekly compared with the best apps (WEEKLY.md). New: changing text and pictures, replacing, crop, stamps, chapters, links, fields, page numbers, headers, watermarks, sheets, comparing, export to Word, Markdown, text and tables, full screen, reading aloud, more windows
 18. [ ] A fresh tester finds nothing that matters any more. `Playground.cs` shows the app to somebody without a screen: set ODDPDFS_PLAY to a folder
 19. [ ] Final pictures from the "Pictures" run: download the `shots-*`, then `python scripts/make-pictures.py place`. Only a real Mac can make `scans`
-20. [ ] The release, only when the owner says so: a tag `v0.1.0`, then `site/src/data/release.json` to true, the note "Not out yet" out of the README, `home.compareSoon` out of the website, and "not out yet" out of four blog posts
+20. [ ] The release, only when the owner says so: a tag `v0.1.0`, then `site/src/data/release.json` to true, the README with its download part again (commit 7303d77 has it, with badge, buttons, and install steps), `home.compareSoon` out of the website, and "not out yet" out of four blog posts
 
 ## Later, not in version 1
 - Other languages, once the texts have settled. Every text already goes through `Ui.T`.

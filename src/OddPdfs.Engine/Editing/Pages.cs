@@ -404,6 +404,17 @@ public static class Pages
             }
         }
 
+        bool IsLost(PdfDict? note)
+        {
+            if (note?.IsName("Subtype", "Link") != true)
+                return false;
+            var action = from.Dict(note.Get("A"));
+            object? place = from.Resolve(note.Get("Dest") ?? (action?.IsName("S", "GoTo") == true ? action.Get("D") : null));
+            if (place is PdfString or PdfName)
+                place = FindPlace(from, from.Text(place)!);
+            return place is PdfArray { Count: > 0 } to && to[0] is PdfRef page && !allowed.Contains(page.Number);
+        }
+
         var result = new List<PdfRef>();
         foreach (var page in wanted)
         {
@@ -421,6 +432,9 @@ public static class Pages
                 if (Inherit(from.Resolve, from.Dict(page)!, key) is { } value)
                     dict[key] = value;
             dict.Remove("Parent");
+            // A link to a page that does not come along would look like one, and do nothing.
+            if (from.Array(dict.Get("Annots")) is { } notes)
+                dict["Annots"] = new PdfArray(notes.Where(note => !IsLost(from.Dict(note))));
             edit.Set(target, Copy(dict));
             result.Add(target);
             while (waiting.TryDequeue(out var next))

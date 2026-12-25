@@ -274,6 +274,7 @@ internal sealed partial class Reader : Grid
             LayOut();
             UpdateLayout();
             GoTo(page);
+            Moved?.Invoke();
         }
     }
 

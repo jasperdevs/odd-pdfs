@@ -40,6 +40,7 @@ internal sealed class OpenFile : IDisposable
         (Document, Name) = (document, name);
         Renderer = new PageRenderer(document);
         document.Changed += OnChanged;
+        document.Renumbered += OnRenumbered;
     }
 
     /// <summary>The window it is in, for questions.</summary>
@@ -272,6 +273,24 @@ internal sealed class OpenFile : IDisposable
 
     /// <summary>For a change that is made in the background: call it before.</summary>
     public void Prepare() => _pages = Document.PageList;
+
+    /// <summary>The numbers are used again for other pages, so nothing may be looked up with the old ones.</summary>
+    private void OnRenumbered(IReadOnlyList<PdfRef> before)
+    {
+        if (Window is { } window && !window.Dispatcher.CheckAccess())
+        {
+            window.Dispatcher.Invoke(() => OnRenumbered(before));
+            return;
+        }
+
+        var now = Document.PageList;
+        var marks = Marks.ToList();
+        Marks.Clear();
+        for (int i = 0; i < Math.Min(before.Count, now.Count); i++)
+            if (marks.Find(mark => mark.Key == before[i]) is { Value: { } places })
+                Marks[now[i]] = places;
+        _pages = now;
+    }
 
     private void OnChanged()
     {

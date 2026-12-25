@@ -55,6 +55,9 @@ public sealed class PdfDocument : IDisposable
     /// <summary>After every change, on the thread that made it. The old <see cref="View"/> is closed.</summary>
     public event Action? Changed;
 
+    /// <summary>The file was written anew, and its pages have other numbers now. With the old ones, from the first page to the last. <see cref="Changed"/> comes after it.</summary>
+    public event Action<IReadOnlyList<PdfRef>>? Renumbered;
+
     private PdfDocument(IByteSource source, string? path, PdfView view)
     {
         (_source, Path, View) = (source, path, view);
@@ -122,10 +125,16 @@ public sealed class PdfDocument : IDisposable
     }
 
     /// <summary>A new file made of pictures and other PDFs, in this order.</summary>
-    /// <param name="lockedLike">Its pages come from this one, so it gets the same passwords.</param>
+    /// <param name="lockedLike">Its pages come from this one, so it gets the same passwords, title, and author.</param>
     public static PdfDocument Create(Action<PdfFile.Edit, List<PdfRef>> fill, PdfDocument? lockedLike = null)
     {
-        var file = Compose(fill).File;
+        var file = Compose((edit, pages) =>
+        {
+            fill(edit, pages);
+            var about = ((string[])["Title", "Author", "Subject", "Keywords"]).Select(key => (Key: key, Text: lockedLike?.View.GetAbout(key) ?? "")).Where(one => one.Text.Length > 0).ToDictionary(one => one.Key, one => one.Text);
+            if (about.Count > 0)
+                AboutFile.Set(edit, about);
+        }).File;
         long size = file.Current.Changes.Sum(change => change.Value is PdfStream stream ? stream.Length : 0);
         PdfView.Need(size);
         var document = Open(size > Large ? TemporaryFile.Write(output => PdfWriter.WriteAll(file, output)) : new MemorySource(PdfWriter.ToBytes(file)));
@@ -881,9 +890,11 @@ public sealed class PdfDocument : IDisposable
     public void Save(string? path = null, bool overwrite = false)
     {
         path = System.IO.Path.GetFullPath(path ?? Path ?? throw new InvalidOperationException("It has no place yet."));
+        IReadOnlyList<PdfRef>? before;
         lock (_gate)
         {
             bool isOwn = path == Path;
+            before = null;
             if (isOwn && !overwrite && IsChangedOnDisk())
                 throw new FileChangedException();
             bool isFinal = _moments.Take(_now + 1).Any(moment => moment.IsFinal);
@@ -899,8 +910,14 @@ public sealed class PdfDocument : IDisposable
             _onDisk = (info.Length, info.LastWriteTimeUtc);
             _saved = _now;
             if (isFinal)
+            {
+                before = PageList;
                 StartOver();
+            }
         }
+
+        if (before is not null)
+            Renumbered?.Invoke(before);
 
         Changed?.Invoke();
     }

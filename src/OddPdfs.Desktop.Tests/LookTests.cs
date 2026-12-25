@@ -172,9 +172,10 @@ public sealed class LookTests
 #endif
         Look("question", () => Question.ForTest(window, "Save the changes?", "Garden guide.pdf was changed. Without saving, that is lost.", "Cancel", "Don't save", "Save"));
         Look("news", () => new OddSnap.UI.WhatsNewWindow([new("New", IsHeading: true), new("Pages can be arranged by dragging them.", "Pages:"), new("Signing with a photo of your signature.", "Sign:"), new("Fixed", IsHeading: true), new("Files with odd names open again.")]));
+        Look("shortcuts", ShortcutsDialog.ForTest);
         Look("setup", () => new SetupWindow());
         InTerminal.Instead = _ => null;
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < 3; i++)
         {
             int tab = i;
             Look("settings-" + (i + 1), () => { var settings = new SettingsWindow(); settings.Show(tab); return settings; });

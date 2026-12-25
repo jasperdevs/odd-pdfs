@@ -285,6 +285,16 @@ internal sealed partial class Reader
         return null;
     }
 
+    /// <summary>Changes how a note looks. It stays selected, so the next change goes to the same one.</summary>
+    /// <returns>False when nobody knows how, and null when the file may not be changed.</returns>
+    public bool? ChangeLook(Note note, string name, Func<PdfFile.Edit, PdfRef, PageShape, bool> change)
+    {
+        var shape = _file.Document.View.GetShape(note.Page);
+        bool isDone = false;
+        _justPlaced = (note.Page, note.Reference);
+        return _file.Edit(name, (edit, pages) => isDone = change(edit, pages[note.Page], shape), Rights.Annotate, onlyNotes: true) ? isDone : null;
+    }
+
     public void DeleteNote()
     {
         if (_note is not { } note)
@@ -529,7 +539,7 @@ internal sealed partial class Reader
                 MoveCrop(p);
                 break;
             case Drag.ResizeNote when _note is { } note:
-                _noteArea = Resized(note.Area, note.Kind is NoteKind.Picture or NoteKind.Ink, Inside(note.Page, On(note.Page, p)));
+                _noteArea = Resized(note.Area, note.Kind is NoteKind.Picture or NoteKind.Ink or NoteKind.Text, Inside(note.Page, On(note.Page, p)));
                 Redraw();
                 break;
         }
@@ -609,7 +619,14 @@ internal sealed partial class Reader
                 var area = _noteArea;
                 var shape = _file.Document.View.GetShape(note.Page);
                 _justPlaced = (note.Page, note.Reference);
-                if (!_file.Edit(drag == Drag.MoveNote ? "Move" : "Change size", (edit, _) => Notes.Place(edit, note.Reference, shape, area), Rights.Annotate, onlyNotes: true))
+                if (!_file.Edit(drag == Drag.MoveNote ? "Move" : "Change size", (edit, pages) =>
+                {
+                    // Text gets other letters, and a frame keeps its line. Everything else is a picture that grows.
+                    if (drag == Drag.ResizeNote && note is { Kind: NoteKind.Text, IsOurs: true })
+                        Notes.SetSize(edit, pages[note.Page], shape, note, new PointD(area.Left, area.Top), Math.Clamp(Math.Round(note.Size * area.Width / Math.Max(1, note.Area.Width), 1), 4, 144));
+                    else if (drag != Drag.ResizeNote || note.Kind is not (NoteKind.Rectangle or NoteKind.Oval) || !Notes.Reshape(edit, pages[note.Page], shape, note, area, note.Size))
+                        Notes.Place(edit, note.Reference, shape, area);
+                }, Rights.Annotate, onlyNotes: true))
                     _noteArea = note.Area;
                 break;
             case Drag.MoveNote when _opensNote && _note is { } note:

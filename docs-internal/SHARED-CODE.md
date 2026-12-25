@@ -66,3 +66,7 @@ logo.
 - When a dialog closes, `Owner.Activate()` gives the keys to the main window, also when another question is still open. So
   `Dialog` looks for that one first.
 - On Windows a check box in our dialogs has no gap of its own to its text, on the others it has 8 (`Dialog.Check`).
+- Whether the app is light or dark comes from `Theme`, which only asks the system, and what asks is private. A choice "Light, Dark,
+  As the system" in every app would have to go there.
+- On a Mac, Command+H hides the app, Command+Tab goes to another one, and F11 shows the desktop. We show Option+Command+F,
+  Control+Tab, and Command+L there (`ShortcutsDialog`). A shared list of keys that a Mac takes away would help every app.

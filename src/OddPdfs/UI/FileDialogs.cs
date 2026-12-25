@@ -115,6 +115,9 @@ internal sealed class MergeDialog : Dialog
         Build(WindowParts.Row(4, add, CopyAsCommand(() => Copied.Merge(_files))), WindowParts.Answer("Cancel", Close, cancels: true), _merge);
         _list.MouseLeftButtonDown += (_, e) =>
         {
+            // A button of the row took it. The rows are made anew while one is carried, and the button would be gone.
+            if (e.Handled)
+                return;
             int row = (int)(e.GetPosition(_list).Y / RowHeight);
             if (row >= _files.Count || _files.Count < 2)
                 return;
@@ -138,6 +141,9 @@ internal sealed class MergeDialog : Dialog
         _list.MouseLeftButtonUp += (_, _) => _list.ReleaseMouseCapture();
         _list.LostMouseCapture += (_, _) =>
         {
+            // It is also told when a button of a row lets go of the mouse. With new rows, its click would never come.
+            if (_carried < 0)
+                return;
             _carried = -1;
             ShowFiles();
         };
@@ -152,8 +158,8 @@ internal sealed class MergeDialog : Dialog
     {
         if (with?.File.Document is { } document && (document.Path is null || document.IsUnsaved))
         {
-            // It is not on the disk as it is here, so the others are added to it.
-            with.Organize(true);
+            // It is not on the disk as it is here, so the others are added at its end.
+            with.AddFilesAtEnd();
             return;
         }
 

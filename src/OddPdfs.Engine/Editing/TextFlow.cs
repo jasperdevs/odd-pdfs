@@ -61,6 +61,9 @@ internal static class TextFlow
         var steps = new List<(TextLine, string, int)>();
         var below = new List<(TextLine, double, string)>();
         var (now, want) = (line, text);
+        // A number of a table, or a title in the middle. There is nothing that its words could go on in.
+        if (TextLines.SideOf(lines, line) != 0)
+            return ([(line, text, 0)], below);
         double down = line.IsMirrored ? 1 : -1;
         var alike = lines.Where(other => other.Problem == TextProblem.None && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.Size - line.Size) < 0.06 * line.Size).ToList();
         double Gap(TextLine from, TextLine to) => (to.Baseline - from.Baseline) * down;

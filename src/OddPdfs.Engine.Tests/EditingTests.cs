@@ -41,6 +41,24 @@ public class EditingTests
     }
 
     [Fact]
+    public void APartKeepsTheTitleAndHasNoLinksToPagesThatAreGone()
+    {
+        using var document = Samples.Open(Samples.Pdf(
+        [
+            "<</Type/Catalog/Pages 2 0 R/Dests<</three[5 0 R/Fit]>>>>",
+            "<</Type/Pages/Count 3/Kids[3 0 R 4 0 R 5 0 R]/MediaBox[0 0 300 400]>>",
+            "<</Type/Page/Parent 2 0 R/Annots[<</Type/Annot/Subtype/Link/Rect[10 10 60 30]/Dest[4 0 R/Fit]>><</Type/Annot/Subtype/Link/Rect[70 10 90 30]/A<</S/GoTo/D/three>>>><</Type/Annot/Subtype/Link/Rect[100 10 160 30]/A<</S/URI/URI(https://example.com/a)>>>>]>>",
+            "<</Type/Page/Parent 2 0 R>>",
+            "<</Type/Page/Parent 2 0 R>>"
+        ]));
+        document.Change("About", edit => AboutFile.Set(edit, new Dictionary<string, string> { ["Title"] = "Garden", ["Author"] = "Jane" }));
+        Assert.Equal(3, document.View.GetLinks(0).Count);
+        using var part = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, document.Copy(), [0, 1])), lockedLike: document);
+        Assert.Equal(("Garden", "Jane"), (part.View.GetAbout("Title"), part.View.GetAbout("Author")));
+        Assert.Equal([1, -1], part.View.GetLinks(0).Select(link => link.Address is null ? link.Page : -1));
+    }
+
+    [Fact]
     public void CopiesAPage()
     {
         using var document = Samples.Open(Samples.Pages("One", "Two"));

@@ -105,7 +105,7 @@ public sealed partial class PageTests
         Assert.Empty(known.Except(used).Except(["help", "completions"]).Order());
     }
 
-    [GeneratedRegex("""(?:\bEntry|\bAdd|ToolButton|\bCard)\((?:(?:Icons\.\w+|null), )?(?:Ui\.)?(?:T\()?"([A-Z][^"]+)"|\bAddTool\(Tool\.\w+, Icons\.\w+, "([^"]+)"|\(Tool\.\w+, Icons\.\w+, "([^"]+)"\)""")]
+    [GeneratedRegex("""(?:\bEntry|\bAdd|ToolButton|\bCard|\bChoices)\((?:(?:Icons\.\w+|null), )?(?:Ui\.)?(?:T\()?"([A-Z][^"]+)"|\bAddTool\(Tool\.\w+, Icons\.\w+, "([^"]+)"|\(Tool\.\w+, Icons\.\w+, "([^"]+)"\)""")]
     private static partial Regex Label();
 
     [GeneratedRegex("\"[^\"]+\"|\\S+")]

@@ -34,6 +34,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Extract, Extract to a new file | `oddpdfs extract` |
 | Delete | `oddpdfs delete` for pages, and `oddpdfs delete-notes` for notes |
 | Duplicate | `oddpdfs duplicate` |
+| Copy pages, Paste pages | `oddpdfs extract` for the pages, and `oddpdfs add` puts them into another file |
 | Turn this page, Turn left, Turn right | `oddpdfs turn` |
 | Arrange pages | `oddpdfs move` |
 | Add a blank page | `oddpdfs blank` |
@@ -50,11 +51,11 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Strike out | `oddpdfs strike-out` |
 | Note, Add a note here, Previous note, Next note | `oddpdfs note`, and `oddpdfs notes` for a list |
 | Write text | `oddpdfs write` |
-| Change text, Color | `oddpdfs change-note`, which also moves a note |
+| Change text, Color, Text size, Thickness | `oddpdfs change-note`, which also moves a note |
 | Draw, Shapes, Rectangle, Oval, Line, Arrow | `oddpdfs draw`. A signature that is drawn needs a hand, so a command takes its picture. |
 | Picture | `oddpdfs add-picture` |
 | Stamp | `oddpdfs stamp` |
-| Settings, Language, Size of the app, Your name, Use in the terminal, Open the files from last time, Remember files, Dark pages, Size of pages in new files, Two pages side by side, Look for updates by itself, Show what's new after an update | `oddpdfs settings` |
+| Settings, Language, Size of the app, Your name, Use in the terminal, Open the files from last time, Remember files, Dark pages, Size of pages in new files, Two pages side by side, Look for updates by itself, Show what's new after an update, Reset all settings | `oddpdfs settings`, with `--reset` for all of them |
 | Update | `oddpdfs update` |
 | Open PDFs with OddPDFs | Windows and macOS let only their own settings change this. |
 | Undo, Redo, Start over | A command never changes the file that it reads, so there is nothing to undo. |
@@ -69,8 +70,8 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Copy as a table | `oddpdfs export` with a name that ends with `.csv` |
 | Compare with another file, Another file | `oddpdfs compare` |
 | Move to a new window | This only arranges the windows. |
-| Select, Tools, Add, More, Side panel, Close, Close others | These only arrange the window. |
+| Select, Tools, Add, More, Side panel, Close, Close others, Keyboard shortcuts | These only arrange the window. |
 | Zoom in, Zoom out, Fit width, Whole page, Larger pictures, Smaller pictures | These only change what you see in the window. |
 | Show in folder, Copy path | Every command writes the whole path of what it made. |
 | Log of problems | The window writes this file. A command says right away what is wrong. |
-| Website, Report a bug or ask for something, Discord, Support it | These are pages on the internet, and need a browser. |
+| GitHub, Website, Discord, Support it | These are pages on the internet, and need a browser. |

@@ -107,6 +107,13 @@ internal sealed class PageGrid : Grid
     /// <summary>Files were dropped in front of a page.</summary>
     public event Action<string[], int>? FilesDropped;
 
+    public event Action? CopyWanted;
+    public event Action? PasteWanted;
+
+    /// <summary>Pages that are dragged beside the pictures, where they are on the screen, and whether they were let go there.</summary>
+    public event Action<IReadOnlyList<int>, Point, bool>? Carried;
+    private bool _isOutside;
+
     public event Action? MenuWanted;
     public event Action? DeleteWanted;
 
@@ -408,8 +415,13 @@ internal sealed class PageGrid : Grid
             _sheet.Cursor = Cursors.SizeAll;
         }
 
-        if (_isDragging)
-            ShowDrop(PlaceAt(p));
+        if (!_isDragging)
+            return;
+        bool wasOutside = _isOutside;
+        _isOutside = p.X < 0 || p.Y < 0 || p.X > _sheet.ActualWidth || p.Y > _sheet.ActualHeight;
+        ShowDrop(_isOutside && p.Y < 0 ? null : PlaceAt(p));
+        if (_isOutside || wasOutside)
+            Carried?.Invoke(Selected, _sheet.PointToScreen(p), false);
     }
 
     private void ShowDrop(int? at)
@@ -425,8 +437,11 @@ internal sealed class PageGrid : Grid
         bool wasDragging = _isDragging;
         int? at = _dropAt;
         int pressed = _pressed;
+        bool isOutside = _isOutside;
         EndDragging();
         _sheet.ReleaseMouseCapture();
+        if (wasDragging && isOutside && Selected.Count > 0)
+            Carried?.Invoke(Selected, _sheet.PointToScreen(p), true);
         if (wasDragging && at is { } place)
         {
             var pages = Selected;
@@ -443,7 +458,7 @@ internal sealed class PageGrid : Grid
 
     private void EndDragging()
     {
-        (_isDragging, _pressed) = (false, -1);
+        (_isDragging, _isOutside, _pressed) = (false, false, -1);
         _autoScroll.Stop();
         _sheet.Cursor = Cursors.Arrow;
         ShowDrop(null);
@@ -498,6 +513,9 @@ internal sealed class PageGrid : Grid
                     Reordered?.Invoke(Selected, Math.Min(_sizes.Length, _selected.Max() + 1 + (e.Key == Key.Down ? _columns : 1)));
                 break;
             case Key.A when control: SelectAll(); break;
+            case Key.C or Key.Insert when control && _selected.Count > 0: CopyWanted?.Invoke(); break;
+            case Key.V when control: PasteWanted?.Invoke(); break;
+            case Key.Insert when shift: PasteWanted?.Invoke(); break;
             case Key.Enter: Opened?.Invoke(_cursor); break;
             case Key.Delete or Key.Back when _selected.Count > 0: DeleteWanted?.Invoke(); break;
             default: e.Handled = false; break;

@@ -623,7 +623,50 @@ public static class TextLines
         }
     }
 
-    /// <summary>Writes something else in this line. What comes after it in the line moves along.</summary>
+    /// <summary>
+    /// Where a line is held: 0 at its beginning, 1 at its end as the numbers of a table, and 0.5 in its middle as a title.
+    /// A file does not say it, so other lines have to stand in the same way.
+    /// </summary>
+    internal static double SideOf(IReadOnlyList<TextLine> lines, TextLine line)
+    {
+        var others = lines.Where(other => Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.Size - line.Size) < 0.2 * line.Size && Math.Abs(other.Baseline - line.Baseline) > 0.5 * line.Size).ToList();
+        double near = 0.06 * line.Size + 0.1;
+        // Those that follow each other without a large hole.
+        List<TextLine> Alike(Func<TextLine, double> place)
+        {
+            var found = new List<TextLine>();
+            foreach (int way in (int[])[-1, 1])
+            {
+                double last = line.Baseline;
+                foreach (var other in others.Where(other => (other.Baseline - line.Baseline) * way > 0 && Math.Abs(place(other) - place(line)) < near).OrderBy(other => Math.Abs(other.Baseline - line.Baseline)))
+                {
+                    if (Math.Abs(other.Baseline - last) > 5 * line.Size)
+                        break;
+                    found.Add(other);
+                    last = other.Baseline;
+                }
+            }
+
+            return found;
+        }
+
+        static double Middle(TextLine one) => (one.Start + one.End) / 2;
+        var (begins, ends, middles) = (Alike(one => one.Start), Alike(one => one.End), Alike(Middle));
+        int most = ends.Count == 0 ? 0 : ends.Max(one => ends.Count(other => Math.Abs(other.Start - one.Start) < near));
+        int digits = line.Text.Count(char.IsDigit), letters = line.Text.Count(char.IsLetter);
+        bool isNumber = digits > 0 && letters <= 3 && line.Text.Length < 25;
+        // In a paragraph with straight edges, all lines end at the same place too. But most of them also begin at the same one.
+        if (ends.Count >= 2 && (ends.Count > begins.Count || ends.Count == begins.Count && isNumber && line.Text.Length > 3 && line.Text[^3] is '.' or ',') && (isNumber || most * 2 <= ends.Count))
+            return 1;
+        int apart = middles.Count(one => Math.Abs(one.Start - line.Start) > 0.15 * line.Size);
+        if (apart >= 2 && apart > begins.Count && apart > ends.Count)
+            return 0.5;
+        // A title can stand alone, in the middle of the page.
+        double width = line.End - line.Start;
+        return begins.Count == 0 && line.EndsAtEdge && Math.Abs(line.Margin - line.Room) < 0.1 * line.Size + 0.2 && width < 0.6 * (width + line.Margin + line.Room) ? 0.5 : 0;
+    }
+
+    /// <summary>Writes something else in this line. What comes after it in the line moves along, or what is before it when the line is held at its end.</summary>
     /// <exception cref="TextProblemException" />
     public static TextChange Change(PdfFile.Edit edit, PdfRef page, PageShape shape, TextLine line, string text)
     {
@@ -634,7 +677,8 @@ public static class TextLines
             throw new TextProblemException(TextProblem.Script);
         // Read again, because the edit may have changed the page already.
         var dict = edit.ChangeDict(page);
-        var now = List(edit.Get, dict, shape, out var all).Find(other => other.Text == line.Text && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Cells[0].Start - line.Cells[0].Start) < 0.01)
+        var lines = List(edit.Get, dict, shape, out var all);
+        var now = lines.Find(other => other.Text == line.Text && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Cells[0].Start - line.Cells[0].Start) < 0.01)
             ?? throw new TextProblemException(TextProblem.Unsafe);
         var cells = now.Cells;
         var (first, last, from, to) = Different(cells, text);
@@ -647,15 +691,19 @@ public static class TextLines
         var made = Compose(show, added);
         double shift = made.Sum(piece => piece.Width) * show.Scale - (end - start);
 
+        double side = SideOf(lines, now), back = shift * side;
+        double before = lines.Where(other => other != now && Math.Abs(other.Angle - now.Angle) < 0.6 && Math.Abs(other.Baseline - now.Baseline) < 0.8 * Math.Min(now.Size, other.Size) && other.End <= now.Start + 0.1 * now.Size).Select(other => now.Start - other.End).Append(now.Margin).Min();
+
         var gone = cells.Skip(first).Take(last - first).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
         var moved = cells.Skip(last).Concat(now.After).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
+        var led = back == 0 ? [] : cells.Take(first).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
         double tail = cells[^1].End;
         foreach (var other in all)
-            if (other.Angle == all.First(one => ReferenceEquals(one.Show, show)).Angle && IsRider(other, now.Baseline, now.Size) && other.Along >= start - now.Size * 0.1 && other.Along <= tail + now.Size)
-                (other.Along >= end - now.Size * 0.1 ? moved : gone).Add((other.Show, other.Index));
+            if (other.Angle == all.First(one => ReferenceEquals(one.Show, show)).Angle && IsRider(other, now.Baseline, now.Size) && other.Along >= (back == 0 ? start : cells[0].Start) - now.Size * 0.1 && other.Along <= tail + now.Size)
+                (other.Along < start - now.Size * 0.1 ? led : other.Along >= end - now.Size * 0.1 ? moved : gone).Add((other.Show, other.Index));
 
         var part = show.Part;
-        if (all.Exists(letter => moved.Contains((letter.Show, letter.Index)) && !ReferenceEquals(letter.Show.Part, part)))
+        if (all.Exists(letter => (moved.Contains((letter.Show, letter.Index)) || led.Contains((letter.Show, letter.Index))) && !ReferenceEquals(letter.Show.Part, part)))
             throw new TextProblemException(TextProblem.Special);
         var fonts = new PdfDict();
         var pieces = new List<(long Start, long End, byte[] Text)>();
@@ -665,10 +713,10 @@ public static class TextLines
             if (!one.Continues)
                 carry = 0;
             bool isHost = ReferenceEquals(one, show);
-            if (Math.Abs(carry) < 1e-9 && !isHost && !Enumerable.Range(0, one.Glyphs.Count).Any(i => gone.Contains((one, i)) || moved.Contains((one, i)) && Math.Abs(shift) > 1e-9))
+            if (Math.Abs(carry) < 1e-9 && !isHost && !Enumerable.Range(0, one.Glyphs.Count).Any(i => gone.Contains((one, i)) || moved.Contains((one, i)) && Math.Abs(shift - back) > 1e-9 || led.Contains((one, i))))
                 continue;
-            double insertAt = isHost ? (start - Along(one, 0)) / one.Scale : double.NaN;
-            pieces.Add((one.Start, one.End, Rewrite(one, gone, moved, shift / one.Scale, isHost ? made : [], insertAt, isBefore, ref carry, fonts)));
+            double insertAt = isHost ? (start - back - Along(one, 0)) / one.Scale : double.NaN;
+            pieces.Add((one.Start, one.End, Rewrite(one, gone, moved, (shift - back) / one.Scale, led, -back / one.Scale, isHost ? made : [], insertAt, isBefore, ref carry, fonts)));
         }
 
         var content = new MemoryStream();
@@ -682,8 +730,8 @@ public static class TextLines
 
         content.Write(part.Data, (int)at, part.Data.Length - (int)at);
         Put(edit, dict, part, content.ToArray(), fonts);
-        double newEnd = tail + shift;
-        return new TextChange(Area(show, cells[0].Start, Math.Max(cells[0].Start + 0.1, newEnd), now.Baseline, now.Size, shape), fonts.Count > 0, shift > 0.5 && shift > now.Room);
+        double newStart = cells[0].Start - back, newEnd = tail + shift - back;
+        return new TextChange(Area(show, newStart, Math.Max(newStart + 0.1, newEnd), now.Baseline, now.Size, shape), fonts.Count > 0, shift > 0.5 && (shift - back > now.Room || back > before));
     }
 
     private static double Along(Show show, double x)
@@ -786,7 +834,7 @@ public static class TextLines
 
     /// <summary>The same command with other letters, or with letters in other places.</summary>
     /// <param name="carry">How far the pen is from where it was before, after the command that came before and after this one.</param>
-    private static byte[] Rewrite(Show show, HashSet<(Show, int)> gone, HashSet<(Show, int)> moved, double shift, List<Piece> added, double insertAt, bool isBefore, ref double carry, PdfDict fonts)
+    private static byte[] Rewrite(Show show, HashSet<(Show, int)> gone, HashSet<(Show, int)> moved, double shift, HashSet<(Show, int)> led, double leads, List<Piece> added, double insertAt, bool isBefore, ref double carry, PdfDict fonts)
     {
         var output = new MemoryStream();
         void Say(string text) => output.Write(Encoding.Latin1.GetBytes(text));
@@ -862,7 +910,7 @@ public static class TextLines
                 Insert();
             if (gone.Contains((show, i)))
                 continue;
-            MoveTo(glyph.X + (moved.Contains((show, i)) ? shift : 0));
+            MoveTo(glyph.X + (moved.Contains((show, i)) ? shift : led.Contains((show, i)) ? leads : 0));
             Letter(show.Font!.BytesOf(glyph.Code), glyph.Advance);
         }
 

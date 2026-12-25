@@ -100,6 +100,47 @@ public class TextLineTests
         Assert.True(document.View.GetText(0).Areas[11].Left > three + 10);
     }
 
+    [Theory]
+    // The numbers of a table end at the same place, also when all of them are as wide.
+    [InlineData("230.50", "12230.50", 1, "Price", "1.00", "230.50", "45.00")]
+    [InlineData("230.50", "230", 1, "Total price", "130.50", "230.50", "999.99")]
+    [InlineData("$230.50", "$1,230.50", 1, "$130.50", "$230.50", "$330.75")]
+    // Something else in the middle of a line, with letters that move to both sides.
+    [InlineData("A wedding", "A big wedding", 0.5, "Jane and John", "A wedding", "Saturday")]
+    // Codes of the same length begin at the same place.
+    [InlineData("1002", "10025", 0, "1001", "1002", "1003")]
+    public void NumbersKeepTheirEndAndTitlesTheirMiddle(string from, string to, double side, params string[] lines)
+    {
+        const double Place = 250;
+        double Width(string text) { using var one = Samples.Open(Page($"BT /F1 12 Tf 40 250 Td ({text}) Tj ET")); return one.GetTextLines(0)[0].Area.Width; }
+        string number(double value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        string content = string.Concat(lines.Select((text, i) => $"BT /F1 12 Tf 60 {250 - 20 * i} Td (Row {(char)('A' + i)}{new string('m', i)}) Tj ET BT /F1 12 Tf {number(Place - Width(text) * side)} {250 - 20 * i} Td ({text}) Tj ET\n"));
+        using var document = Samples.Open(Page(content));
+        var before = document.GetTextLines(0);
+        Assert.False(Change(document, from, to).IsTooLong);
+        var after = document.GetTextLines(0);
+        Assert.Equal([.. before.Select(line => line.Text == from ? to : line.Text)], after.Select(line => line.Text));
+        for (int i = 0; i < before.Count; i++)
+        {
+            double hold = before[i].Text == from ? side : 0;
+            Assert.Equal(before[i].Area.Left + before[i].Area.Width * hold, after[i].Area.Left + after[i].Area.Width * hold, 0.1);
+        }
+
+        Assert.Equal(to, string.Concat(document.View.GetText(0).Text.Split('\n', '\r').Where(line => line.Contains(to, StringComparison.Ordinal)).Select(_ => to).Take(1)));
+    }
+
+    [Fact]
+    public void ATitleStaysInTheMiddleOfThePageAndAParagraphAtItsBeginning()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 186.33 250 Td (Hello) Tj ET " + "BT /F1 12 Tf 60 200 Td (The first line starts further) Tj ET BT /F1 12 Tf 40 186 Td 1.2 Tw (in than all the others do it) Tj ET"));
+        var before = document.GetTextLines(0)[0].Area;
+        Change(document, "Hello", "Hello again");
+        Assert.Equal(before.Middle.X, document.GetTextLines(0)[0].Area.Middle.X, 0.3);
+        double left = document.GetTextLines(0)[1].Area.Left;
+        Change(document, "The first line starts further", "The first line starts a little further");
+        Assert.Equal(left, document.GetTextLines(0)[1].Area.Left, 0.05);
+    }
+
     [Fact]
     public void AWordCanGoAndAWholeLineToo()
     {

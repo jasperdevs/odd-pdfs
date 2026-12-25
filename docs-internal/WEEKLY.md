@@ -103,3 +103,9 @@ Not checked: Reddit, G2 and Mozilla Connect. They blocked reading or showed no p
 | Search in all tabs | Seldom asked for, and one more choice for everybody who searches. |
 | Pinned files | Ten recent files and the folder of the system are enough for a start. |
 | Fields that are found by themselves | It guesses, and every wrong field has to be deleted by hand. |
+| A date button | Typing the date takes less time than choosing how it should look. |
+| Round answers (radio buttons) as new fields | A choice list does the same, and is one field instead of several. Those that are in a file can be filled in. |
+| Light or dark for this app alone | It follows the system like every Odd app. It belongs into the code that all of them share. |
+| Saving the settings into a file | There are about a dozen. "Reset all settings" is there. |
+| A question for the name on notes | Your name goes into files that you give away. So it stays empty until you write it into the settings. |
+| A preview before printing | The page is the preview. Every page is printed as it is shown, on a sheet of its own, and only gets smaller when the paper is. |

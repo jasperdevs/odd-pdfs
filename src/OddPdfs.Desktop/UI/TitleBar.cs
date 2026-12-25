@@ -25,6 +25,15 @@ internal static class TitleBar
         return (Room(sides[0]), Math.Max(Room(sides.Length > 1 ? sides[1] : ""), Desktop.Current.WindowButtons.Contains("close") ? 0 : 50) + 32);
     }
 
+    /// <summary>The name is not written on top of the window.</summary>
+    /// <returns>Where the window can begin, below its buttons.</returns>
+    public static double HideName(Window window)
+    {
+        window.Title = "";
+        Extend(window);
+        return SystemLook.IsMac ? 44 : 46;
+    }
+
     // The glass of the side panel, the way OddSnap has it in its settings (PutSidebarOnGlass).
 
     /// <summary>On a Mac the side panel goes up to the top of the window, and its buttons are on it.</summary>

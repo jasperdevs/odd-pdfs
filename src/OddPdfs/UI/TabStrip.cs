@@ -82,6 +82,41 @@ internal sealed class TabStrip : Grid
         _row.Reveal(current);
     }
 
+    /// <summary>A menu for one of them is open. The name of the file would lie over it.</summary>
+    public bool HasMenu
+    {
+        get => _hasMenu;
+        set
+        {
+            _hasMenu = value;
+            foreach (var tab in _tabs)
+                tab.ShowTip();
+        }
+    }
+
+    private bool _hasMenu;
+    private Tab? _target;
+
+    /// <summary>Which file is at this place on the screen, or -1.</summary>
+    public int At(System.Windows.Point screen)
+    {
+        if (!IsVisible)
+            return -1;
+        return _tabs.FindIndex(tab => tab.IsVisible && new Rect(tab.RenderSize).Contains(tab.PointFromScreen(screen)));
+    }
+
+    /// <summary>Pages that are dragged would go into this file. -1 for none of them.</summary>
+    public void ShowTarget(int index)
+    {
+        var target = index >= 0 && index < _tabs.Count ? _tabs[index] : null;
+        if (target == _target)
+            return;
+        var before = _target;
+        _target = target;
+        before?.Refresh();
+        target?.Refresh();
+    }
+
     private void ListAll()
     {
         var menu = new System.Windows.Controls.ContextMenu { PlacementTarget = _all, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
@@ -229,15 +264,13 @@ internal sealed class TabStrip : Grid
             _side.Children.Add(_dot);
             Child = new DockPanel { Children = { _side.Docked(Dock.Right), _title } };
             MouseEnter += (_, _) => Look();
-            MouseLeave += (_, _) =>
-            {
-                Look();
-                ToolTip = _tip;
-            };
+            MouseLeave += (_, _) => Look();
         }
 
         private string _name = "", _tip = "";
         private double _fitted = -1;
+
+        public void Refresh() => Look();
 
         public string Title => _name;
 
@@ -308,22 +341,27 @@ internal sealed class TabStrip : Grid
         {
             if (_name != title)
                 (_name, _title.Text, _fitted) = (title, title, -1);
-            ToolTip = _tip = path ?? title;
+            _tip = path ?? title;
+            ShowTip();
             (_isUnsaved, _isCurrent) = (isUnsaved, isCurrent);
             AutomationProperties.SetName(this, isUnsaved ? Ui.T("{0}, not saved", title) : title);
             AutomationProperties.SetHelpText(this, isCurrent ? Ui.T("On") : "");
             Look();
         }
 
+        public void ShowTip() => ToolTip = _strip.HasMenu ? null : _tip;
+
         private void Look()
         {
-            if (_isCurrent)
+            if (this == _strip._target)
+                SetResourceReference(BackgroundProperty, "AccentFillColorDefaultBrush");
+            else if (_isCurrent)
                 SetResourceReference(BackgroundProperty, "SubtleFillColorSecondaryBrush");
             else if (IsMouseOver)
                 SetResourceReference(BackgroundProperty, "SubtleFillColorTertiaryBrush");
             else
                 Background = Brushes.Transparent;
-            _title.SetResourceReference(TextBlock.ForegroundProperty, _isCurrent ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
+            _title.SetResourceReference(TextBlock.ForegroundProperty, this == _strip._target ? "TextOnAccentFillColorPrimaryBrush" : _isCurrent ? "TextFillColorPrimaryBrush" : "TextFillColorSecondaryBrush");
             _dot.Visibility = _isUnsaved && !IsMouseOver ? Visibility.Visible : Visibility.Collapsed;
             _close.Visibility = _dot.Visibility != Visibility.Visible && (_isCurrent || IsMouseOver) ? Visibility.Visible : Visibility.Hidden;
         }
@@ -338,8 +376,6 @@ internal sealed class TabStrip : Grid
                 _strip.CloseWanted?.Invoke(Index);
             else if (e.ChangedButton == MouseButton.Right)
             {
-                // It would lie over the menu.
-                ToolTip = null;
                 _strip.MenuWanted?.Invoke(Index);
             }
             else if (e.ChangedButton == MouseButton.Left)

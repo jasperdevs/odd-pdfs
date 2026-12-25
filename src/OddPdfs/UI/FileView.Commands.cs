@@ -138,6 +138,75 @@ internal sealed partial class FileView
         }
     }
 
+    /// <summary>For merging with a file that is not saved as it is here.</summary>
+    public void AddFilesAtEnd() => _ = InsertFilesAsync(null, File.PageCount);
+
+    /// <summary>Pages that were copied, until others are. They stay when their file is closed.</summary>
+    private static (PdfDocument Pages, bool WasLocked)? _copied;
+
+    /// <returns>A file with only these pages, or null when that is not possible.</returns>
+    private async Task<PdfDocument?> TakePagesAsync(IReadOnlyList<int> chosen)
+    {
+        if (chosen.Count == 0 || !File.May(Rights.Arrange))
+            return null;
+        try
+        {
+            return await Busy(T("Copying pages..."), (_, _) =>
+            {
+                var from = File.Document.Copy();
+                return PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, chosen, staysOpen: true)));
+            });
+        }
+        catch (Exception ex) when (ex is PdfFormatException or IOException or OutOfMemoryException)
+        {
+            AppDiagnostics.LogError("copy-pages", ex);
+            Question.Tell(Owner, "That did not work", Ui.Explain(ex));
+            return null;
+        }
+    }
+
+    private async Task CopyPagesAsync()
+    {
+        var chosen = Grid.Selected;
+        if (await TakePagesAsync(chosen) is not { } pages)
+            return;
+        _copied?.Pages.Dispose();
+        _copied = (pages, File.Document.Lock is not null);
+        Say(Ui.Count(chosen.Count, "1 page copied", "{0} pages copied"));
+        Grid.KeyTarget.Focus();
+    }
+
+    private void PastePages(int? place = null)
+    {
+        if (_copied is { } copied)
+            AddPages(copied.Pages, place ?? AfterSelection, copied.WasLocked);
+    }
+
+    private void AddPages(PdfDocument from, int place, bool wasLocked)
+    {
+        int count = from.View.PageCount;
+        Grid.SelectNext(Enumerable.Range(place, count));
+        if (File.Edit("Add pages", (edit, pages) =>
+        {
+            var all = pages.ToList();
+            all.InsertRange(Math.Min(place, all.Count), Pages.Import(edit, from.File, Enumerable.Range(0, count)));
+            Pages.Set(edit, all);
+        }, Rights.Arrange))
+            Say(Ui.Count(count, "1 page added", "{0} pages added") + (wasLocked && File.Document.Lock is null ? ". " + T("The password of the added file does not come along.") : ""));
+    }
+
+    /// <summary>Pages were dragged onto the tab of another file. They stay here too, and are at the end there.</summary>
+    public async Task CopyPagesToAsync(IReadOnlyList<int> chosen, FileView other)
+    {
+        if (await TakePagesAsync(chosen) is not { } pages)
+            return;
+        using (pages)
+            other.AddPages(pages, other.File.PageCount, File.Document.Lock is not null);
+    }
+
+    /// <summary>Pages that are dragged out of the pictures, and where they are now on the screen. At the end they are let go there.</summary>
+    public event Action<IReadOnlyList<int>, System.Windows.Point, bool>? PagesCarried;
+
     private void ExtractPages()
     {
         var chosen = Grid.Selected;
@@ -182,6 +251,8 @@ internal sealed partial class FileView
     {
         Reader.EndTyping();
         Reader.FinishStrokes();
+        // Marking all places of a word takes a moment. Without waiting, it would be saved as if nothing was marked.
+        await Panel.Marking;
         var document = File.Document;
         if (File.MarkCount > 0)
         {

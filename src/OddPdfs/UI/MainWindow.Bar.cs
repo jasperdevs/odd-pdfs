@@ -169,6 +169,7 @@ internal sealed partial class MainWindow
         Title = view is null ? AppIdentity.Name : view.File.Title + " - " + AppIdentity.Name;
         ShowStart(view is null);
         _bar.Visibility = view is null ? Visibility.Collapsed : Visibility.Visible;
+        _withoutFile.Visibility = view is null ? Visibility.Visible : Visibility.Collapsed;
         Cursor = _opening > 0 ? Cursors.Wait : null;
         if (view is null)
             return;
@@ -230,7 +231,7 @@ internal sealed partial class MainWindow
             menu.Items.Add(Checked(FileView.Entry(percent + "%", () => view.Reader.Zoom = percent, percent == 100 ? "Ctrl+1" : null), now == percent));
         menu.Items.Add(new Separator());
         menu.Items.Add(Checked(FileView.Entry("Two pages side by side", () => ToggleTwoPages(view)), view.Reader.TwoPages));
-        menu.Items.Add(FileView.Entry("Full screen", view.ShowFullScreen, "F11"));
+        menu.Items.Add(FileView.Entry("Full screen", view.ShowFullScreen, ShortcutsDialog.FullScreen));
         Open(menu);
     }
 
@@ -266,6 +267,9 @@ internal sealed partial class MainWindow
             menu.Items.Add(FileView.Entry("Show in folder", () => FileActions.ShowInFolder(path)));
             menu.Items.Add(FileView.Entry("Copy path", () => _ = Copying.SetText(path)));
         }
+
+        _tabs.HasMenu = true;
+        menu.Closed += (_, _) => _tabs.HasMenu = false;
 
         Open(menu);
     }
@@ -353,7 +357,7 @@ internal sealed partial class MainWindow
         menu.Items.Add(new Separator());
         menu.Items.Add(Submenu("View",
         [
-            FileView.Entry("Full screen", view.ShowFullScreen, "F11"),
+            FileView.Entry("Full screen", view.ShowFullScreen, ShortcutsDialog.FullScreen),
             FileView.Entry("Read aloud", view.ReadAloud, "Ctrl+Shift+Y"),
             null,
             FileView.Entry("Turn the view right", () => view.TurnView(90), "Ctrl+Shift++"),
@@ -367,6 +371,7 @@ internal sealed partial class MainWindow
             }), SettingsStore.Now.DarkPages != DarkPages.Off),
         ]));
         Add("About this file", () => AboutFileDialog.Open(view), "Ctrl+D");
+        Add("Keyboard shortcuts", () => ShortcutsDialog.Open(this), "F1");
         Add("Settings", ShowSettings);
         Open(menu);
     }

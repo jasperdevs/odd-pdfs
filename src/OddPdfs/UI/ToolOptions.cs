@@ -38,12 +38,15 @@ internal sealed class ToolOptions : Border
 
     private readonly FileView _view;
 
-    public ToolOptions(FileView view)
+    /// <param name="floats">Only for <see cref="ShowLook"/>, and not for the tools.</param>
+    public ToolOptions(FileView view, bool floats = false)
     {
         _view = view;
         Padding = new Thickness(12, 4, 12, 6);
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
         Visibility = Visibility.Collapsed;
+        if (floats)
+            return;
         view.File.MarksChanged += () => { if (view.Reader.Tool == Tool.BlackOut) Show(Tool.BlackOut); };
         view.Reader.ChoiceChanged += () => { if (view.Reader.Tool is Tool.Edit or Tool.Field or Tool.Crop) view.ShowOptions(); };
     }
@@ -69,7 +72,7 @@ internal sealed class ToolOptions : Border
             case Tool.Pen:
                 AddColors(row, PenColors, now.PenColor, color => now.PenColor = color);
                 row.Children.Add(Space());
-                AddWidths(row);
+                AddWidths(row, now.PenWidth, width => now.PenWidth = width);
                 break;
             case Tool.Rectangle or Tool.Oval or Tool.Line or Tool.Arrow:
                 row.Children.Add(Switch(Icons.Rectangle, "Rectangle", Tool.Rectangle, tool));
@@ -79,12 +82,12 @@ internal sealed class ToolOptions : Border
                 row.Children.Add(Space());
                 AddColors(row, PenColors, now.PenColor, color => now.PenColor = color);
                 row.Children.Add(Space());
-                AddWidths(row);
+                AddWidths(row, now.PenWidth, width => now.PenWidth = width);
                 break;
             case Tool.Text:
                 AddColors(row, PenColors, now.TextColor, color => now.TextColor = color);
                 row.Children.Add(Space());
-                AddSizes(row);
+                AddSizes(row, now.TextSize, size => now.TextSize = size);
                 row.Children.Add(Hint("Click where the text should go."));
                 break;
             case Tool.Note:
@@ -130,6 +133,59 @@ internal sealed class ToolOptions : Border
         Visibility = Visibility.Visible;
     }
 
+    /// <summary>
+    /// Floats over the page while something on it is selected that can look different. A line of its own would move the
+    /// page away from under the mouse.
+    /// </summary>
+    public void ShowLook()
+    {
+        if (_view.Reader.Tool != Tool.Select || _view.Reader.SelectedNote is not { } note || !Notes.HasColor(note) || note.Kind == NoteKind.Note)
+        {
+            Visibility = Visibility.Collapsed;
+            Child = null;
+            return;
+        }
+
+        var row = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        AddLookOf(row, note);
+        Child = row;
+        Padding = new Thickness(8, 4, 8, 4);
+        CornerRadius = new CornerRadius(8);
+        BorderThickness = new Thickness(1);
+        BorderBrush = Theme.Brush(Color.FromArgb(90, 128, 128, 128));
+        HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
+        // Never over what is selected.
+        const double room = 64;
+        bool isUnderIt = _view.Reader.OnScreen(note.Page, note.Area.Left, note.Area.Top).Y < room && _view.Reader.OnScreen(note.Page, note.Area.Left, note.Area.Bottom).Y > 0;
+        VerticalAlignment = isUnderIt ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        Margin = new Thickness(16, 12, 16, 24);
+        Visibility = Visibility.Visible;
+    }
+
+    private void AddLookOf(WrapPanel row, Note note)
+    {
+        AddColors(row, [.. ColorsFor(note.Kind).Select(color => color.Color)], $"#{note.Color.R:X2}{note.Color.G:X2}{note.Color.B:X2}", color => _view.Recolor(note, Ui.ToInk(color)), isMark: note.Kind == NoteKind.Highlight);
+        if (note.Kind == NoteKind.Text)
+        {
+            row.Children.Add(Space());
+            AddSizes(row, note.Size, size => _view.SetTextSize(note, size));
+        }
+
+        if (Notes.HasThickness(note))
+        {
+            row.Children.Add(Space());
+            AddWidths(row, note.Size, width => _view.SetThickness(note, width));
+        }
+    }
+
+    private void Again()
+    {
+        if (_view.Reader.Tool == Tool.Select)
+            ShowLook();
+        else
+            Show(_view.Reader.Tool);
+    }
+
     private static FrameworkElement Space() => new Border { Width = 16 };
 
     private static TextBlock Hint(string text)
@@ -143,9 +199,9 @@ internal sealed class ToolOptions : Border
     private ToolButton Switch(string icon, string name, Tool which, Tool now) =>
         new(icon, name, clicked: () => _view.Reader.Tool = which) { IsOn = which == now, Margin = new Thickness(0, 0, 4, 0) };
 
-    private void AddColors(WrapPanel row, string[] colors, string chosen, Action<string> choose)
+    private void AddColors(WrapPanel row, string[] colors, string chosen, Action<string> choose, bool isMark = false)
     {
-        string[] names = colors == MarkColors ? MarkNames : PenNames;
+        string[] names = isMark || colors == MarkColors ? MarkNames : PenNames;
         for (int i = 0; i < colors.Length; i++)
         {
             string color = colors[i];
@@ -154,38 +210,42 @@ internal sealed class ToolOptions : Border
             {
                 choose(color);
                 SettingsStore.Save();
-                Show(_view.Reader.Tool);
+                Again();
             }));
         }
     }
 
-    private void AddWidths(WrapPanel row)
+    public static readonly IReadOnlyList<double> TextSizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 32, 48];
+    public static readonly IReadOnlyList<(double Width, string Name)> Widths = [(1, "Thin"), (2, "Medium"), (4, "Thick"), (8, "Very thick")];
+
+    private void AddWidths(WrapPanel row, double now, Action<double> choose)
     {
-        foreach (var (width, name) in ((double, string)[])[(1, "Thin"), (2, "Medium"), (4, "Thick"), (8, "Very thick")])
+        foreach (var (width, name) in Widths)
         {
             var line = new Border { Width = 18, Height = Math.Max(1.5, width), CornerRadius = new CornerRadius(width / 2) };
             line.SetResourceReference(BackgroundProperty, "TextFillColorPrimaryBrush");
-            row.Children.Add(new Swatch(line, T(name), Math.Abs(SettingsStore.Now.PenWidth - width) < 0.01, () =>
+            row.Children.Add(new Swatch(line, T(name), Math.Abs(now - width) < 0.01, () =>
             {
-                SettingsStore.Now.PenWidth = width;
+                choose(width);
                 SettingsStore.Save();
-                Show(_view.Reader.Tool);
+                Again();
             }));
         }
     }
 
-    private static void AddSizes(WrapPanel row)
+    private static void AddSizes(WrapPanel row, double now, Action<double> choose)
     {
-        double[] sizes = [8, 9, 10, 11, 12, 14, 16, 18, 24, 32, 48];
+        // One that was pulled larger has a size of its own.
+        double[] sizes = [.. TextSizes.Append(now > 0 ? Math.Round(now, 1) : 12).Distinct().Order()];
         var box = new ComboBox { Width = 84, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text };
         foreach (double size in sizes)
             box.Items.Add(size.ToString(System.Globalization.CultureInfo.CurrentCulture));
-        box.SelectedIndex = Math.Max(0, Array.FindIndex(sizes, size => size >= SettingsStore.Now.TextSize));
+        box.SelectedIndex = Math.Max(0, Array.FindIndex(sizes, size => size >= Math.Round(now, 1)));
         box.SelectionChanged += (_, _) =>
         {
             if (box.SelectedIndex < 0)
                 return;
-            SettingsStore.Now.TextSize = sizes[box.SelectedIndex];
+            choose(sizes[box.SelectedIndex]);
             SettingsStore.Save();
         };
         AutomationProperties.SetName(box, T("Text size"));
@@ -214,9 +274,9 @@ internal sealed class ToolOptions : Border
     {
         var reader = _view.Reader;
         var field = reader.Chosen?.What as FieldPlace;
-        // They stay at their place while a field is chosen, so that nobody hits something else there. Only their names go.
+        // They stay at their place and as they are while a field is chosen, so that nobody hits something else there.
         foreach (var (type, icon, name) in ((FieldType, string, string)[])[(FieldType.Text, Icons.TextBox, "Text field"), (FieldType.LongText, Icons.LongTextBox, "Several lines"), (FieldType.CheckBox, Icons.CheckBox, "Checkbox"), (FieldType.Dropdown, Icons.Dropdown, "Dropdown")])
-            row.Children.Add(new ToolButton(icon, name, null, () => reader.NewField = type, showText: field is null) { IsOn = reader.NewField == type && field is null, Margin = new Thickness(0, 0, 4, 0) });
+            row.Children.Add(new ToolButton(icon, name, null, () => reader.NewField = type, showText: true) { IsOn = reader.NewField == type && field is null, Margin = new Thickness(0, 0, 4, 0) });
         if (field is null)
         {
             row.Children.Add(Hint("Draw where it should be, or click one to change it."));

@@ -12,7 +12,7 @@ using static OddPdfs.Desktop.Tests.LookTests;
 namespace OddPdfs.Desktop.Tests;
 
 /// <summary>The app as somebody uses it: with the mouse and the keys, on real files, and then the saved file is read again.</summary>
-public sealed class UseTests
+public sealed partial class UseTests
 {
     private static int _number;
 
@@ -77,6 +77,45 @@ public sealed class UseTests
     }
 
     private static IReadOnlyList<Note> NotesIn(PdfDocument document, int page) => document.GetNotes(page);
+
+    [Fact]
+    public void Settings_are_found_by_what_they_say() => Use(() =>
+    {
+        var settings = new SettingsWindow();
+        settings.Show();
+        Wait(100);
+        settings.Find("your na");
+        Wait(100);
+        Assert.Equal(["Your name"], settings.Found.Select(row => row.Name));
+        Click(settings.Found[0]);
+        Wait(100);
+        Assert.Empty(settings.Found);
+        Assert.Contains(settings.Rows, row => row.Title == "Your name");
+        settings.Find("nothing like this");
+        Wait(50);
+        Assert.Empty(settings.Found);
+        settings.Find("");
+        Wait(50);
+        Assert.NotEmpty(settings.Rows);
+        settings.Close();
+    });
+
+    [Fact]
+    public void The_first_start_comes_back_when_a_file_was_opened() => Use(() =>
+    {
+        SettingsStore.Now.IsSetUp = false;
+        var first = new SetupWindow();
+        first.Show();
+        Wait(100);
+        first.ComeBackLater();
+        Assert.False(SettingsStore.Now.IsSetUp);
+        first = new SetupWindow();
+        first.Show();
+        Wait(100);
+        Press(first, PhysicalKey.Enter);
+        Until(() => !first.IsVisible, "Enter starts");
+        Assert.True(SettingsStore.Now.IsSetUp);
+    });
 
     [Fact]
     public void After_a_question_the_keys_are_for_the_one_that_is_still_open() => Use(() => With(Copy(), (window, _) =>
@@ -903,10 +942,11 @@ public sealed class UseTests
         foreach (var view in window.Views)
             view.File.Edit("Turn", (edit, pages) => Pages.Rotate(edit, pages[0], 90));
         int asked = 0;
-        Question.AnswerInstead = (_, _, _) => asked++ == 0 ? 1 : 0;
+        Question.AnswerInstead = (_, _, _) => asked++ == 0 ? 2 : asked == 2 ? 1 : 0;
         window.Close();
         Wait(200);
-        Assert.Equal(2, asked);
+        // First whether all or one by one, and then each of them.
+        Assert.Equal(3, asked);
         Assert.True(window.IsVisible);
         Assert.Equal(2, window.Views.Count);
         Assert.All(window.Views, view => Assert.True(view.File.Document.IsUnsaved));

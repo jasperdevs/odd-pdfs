@@ -59,8 +59,8 @@ public static partial class PdfCommands
         },
         new("settings [NAME] [VALUE]", "Shows the settings, or changes one.", run => ChangeSettings(run, host))
         {
-            Options = [Option.Json, Option.Quiet],
-            Examples = ["settings", "settings dark-pages with-app", "settings name \"Jane Doe\"", "settings --json"],
+            Options = [new("--reset", "all of them as on the first day"), Option.Yes, Option.Json, Option.Quiet],
+            Examples = ["settings", "settings dark-pages with-app", "settings name \"Jane Doe\"", "settings --json", "settings --reset --yes"],
         },
         new("update", "Looks for a newer version and puts it in place.", InApp(host, "Updating", (run, parts) => Update(run, host, parts)))
         {
@@ -143,6 +143,17 @@ public static partial class PdfCommands
         // Until somebody decides this, it depends on the copy. That stays so: only a decision is written down.
         string ValueOf(SettingName setting) => setting.Name == SettingNames.InTerminal && settings.UseInTerminal is null ? host.IsInTerminal() ? "on" : "off" : setting.Get(settings);
         SettingResult About(SettingName setting) => new(setting.Name, ValueOf(setting), setting.Title, setting.Choices);
+        if (run.Has("--reset"))
+        {
+            if (run.Words.Count > 0)
+                throw new Mistake("--reset is for all settings, so it takes no name.");
+            run.Confirm("Reset all settings? Your files stay as they are.");
+            SettingNames.Reset(settings);
+            // An open window has them in its hands.
+            if (SettingNames.ToReset.Count(each => host.TellWindow([RunningWindow.Setting, each.Name, each.Get(settings)])) == 0)
+                SettingsFile.Save(host.SettingsPath, settings);
+        }
+
         if (run.Words.Count == 0)
         {
             foreach (var each in SettingNames.All)

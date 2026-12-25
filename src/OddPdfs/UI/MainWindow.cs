@@ -31,7 +31,7 @@ internal sealed partial class MainWindow : Window
     private readonly DockPanel _top;
     private readonly double _buttonsLeft;
     private readonly List<FileView> _views = [];
-    private readonly ToolButton _update;
+    private readonly ToolButton _update, _withoutFile;
     private StartPage? _start;
     private bool _isClosing, _mayClose, _waitsForFiles;
     private int _opening;
@@ -56,7 +56,17 @@ internal sealed partial class MainWindow : Window
 
         var (left, right) = TitleBar.Extend(this);
         _update = new ToolButton(Icons.Refresh, "Update", null, ShowUpdates, showText: true) { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) };
-        _top = new DockPanel { Height = TitleBar.Height, Children = { _update.Docked(Dock.Right), _tabs } };
+        _withoutFile = new ToolButton(Icons.More, "More", null) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) };
+        _withoutFile.Click += () =>
+        {
+            var menu = Menu(_withoutFile);
+            menu.Items.Add(FileView.Entry("Merge files...", () => MergeDialog.Open(this)));
+            menu.Items.Add(FileView.Entry("Pictures to PDF...", ChoosePictures));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(FileView.Entry("Settings", ShowSettings));
+            Open(menu);
+        };
+        _top = new DockPanel { Height = TitleBar.Height, Children = { _withoutFile.Docked(Dock.Right), _update.Docked(Dock.Right), _tabs } };
         _top.Margin = new Thickness(_buttonsLeft = left, 0, right, 0);
         LocalizationService.SetIsLeftToRight(_top, true);
         BuildBar();
@@ -121,6 +131,8 @@ internal sealed partial class MainWindow : Window
         KeepCount();
         FitHead();
         Update();
+        // When it is there, all words are looked up once more. A file that came in before would lose its name and its size.
+        Loaded += (_, _) => Dispatcher.BeginInvoke(Update);
     }
 
     // More than one window
@@ -140,6 +152,8 @@ internal sealed partial class MainWindow : Window
         {
             _all.Remove(this);
             _all.Add(this);
+            // After another window was closed, nothing in this one may have the keys yet.
+            Dispatcher.BeginInvoke(() => { if (!IsKeyboardFocusWithin) Current?.KeyTarget.Focus(); });
         };
         Closed += (_, _) => _all.Remove(this);
     }
@@ -180,8 +194,6 @@ internal sealed partial class MainWindow : Window
             _start = new StartPage();
             _start.OpenWanted += ChooseFiles;
             _start.FileChosen += path => _ = OpenAsync([path]);
-            _start.MergeWanted += () => MergeDialog.Open(this);
-            _start.PicturesWanted += ChoosePictures;
             LocalizationService.ApplyTo(_start);
             _files.Children.Insert(0, _start);
             PlaceBelowHead();
@@ -260,7 +272,12 @@ internal sealed partial class MainWindow : Window
                     {
                         where.Window.Select(where.Window._views.IndexOf(there));
                         if (where.Window != this)
+                        {
+                            if (where.Window.WindowState == WindowState.Minimized)
+                                where.Window.WindowState = WindowState.Normal;
                             where.Window.Activate();
+                        }
+
                         continue;
                     }
 
@@ -380,6 +397,24 @@ internal sealed partial class MainWindow : Window
     /// <summary>What this window hears of a file, until the file goes to another one.</summary>
     private readonly Dictionary<FileView, (Action Changed, Action<PdfDocument, string> Made, Action Moved)> _heard = [];
 
+    /// <summary>Pages are dragged over the tabs, of this window or of another one.</summary>
+    private static void CarryPages(FileView from, IReadOnlyList<int> pages, System.Windows.Point at, bool isDone)
+    {
+        FileView? into = null;
+        foreach (var window in All.Reverse())
+        {
+            int index = into is null ? window._tabs.At(at) : -1;
+            if (index >= 0 && window._views[index] is { IsBusy: false } there && there != from)
+                into = there;
+            else
+                index = -1;
+            window._tabs.ShowTarget(isDone ? -1 : index);
+        }
+
+        if (isDone && into is not null)
+            _ = from.CopyPagesToAsync(pages, into);
+    }
+
     private void Take(FileView view)
     {
         view.File.Window = this;
@@ -387,6 +422,7 @@ internal sealed partial class MainWindow : Window
         view.StateChanged += heard.Changed;
         view.DocumentMade += heard.Made;
         view.PanelMoved += heard.Moved;
+        view.PagesCarried += (pages, at, isDone) => { if (view.File.Window == this) CarryPages(view, pages, at, isDone); };
         view.Head = TitleBar.SideReachesTop ? _head.ActualHeight : 0;
         view.IsActive = false;
         _files.Children.Add(view);
@@ -458,13 +494,62 @@ internal sealed partial class MainWindow : Window
     {
         if (view.IsBusy)
             return false;
-        view.Reader.EndTyping();
-        view.Reader.FinishStrokes();
-        if (!view.File.Document.IsUnsaved && view.File.MarkCount == 0)
+        if (!await IsChangedAsync(view))
             return true;
         Select(_views.IndexOf(view));
         int answer = Question.Ask(this, "Save the changes?", Ui.T("{0} was changed. Without saving, that is lost.", view.File.Title), "Cancel", "Don't save", "Save");
         return answer == 1 || answer == 2 && await view.SaveAsync();
+    }
+
+    private static async Task<bool> IsChangedAsync(FileView view)
+    {
+        view.Reader.EndTyping();
+        view.Reader.FinishStrokes();
+        await view.Panel.Marking;
+        return view.File.Document.IsUnsaved || view.File.MarkCount > 0;
+    }
+
+    /// <summary>One question for all of them, when more than one was changed.</summary>
+    /// <returns>False when they stay open.</returns>
+    private async Task<bool> MayCloseAsync(IReadOnlyList<FileView> views)
+    {
+        var changed = new List<FileView>();
+        foreach (var view in views)
+        {
+            if (view.IsBusy)
+                return false;
+            if (await IsChangedAsync(view))
+                changed.Add(view);
+        }
+
+        if (changed.Count > 1)
+        {
+            const int most = 8;
+            string names = string.Join("\n", changed.Take(most).Select(view => view.File.Title)) + (changed.Count > most ? "\n" + Ui.T("and {0} more", changed.Count - most) : "");
+            switch (Question.Ask(this, Ui.T("Save the changes in {0} files?", changed.Count), T("Without saving, the changes in these files are lost.") + "\n\n" + names, "Cancel", "Save none", "One by one", "Save all"))
+            {
+                case 1:
+                    return true;
+                case 3:
+                    foreach (var view in changed)
+                    {
+                        Select(_views.IndexOf(view));
+                        if (!await view.SaveAsync())
+                            return false;
+                    }
+
+                    return true;
+                case 2:
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        foreach (var view in changed)
+            if (!await MayCloseAsync(view))
+                return false;
+        return true;
     }
 
     /// <returns>False when it stays open.</returns>
@@ -473,9 +558,8 @@ internal sealed partial class MainWindow : Window
     /// <summary>First all questions, then everything is closed. Whoever cancels one of them still has every file.</summary>
     private async Task<bool> CloseAsync(IReadOnlyList<FileView> views)
     {
-        foreach (var view in views)
-            if (!await MayCloseAsync(view))
-                return false;
+        if (!await MayCloseAsync(views))
+            return false;
         foreach (var view in views.Where(_views.Contains))
             CloseNow(view);
         return true;
@@ -514,9 +598,8 @@ internal sealed partial class MainWindow : Window
             if (WindowState == WindowState.Normal)
                 (now.WindowWidth, now.WindowHeight) = (Math.Max(MinWidth, ActualWidth), Math.Max(MinHeight, ActualHeight));
             // Nothing is closed before the last answer, so whoever cancels still has every file with its changes.
-            foreach (var view in _views.ToList())
-                if ((!view.IsBusy || view.File.Document.IsUnsaved || view.File.MarkCount > 0) && !await MayCloseAsync(view))
-                    return;
+            if (!await MayCloseAsync([.. _views.Where(view => !view.IsBusy || view.File.Document.IsUnsaved || view.File.MarkCount > 0)]))
+                return;
             foreach (var view in _views)
                 Remember(view);
             SettingsStore.Save();
@@ -550,6 +633,15 @@ internal sealed partial class MainWindow : Window
         {
             // With Alt, Windows gives the key in another place.
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            // On a Mac, the usual keys for this hide the app.
+            if (key == Key.F && control && Current is { IsBusy: false } changing)
+            {
+                e.Handled = true;
+                changing.ShowSearch();
+                changing.Panel.ShowReplacing();
+                return;
+            }
+
             if (key is not (Key.Left or Key.Right) || control || isTyping || Current is not { } reading)
                 return;
             e.Handled = true;
@@ -561,12 +653,15 @@ internal sealed partial class MainWindow : Window
         }
 
         var view = Current is { IsBusy: false } ready ? ready : null;
+        // There, Command+Tab goes to another app. What is Control on a Mac counts as the Windows key here.
+        if (OperatingSystem.IsMacOS() && e.Key == Key.Tab && Keyboard.Modifiers.HasFlag(ModifierKeys.Windows))
+            control = true;
         Action? act = (e.Key, control, shift) switch
         {
             (Key.O, true, false) => ChooseFiles,
             (Key.T, true, true) => ReopenLast,
             (Key.Tab, true, _) when _views.Count > 1 => () => Select((_views.IndexOf(Current!) + (shift ? _views.Count - 1 : 1)) % _views.Count),
-            (Key.F1, false, false) => () => Ui.OpenAddress(AppIdentity.Website),
+            (Key.F1, false, false) => () => ShortcutsDialog.Open(this),
             _ when view is null => null,
             (Key.W or Key.F4, true, false) => () => _ = CloseAsync(view),
             (Key.S, true, false) => () => _ = view.SaveAsync(),

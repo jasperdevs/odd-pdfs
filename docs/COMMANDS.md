@@ -52,7 +52,7 @@ Made from the commands themselves. Don't edit it by hand.
 | [`write`](#write) | Writes text on a page. |
 | [`draw`](#draw) | Draws a rectangle, an oval, a line, or an arrow, or draws with the pen. |
 | [`add-picture`](#add-picture) | Puts a picture on a page. |
-| [`change-note`](#change-note) | Changes the text, the color, or the place of a note. |
+| [`change-note`](#change-note) | Changes the text, the look, or the place of a note. |
 | [`delete-notes`](#delete-notes) | Deletes notes, signatures, and everything else that was put on the pages. |
 | [`export`](#export) | Makes a Word file, Markdown, text, or tables of a PDF. |
 | [`info`](#info) | Shows what a file says about itself. |
@@ -1311,7 +1311,7 @@ oddpdfs add-picture letter.pdf logo.png --at 20mm,15mm --width 40mm -o letter-lo
 
 ## change-note
 
-Changes the text, the color, or the place of a note.
+Changes the text, the look, or the place of a note.
 
 ```
 oddpdfs change-note FILE NUMBER
@@ -1321,6 +1321,8 @@ oddpdfs change-note FILE NUMBER
 |---|---|
 | `--text TEXT` | the new text |
 | `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
+| `--size POINTS` | how large the letters are, from 4 to 144 |
+| `--thickness POINTS` | how thick the lines are, from 1 to 24 |
 | `--at X,Y` | where, from the top left: 72,100 in points, 20mm,30mm, 1in,2in, or 50%,90% |
 | `--width LENGTH` | how wide, such as 150, 50mm, or 30% |
 | `-o, --output PATH` | where the result goes. - writes to a pipe |
@@ -1644,6 +1646,8 @@ oddpdfs settings [NAME] [VALUE]
 
 | Option | |
 |---|---|
+| `--reset` | all of them as on the first day |
+| `--yes` | don't ask, the answer is yes |
 | `--json` | write the result as JSON, one object on each line |
 | `--quiet` | no progress and no notes, only results and errors |
 | `-h, --help` | show how it works |
@@ -1653,6 +1657,7 @@ oddpdfs settings
 oddpdfs settings dark-pages with-app
 oddpdfs settings name "Jane Doe"
 oddpdfs settings --json
+oddpdfs settings --reset --yes
 ```
 
 ## update

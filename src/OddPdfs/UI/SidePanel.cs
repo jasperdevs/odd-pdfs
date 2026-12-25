@@ -75,12 +75,19 @@ internal sealed class SidePanel : Grid
 
         _whole = new ToolButton(null, "Whole words", clicked: () => Toggle(_whole!)) { HasFrame = true, Margin = new Thickness(0, 0, 4, 4) };
         _exact = new ToolButton(null, "Match case", clicked: () => Toggle(_exact!)) { HasFrame = true, Margin = new Thickness(0, 0, 4, 4) };
-        _blackOut = new ToolButton(null, "Mark all for black-out", clicked: () => _ = MarkAllAsync()) { HasFrame = true, IsEnabled = false, Margin = new Thickness(0, 0, 4, 4) };
+        _blackOut = new ToolButton(null, "Mark all for black-out", clicked: () => Marking = MarkAllAsync()) { HasFrame = true, IsEnabled = false, Margin = new Thickness(0, 0, 4, 4) };
         _replace = new ToolButton(null, "Replace", clicked: ToggleReplacing) { HasFrame = true, Margin = new Thickness(0, 0, 4, 4) };
         _instead.PlaceholderText = Ui.T("What to write instead");
         _instead.Named(Ui.T("What to write instead"));
         _instead.PreviewKeyDown += (_, e) =>
         {
+            if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.Shift)
+            {
+                e.Handled = true;
+                _wanted.Focus();
+                return;
+            }
+
             if (e.Key != Key.Enter)
                 return;
             e.Handled = true;
@@ -116,6 +123,12 @@ internal sealed class SidePanel : Grid
                 if (_typing.IsEnabled)
                     Search();
                 Go(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : 1);
+            }
+            else if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.None && _replace.IsOn)
+            {
+                // What to write instead is next, and not the buttons that are between the two.
+                e.Handled = true;
+                _instead.Focus();
             }
             else if (e.Key == Key.Escape)
             {
@@ -724,6 +737,9 @@ internal sealed class SidePanel : Grid
         _found.Choose(row);
         ShowCount();
     }
+
+    /// <summary>Done as soon as all places are marked for black-out.</summary>
+    internal Task Marking { get; private set; } = Task.CompletedTask;
 
     private async Task MarkAllAsync()
     {

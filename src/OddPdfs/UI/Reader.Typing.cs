@@ -47,6 +47,8 @@ internal sealed partial class Reader
     private void Open(Typing typing, string text, double size, Color color)
     {
         EndTyping();
+        // The box comes between the pointer and the page, which hears that the pointer is gone.
+        var pointer = _pointer;
         var box = typing.Box;
         box.Text = text;
         box.FontSize = Math.Max(1, size * _scale);
@@ -69,7 +71,7 @@ internal sealed partial class Reader
         box.CaretIndex = box.Text.Length;
         if (typing.Field is not null)
             box.SelectAll();
-        else if (typing.Line is not null && _pointer is { } p)
+        else if (typing.Line is not null && pointer is { } p)
             box.CaretIndex = Math.Clamp((int)Math.Round((p.X - ToView(typing.Area, PlaceInView(typing.Page), _scale).X) / Math.Max(1, typing.Area.Width * _scale) * text.Length), 0, text.Length);
     }
 

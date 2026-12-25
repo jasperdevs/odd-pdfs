@@ -7,27 +7,20 @@
   <br />
   OddPDFs is fast, free, open source, and modern. No account, no ads, no uploads.
   <br />
-  About 21 MB to download on Windows. It finds a word on the last of 3,000 pages in <a href="docs-internal/SPEED.md">4.0 seconds</a>.
+  It finds a word on the last of 3,000 pages in <a href="docs-internal/SPEED.md">4.0 seconds</a>.
 </p>
 
 <p align="center">
-  <strong>Not out yet.</strong> The first version is being tested, and the downloads below work once it is released.
+  <strong>There is nothing to download yet.</strong> The first version is being tested.
 </p>
 
 <p align="center">
-  <a href="https://jasperdevs.github.io/odd-pdfs/downloads/"><img src="assets/readme/windows.svg" alt="Download for Windows" height="48" /></a>
-  &nbsp;
-  <a href="https://jasperdevs.github.io/odd-pdfs/downloads/"><img src="assets/readme/mac.svg" alt="Download for Mac" height="48" /></a>
-  &nbsp;
-  <a href="https://jasperdevs.github.io/odd-pdfs/downloads/"><img src="assets/readme/linux.svg" alt="Download for Linux" height="48" /></a>
-  &nbsp;
   <a href="https://jasperdevs.github.io/odd-pdfs/"><img src="assets/readme/website.svg" alt="Website" height="48" /></a>
   &nbsp;
   <a href="https://discord.gg/SbqR2C2wBC"><img src="assets/readme/discord.svg" alt="Join the Discord" height="48" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/jasperdevs/odd-pdfs/releases/latest"><img src="assets/readme/version.svg" alt="Version 0.1.0" height="34" /></a>
   <a href="LICENSE"><img src="assets/readme/license.svg" alt="Open source under GPL-3.0" height="34" /></a>
 </p>
 
@@ -45,52 +38,7 @@
   <img src="assets/readme/all-three.webp" alt="OddPDFs on Windows, Mac, and Linux" width="100%" />
 </p>
 
-OddPDFs is not signed with a paid certificate, so Windows and macOS show a warning the first time. The steps are below. Only do this for a file from the website or from this page.
-
-### Windows
-
-<p>
-  <a href="https://github.com/jasperdevs/odd-pdfs/releases/latest/download/App-OddPDFs-Setup-x64.exe"><img src="assets/readme/windows-x64.svg" alt="Windows: most PCs (x64)" height="48" /></a>
-  &nbsp;
-  <a href="https://github.com/jasperdevs/odd-pdfs/releases/latest/download/App-OddPDFs-Setup-arm64.exe"><img src="assets/readme/windows-arm64.svg" alt="Windows: Arm64" height="48" /></a>
-  &nbsp;
-  <a href="https://github.com/jasperdevs/odd-pdfs/releases/latest"><img src="assets/readme/windows-portable.svg" alt="Windows: portable ZIP" height="48" /></a>
-</p>
-
-For Windows 11, and Windows 10 from version 2004. When Windows says that it protected your PC, press "More info", then "Run anyway".
-
-The portable version needs no installation: [for most PCs](https://github.com/jasperdevs/odd-pdfs/releases/latest/download/App-OddPDFs-Portable-x64.zip), or [for Arm64](https://github.com/jasperdevs/odd-pdfs/releases/latest/download/App-OddPDFs-Portable-arm64.zip).
-
-### Mac
-
-<p>
-  <a href="https://github.com/jasperdevs/odd-pdfs/releases/latest/download/App-OddPDFs-Mac-arm64.dmg"><img src="assets/readme/mac-arm64.svg" alt="Mac with Apple silicon" height="48" /></a>
-  &nbsp;
-  <a href="https://github.com/jasperdevs/odd-pdfs/releases/latest/download/App-OddPDFs-Mac-x64.dmg"><img src="assets/readme/mac-x64.svg" alt="Mac with Intel" height="48" /></a>
-</p>
-
-For macOS 13 and newer. Open the file and drag OddPDFs into Applications. The first time you open it, macOS says that it can't check it:
-
-1. Close the message.
-2. Go to System Settings, Privacy & Security, and scroll down to Security.
-3. Press "Open Anyway" and type your password. The button is there for about an hour.
-
-### Linux
-
-<p>
-  <a href="https://github.com/jasperdevs/odd-pdfs/releases/latest/download/App-OddPDFs-Linux-x64.AppImage"><img src="assets/readme/linux-x64.svg" alt="Linux: most computers (x64)" height="48" /></a>
-  &nbsp;
-  <a href="https://github.com/jasperdevs/odd-pdfs/releases/latest/download/App-OddPDFs-Linux-arm64.AppImage"><img src="assets/readme/linux-arm64.svg" alt="Linux: Arm64" height="48" /></a>
-</p>
-
-For most distributions. Allow the file to run as a program, then open it:
-
-```bash
-chmod +x App-OddPDFs-Linux-x64.AppImage
-./App-OddPDFs-Linux-x64.AppImage
-```
-
-Searching scanned pages needs Tesseract, which is in the software manager of your system as `tesseract-ocr` or `tesseract`.
+There is nothing to download yet. To try it now, [build it from source](#build-from-source).
 
 ## Everything it does
 

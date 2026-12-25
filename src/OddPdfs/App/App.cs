@@ -139,8 +139,18 @@ public partial class App : Application
         Theme.Changed += ApplyFluentControlTheme;
 
         bool isNewHere = !settings.IsSetUp;
-        if (isNewHere && !ChecksItself)
-            new SetupWindow().ShowDialog();
+        WatchSystem(OpenFiles);
+        // Whoever opens a file gets the file. Then the first start waits until the app is opened by itself.
+        if (isNewHere && !ChecksItself && _arguments.Length == 0)
+        {
+            WaitForFiles();
+            if (_arguments.Length == 0)
+            {
+                _firstStart = new SetupWindow();
+                _firstStart.ShowDialog();
+                _firstStart = null;
+            }
+        }
 
         SelfCheck.Mark("look");
         var window = new OddPdfs.UI.MainWindow(opensFiles: _arguments.Length > 0 || settings.ReopenFiles && !ChecksItself && settings.OpenFiles.Count > 0);
@@ -149,9 +159,26 @@ public partial class App : Application
         OddPdfs.UI.MainWindow.Made += Watch;
         window.Show();
         SelfCheck.Mark("shown");
-        WatchSystem(OpenFiles);
         _ = StartAsync(isNewHere);
     }
+
+    /// <summary>A Mac says only after the start that a file was double-clicked.</summary>
+    private static void WaitForFiles()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    private SetupWindow? _firstStart;
 
     private async Task RememberAgainAsync()
     {
@@ -228,7 +255,18 @@ public partial class App : Application
     private void OpenFiles(string[] files)
     {
         if (Front is not { } window)
+        {
+            // There is only the first start so far, or not even that.
+            if (files is not [RunningWindow.Setting, ..])
+            {
+                _arguments = [.. _arguments, .. files];
+                if (files.Length > 0)
+                    _firstStart?.ComeBackLater();
+            }
+
             return;
+        }
+
         if (files is [RunningWindow.Setting, var name, var value])
         {
             TakeSetting(name, value);

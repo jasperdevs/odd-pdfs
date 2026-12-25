@@ -54,9 +54,9 @@ public static partial class PdfCommands
             Options = [Work.Page, At, Width, Author, .. Work.MakesOne],
             Examples = ["add-picture letter.pdf logo.png --at 20mm,15mm --width 40mm -o letter-logo.pdf"],
         },
-        new("change-note FILE NUMBER", "Changes the text, the color, or the place of a note.", InApp(host, "This writing", (run, _) => ChangeNote(run, host), run => run.Has("--text") && (host.AskApp is not null || !IsSimple(TextOf(run)))))
+        new("change-note FILE NUMBER", "Changes the text, the look, or the place of a note.", InApp(host, "This writing", (run, _) => ChangeNote(run, host), run => run.Has("--text") && (host.AskApp is not null || !IsSimple(TextOf(run)))))
         {
-            Options = [new("--text TEXT", "the new text"), Color, At, Width, .. Work.MakesOne],
+            Options = [new("--text TEXT", "the new text"), Color, new("--size POINTS", "how large the letters are, from 4 to 144"), new("--thickness POINTS", "how thick the lines are, from 1 to 24"), At, Width, .. Work.MakesOne],
             Examples = ["change-note draft.pdf 3 --text \"Done\" -o reviewed.pdf", "change-note draft.pdf 2 --color green -o reviewed.pdf", "change-note draft.pdf 1 --at 72,72 -o reviewed.pdf"],
         },
         new("delete-notes FILE [NUMBER...]", "Deletes notes, signatures, and everything else that was put on the pages.", run => DeleteNotes(run, host))
@@ -235,8 +235,8 @@ public static partial class PdfCommands
 
     private static Task ChangeNote(Run run, Host host)
     {
-        if (!run.Has("--text") && !run.Has("--at") && !run.Has("--width") && !run.Has("--color"))
-            throw new Mistake("What should change? Add --text, --color, --at, or --width.");
+        if (!run.Has("--text") && !run.Has("--at") && !run.Has("--width") && !run.Has("--color") && !run.Has("--size") && !run.Has("--thickness"))
+            throw new Mistake("What should change? Add --text, --color, --size, --thickness, --at, or --width.");
         return new Work(run, host).OneAsync(run.Words[0], "Change note", Rights.Annotate, (document, edit, pages) =>
         {
             var note = NoteNumber(document, run.Words[1]);
@@ -244,10 +244,20 @@ public static partial class PdfCommands
             var at = run.Value("--at") is { } place ? Places.Point("--at", place, shape) : new PointD(note.Area.Left, note.Area.Top);
             double scale = run.Value("--width") is { } width ? Places.Length("--width", width, shape.Width) / note.Area.Width : 1;
             var ink = run.Has("--color") ? Colors.Of(run, "", marks: note.Kind is NoteKind.Highlight or NoteKind.Note) : note.Color;
+            double? size = run.Number("--size", 4, 144), thickness = run.Number("--thickness", 1, 24);
+            if (size is not null && note.Kind != NoteKind.Text)
+                throw new Mistake("Only text on the page has a --size.");
+            if (thickness is not null && !Notes.HasThickness(note))
+                throw new Mistake("Only shapes and lines that OddPDFs made have a --thickness.");
+            if (run.Has("--width") && size is not null)
+                throw new Mistake("Text gets larger with --size or with --width, not with both.");
+            if (size is not null && !IsSimple(note.Text) && Fields.Shaper is null)
+                throw new Mistake("The letters of this text need the app. Change their size there.");
             if (run.Has("--text") && note.Kind == NoteKind.Text)
             {
+                double wanted = size ?? note.Size;
                 // Text on the page is drawn, so it is written anew.
-                Notes.Rewrite(edit, pages[note.Page], shape, note.Reference, new RectD(at.X, at.Y, at.X + RoomFor(TextOf(run), note.Size, run.Has("--width") ? note.Area.Width * scale : null, shape.Width - at.X), at.Y), TextOf(run), ink, note.Size);
+                Notes.Rewrite(edit, pages[note.Page], shape, note.Reference, new RectD(at.X, at.Y, at.X + RoomFor(TextOf(run), wanted, run.Has("--width") ? note.Area.Width * scale : null, shape.Width - at.X), at.Y), TextOf(run), ink, wanted);
                 return;
             }
 
@@ -256,12 +266,28 @@ public static partial class PdfCommands
             if (run.Has("--color") && !Notes.Recolor(edit, pages[note.Page], shape, note, ink))
                 throw new Mistake("Pictures, signatures, and some notes of other apps keep their color.");
 
+            if (size is { } letters)
+            {
+                Notes.SetSize(edit, pages[note.Page], shape, note with { Color = ink }, at, letters);
+                return;
+            }
+
             if (run.Has("--text"))
                 Notes.SetText(edit, note.Reference, TextOf(run));
             if (run.Has("--at") || run.Has("--width"))
             {
-                Notes.Place(edit, note.Reference, shape, new RectD(at.X, at.Y, at.X + note.Area.Width * scale, at.Y + note.Area.Height * scale));
+                var area = new RectD(at.X, at.Y, at.X + note.Area.Width * scale, at.Y + note.Area.Height * scale);
+                if (note is { Kind: NoteKind.Text, IsOurs: true } && scale != 1 && (IsSimple(note.Text) || Fields.Shaper is not null))
+                    Notes.SetSize(edit, pages[note.Page], shape, note with { Color = ink }, at, Math.Clamp(note.Size * scale, 4, 144));
+                else if (note.Kind is not (NoteKind.Rectangle or NoteKind.Oval) || !Notes.Reshape(edit, pages[note.Page], shape, note with { Color = ink }, area, thickness ?? note.Size))
+                    Notes.Place(edit, note.Reference, shape, area);
+                else
+                    return;
+                note = note with { Area = area };
             }
+
+            if (thickness is { } lines)
+                Notes.Reshape(edit, pages[note.Page], shape, note with { Color = ink }, note.Area, lines);
         });
     }
 

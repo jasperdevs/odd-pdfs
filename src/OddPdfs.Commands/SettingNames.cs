@@ -67,6 +67,16 @@ internal static class SettingNames
 
     public static SettingName? Find(string name) => All.FirstOrDefault(setting => setting.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>What the command and "Reset" set back. The terminal is something in the system, and stays.</summary>
+    public static IEnumerable<SettingName> ToReset => All.Where(setting => setting.Name != InTerminal);
+
+    public static void Reset(Settings settings)
+    {
+        var first = new Settings();
+        foreach (var setting in ToReset)
+            setting.Set(settings, setting.Get(first));
+    }
+
     /// <returns>False when it can't have this value.</returns>
     public static bool Set(Settings settings, SettingName setting, string value)
     {

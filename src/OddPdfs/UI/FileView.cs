@@ -32,7 +32,7 @@ internal sealed partial class FileView : Grid
 {
     private readonly ColumnDefinition _panelColumn = new();
     private readonly Border _panelSide = new();
-    private readonly ToolOptions _options;
+    private readonly ToolOptions _options, _look;
     private readonly Border _message;
     private readonly TextBlock _messageText = Ui.Text("");
     private readonly System.Windows.Threading.DispatcherTimer _messageEnd = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -61,6 +61,7 @@ internal sealed partial class FileView : Grid
         Reader = new Reader(file);
         Panel = new SidePanel(file, Reader);
         _options = new ToolOptions(this);
+        _look = new ToolOptions(this, floats: true);
         _content.ColumnDefinitions.Add(_panelColumn);
         _content.ColumnDefinitions.Add(new ColumnDefinition());
         _panelSide.Child = Panel;
@@ -81,7 +82,7 @@ internal sealed partial class FileView : Grid
         _content.Children.Add(_splitter);
 
         _middle.Children.Add(_options.Docked(Dock.Top));
-        _middle.Children.Add(Reader);
+        _middle.Children.Add(new Grid { Children = { Reader, _look } });
         _content.Children.Add(_middle.At(column: 1));
         Children.Add(_content);
 
@@ -112,7 +113,7 @@ internal sealed partial class FileView : Grid
             ShowOptions();
             StateChanged?.Invoke();
         };
-        Reader.NoteSelected += ShowOptions;
+        Reader.NoteSelected += _look.ShowLook;
         HookEditing();
         Reader.LinkFollowed += Follow;
         Reader.NoteWanted += WriteNote;
@@ -126,6 +127,7 @@ internal sealed partial class FileView : Grid
     /// <summary>The line with the choices takes some room. The pages go along with it, so that they stay where someone looks.</summary>
     internal void ShowOptions()
     {
+        _look.ShowLook();
         double before = Room();
         _options.Show(Reader.Tool);
         _middle.UpdateLayout();
@@ -194,6 +196,7 @@ internal sealed partial class FileView : Grid
         Panel.LookChanged();
         _organizer?.LookChanged();
         _options.Show(Reader.Tool);
+        _look.ShowLook();
     }
 
     // All pages at once
@@ -310,10 +313,16 @@ internal sealed partial class FileView : Grid
         grid.Reordered += (pages, place) => MovePages(pages, place);
         grid.DeleteWanted += DeletePages;
         grid.FilesDropped += (files, place) => _ = InsertFilesAsync(files, place);
+        grid.CopyWanted += () => _ = CopyPagesAsync();
+        grid.PasteWanted += () => PastePages();
+        grid.Carried += (pages, at, isDone) => PagesCarried?.Invoke(pages, at, isDone);
         grid.MenuWanted += () =>
         {
             var menu = new ContextMenu { PlacementTarget = grid.KeyTarget };
             void Add(string name, Action act, string? key = null) => menu.Items.Add(Entry(name, act, key));
+            Add("Copy pages", () => _ = CopyPagesAsync(), "Ctrl+C");
+            menu.Items.Add(Entry("Paste pages", () => PastePages(), "Ctrl+V", isEnabled: _copied is not null));
+            menu.Items.Add(new Separator());
             Add("Turn left", () => Turn(-90));
             Add("Turn right", () => Turn(90));
             menu.Items.Add(new Separator());
@@ -350,16 +359,39 @@ internal sealed partial class FileView : Grid
             menu.Items.Add(colors);
         }
 
+        if (note.Kind == NoteKind.Text)
+            menu.Items.Add(Choices("Text size", ToolOptions.TextSizes.Select(size => (size.ToString(System.Globalization.CultureInfo.CurrentCulture), size)), note.Size, size => SetTextSize(note, size)));
+        if (Notes.HasThickness(note))
+            menu.Items.Add(Choices("Thickness", ToolOptions.Widths.Select(width => (width.Name, width.Width)), note.Size, width => SetThickness(note, width)));
         menu.Items.Add(Entry("Delete", () => { Reader.SelectNote(note); Reader.DeleteNote(); }, "Del"));
     }
 
-    private void Recolor(Note note, Ink color)
+    private static MenuItem Choices(string name, IEnumerable<(string Name, double Value)> choices, double now, Action<double> choose)
     {
-        var shape = File.Document.View.GetShape(note.Page);
-        bool isDone = false;
-        if (File.Edit("Color", (edit, pages) => isDone = Notes.Recolor(edit, pages[note.Page], shape, note, color), Rights.Annotate, onlyNotes: true) && !isDone)
+        var all = Entry(name, () => { });
+        foreach (var (shown, value) in choices)
+        {
+            var entry = Entry(shown, () => choose(value));
+            (entry.IsCheckable, entry.IsChecked) = (true, Math.Abs(value - now) < 0.05);
+            all.Items.Add(entry);
+        }
+
+        return all;
+    }
+
+    public void Recolor(Note note, Ink color)
+    {
+        if (Reader.ChangeLook(note, "Color", (edit, page, shape) => Notes.Recolor(edit, page, shape, note, color)) == false)
             Say(T("Another app made this one, and its color can't be changed here."));
     }
+
+    public void SetTextSize(Note note, double size) => Reader.ChangeLook(note, "Text size", (edit, page, shape) =>
+    {
+        Notes.SetSize(edit, page, shape, note, new PointD(note.Area.Left, note.Area.Top), size);
+        return true;
+    });
+
+    public void SetThickness(Note note, double width) => Reader.ChangeLook(note, "Thickness", (edit, page, shape) => Notes.Reshape(edit, page, shape, note, note.Area, width));
 
     private void ShowMenu(int page, PointD at, Note? note)
     {
@@ -498,9 +530,17 @@ internal sealed class NoteDialog : Dialog
             Keep();
         };
         var delete = note is null ? null : new ToolButton(Icons.Delete, "Delete", null, () => { _isGone = true; Close(); }, showText: true);
-        Build(delete, WindowParts.Answer("Cancel", Close, cancels: true), WindowParts.Answer("Save", Keep, does: true, tip: HotkeyFormatter.Shown("Ctrl+Enter")));
+        Build(delete, WindowParts.Answer("Cancel", () => { _isThrownAway = true; Close(); }, cancels: true), WindowParts.Answer("Save", Keep, does: true, tip: HotkeyFormatter.Shown("Ctrl+Enter")));
         Loaded += (_, _) => { _text.Focus(); _text.CaretIndex = _text.Text.Length; };
+        // Escape keeps what was typed, as it does with text on the page. Only "Cancel" throws it away.
+        Closing += (_, _) =>
+        {
+            if (_answer is null && !_isGone && !_isThrownAway && _text.Text.Trim() is { Length: > 0 } typed && typed != (note?.Text ?? "").Trim())
+                _answer = typed;
+        };
     }
+
+    private bool _isThrownAway;
 
     private void Keep()
     {
@@ -510,6 +550,7 @@ internal sealed class NoteDialog : Dialog
 
     internal static NoteDialog ForTest(Window owner, Note note) => new(owner, note);
     internal bool IsGone => _isGone;
+    internal string? Answer => _answer;
 
     /// <returns>The text, or null if it stays as it was, and whether the note should go.</returns>
     public static (string? Text, bool IsGone) Ask(Window? owner, Note? note)

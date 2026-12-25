@@ -242,7 +242,7 @@ public sealed class WindowsTests
             ("smaller", () => SmallerDialog.ForTest(view)), ("password", () => LockDialog.ForTest(view)), ("merge", () => MergeDialog.ForTest(main, [LookTests.Guide, "Holiday.jpg"])),
             ("pictures", () => PicturesDialog.ForTest(view)), ("scan", () => ScanDialog.ForTest(view)), ("about", () => AboutFileDialog.ForTest(view)),
             ("sign-draw", () => SignatureDialog.ForTest(0, "")), ("sign-type", () => SignatureDialog.ForTest(1, "Ada")), ("sign-photo", () => SignatureDialog.ForTest(2, "")), ("setup", () => new SetupWindow()),
-            ("settings-1", () => Settings(0)), ("settings-2", () => Settings(1)), ("settings-3", () => Settings(2)), ("settings-4", () => Settings(3))
+            ("settings-1", () => Settings(0)), ("settings-2", () => Settings(1)), ("settings-3", () => Settings(2))
         };
         static System.Windows.Window Settings(int tab)
         {
