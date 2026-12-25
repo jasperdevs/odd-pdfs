@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using OddPdfs.Commands;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Editing;
 using OddPdfs.Engine.Format;
@@ -72,7 +73,7 @@ internal sealed class SmallerDialog : Dialog
 
         _apply = WindowParts.Answer("Make smaller", () => _ = ApplyAsync(), does: true);
         _apply.IsDefault = true;
-        Build(null, WindowParts.Answer("Cancel", Close, cancels: true), _apply);
+        Build(CopyAsCommand(() => _view.File.Document.Path is { } path ? Copied.Smaller(path, ((string[])["light", "medium", "strong", "tidy"])[Array.IndexOf(_ways, _chosen)]) : null), WindowParts.Answer("Cancel", Close, cancels: true), _apply);
         Choose(_chosen);
         Loaded += (_, _) => _ = MeasureAsync();
         Closed += (_, _) =>

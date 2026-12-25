@@ -13,15 +13,7 @@ internal static class OneInstance
     private static Mutex? _mutex;
     private static CancellationTokenSource? _stop;
 
-    /// <summary>A copy with its own folder for settings is a program of its own.</summary>
-    private static string Name
-    {
-        get
-        {
-            var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Environment.UserName + "|" + AppStoragePaths.DataDirectory));
-            return "OddPDFs-" + Convert.ToHexString(hash, 0, 8);
-        }
-    }
+    private static string Name => RunningWindow.NameFor(AppStoragePaths.DataDirectory);
 
     /// <returns>Whether this is the first one, which goes on.</returns>
     public static bool Start(IReadOnlyList<string> files, Action<string[]> opened)
@@ -51,21 +43,7 @@ internal static class OneInstance
 
     public static void Stop() => _stop?.Cancel();
 
-    internal static bool Tell(IReadOnlyList<string> files)
-    {
-        try
-        {
-            using var pipe = new NamedPipeClientStream(".", Name, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-            pipe.Connect(2000);
-            pipe.Write(Encoding.UTF8.GetBytes(string.Join('\0', files)));
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException)
-        {
-            AppDiagnostics.LogWarning("one-instance.tell", ex.Message);
-            return false;
-        }
-    }
+    internal static bool Tell(IReadOnlyList<string> files) => RunningWindow.Tell(AppStoragePaths.DataDirectory, files, problem: ex => AppDiagnostics.LogWarning("one-instance.tell", ex.Message));
 
     private static async Task ListenAsync(Action<string[]> opened, CancellationToken stop)
     {

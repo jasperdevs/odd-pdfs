@@ -87,6 +87,20 @@ internal class Dialog : Window
         OddSnapWindowChrome.BlendTitleBar(this);
     }
 
+    /// <summary>A small button for whoever wants to do the same again in a script.</summary>
+    /// <param name="line">Null when it can't be a command yet, for example because the file was never saved.</param>
+    protected ToolButton CopyAsCommand(Func<string?> line) => new(Icons.Terminal, "Copy as command", null, async () =>
+    {
+        if (line() is not { } text)
+        {
+            Say(T("Save the file first. A command needs its name."));
+            return;
+        }
+
+        await Copying.SetText(text);
+        Say(T("Copied. Paste it into a terminal."));
+    });
+
     protected void Say(string text, bool working = false)
     {
         Status.Text = text;

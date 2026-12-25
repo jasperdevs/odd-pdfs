@@ -109,7 +109,7 @@ public sealed class WindowsTests
         {
             string path = Letters.OutlineOf(text, Letters.Handwriting[0].Family, 40);
             Assert.True(path.Length > 50, text);
-            Assert.False(string.IsNullOrEmpty(Letters.ToPdf(path, 50)), text);
+            Assert.False(string.IsNullOrEmpty(LetterPath.ToPdf(path, 50)), text);
         }
     });
 

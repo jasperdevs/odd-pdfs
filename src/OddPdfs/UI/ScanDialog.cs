@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using OddPdfs.Commands;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Editing;
 using OddPdfs.Engine.Format;
@@ -41,7 +42,7 @@ internal sealed class ScanDialog : Dialog
         _read = WindowParts.Answer("Read the text", () => _ = ReadAsync(), does: true);
         _read.IsDefault = true;
         _read.IsEnabled = false;
-        Build(null, WindowParts.Answer("Cancel", () => { _stop.Cancel(); if (!_isWorking) Close(); }, cancels: true), _read);
+        Build(CopyAsCommand(() => _view.File.Document.Path is { } path && _language.SelectedIndex >= 0 ? Copied.Searchable(path, _tags[_language.SelectedIndex], _all.IsChecked == true) : null), WindowParts.Answer("Cancel", () => { _stop.Cancel(); if (!_isWorking) Close(); }, cancels: true), _read);
         Say(T("Looking at the pages..."), working: true);
         Loaded += (_, _) => _ = PrepareAsync();
     }
@@ -149,23 +150,11 @@ internal sealed class ScanDialog : Dialog
         }
     }
 
-    internal static async Task<Dictionary<int, List<(string Text, RectD Area)>>> ReadPagesAsync(PdfView view, IReadOnlyList<int> pages, string tag, IProgress<int>? progress, CancellationToken stop)
-    {
-        var found = new Dictionary<int, List<(string, RectD)>>();
-        int number = 0;
-        foreach (int page in pages)
-        {
-            stop.ThrowIfCancellationRequested();
-            progress?.Report(++number);
-            var (width, height) = view.GetSize(page);
-            // 300 dpi is what text is read best at. A poster gets less, for the memory.
-            double scale = Math.Min(300 / 72d, TextReading.LargestSide / Math.Max(width, height));
-            scale = Math.Min(scale, Math.Sqrt(40e6 / Math.Max(1, width * height)));
-            var picture = view.DrawPage(page, scale, annotations: false);
-            var words = await TextReading.ReadAsync(picture, tag, stop).ConfigureAwait(false);
-            found[page] = [.. words.Select(word => (word.Text, new RectD(word.Area.Left / scale, word.Area.Top / scale, word.Area.Right / scale, word.Area.Bottom / scale)))];
-        }
+    internal static Task<Dictionary<int, List<(string Text, RectD Area)>>> ReadPagesAsync(PdfView view, IReadOnlyList<int> pages, string tag, IProgress<int>? progress, CancellationToken stop) =>
+        PageReading.ReadAsync(view, pages, tag, AppParts.Now, progress is null ? null : new PageProgress(progress), stop);
 
-        return found;
+    private sealed class PageProgress(IProgress<int> pages) : IProgress<double>
+    {
+        public void Report(double value) => pages.Report((int)value);
     }
 }
