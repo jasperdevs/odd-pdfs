@@ -266,7 +266,7 @@ internal sealed partial class MainWindow : Window
             using var sources = await Task.Run(() => Sources.Open(paths, null, CancellationToken.None));
             if (!sources.AskForPasswords(this) || sources.IsEmpty)
                 return;
-            var document = await Task.Run(() => PdfDocument.Create((edit, pages) => pages.AddRange(sources.AddTo(edit))));
+            var document = await Task.Run(() => PdfDocument.Create((edit, pages) => pages.AddRange(sources.AddTo(edit, staysOpen: true))));
             var view = Add(document, sources.Count == 1 ? sources.FirstName + ".pdf" : T("Merged") + ".pdf");
             view.Reader.StartAt(0, 0, SettingsStore.Now.DefaultZoom);
             if (sources.HasLocked)

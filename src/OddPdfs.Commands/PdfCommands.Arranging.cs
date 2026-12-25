@@ -140,13 +140,14 @@ public static partial class PdfCommands
 
         private static bool HasPdf(byte[] data) => data.AsSpan(0, Math.Min(1024, data.Length)).IndexOf("%PDF"u8) >= 0;
 
-        public List<PdfRef> AddTo(PdfFile.Edit edit)
+        /// <param name="staysOpen">These files are open for as long as the new one is needed, so nothing is copied into memory.</param>
+        public List<PdfRef> AddTo(PdfFile.Edit edit, bool staysOpen = false)
         {
             var pages = new List<PdfRef>();
             foreach (var (_, document, picture) in _files)
             {
                 if (document is not null)
-                    pages.AddRange(Pages.Import(edit, document.Copy(), Enumerable.Range(0, document.View.PageCount)));
+                    pages.AddRange(Pages.Import(edit, staysOpen ? document.File : document.Copy(), Enumerable.Range(0, document.View.PageCount), staysOpen));
                 else if (Pictures.AddPage(edit, picture!) is { } page)
                     pages.Add(page);
             }
@@ -167,8 +168,8 @@ public static partial class PdfCommands
         string output = work.OutputOption();
         var files = host.Files(run);
         using var sources = Sources.Open(work, files);
-        using var made = PdfDocument.Create((edit, pages) => pages.AddRange(sources.AddTo(edit)));
-        work.Save(made, work.Target(output, files[0], many: false, name: "Merged.pdf"));
+        var (made, count) = PdfDocument.Compose((edit, pages) => pages.AddRange(sources.AddTo(edit, staysOpen: true)));
+        work.Save(stream => PdfWriter.WriteAll(made, stream), count, work.Target(output, files[0], many: false, name: "Merged.pdf"));
         if (sources.HasLocked)
             run.Note($"The new file has no password. {Name} lock gives it one.");
         return Task.CompletedTask;
@@ -193,7 +194,7 @@ public static partial class PdfCommands
         for (int i = 0; i < parts.Count; i++)
         {
             run.Progress(i, parts.Count, parts[i].Name);
-            using var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, parts[i].Pages)), lockedLike: document);
+            using var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, parts[i].Pages, staysOpen: true)), lockedLike: document);
             work.Save(made, work.Target(output, file, many: true, name: $"{name} {parts[i].Name}.pdf"));
         }
 
@@ -207,7 +208,7 @@ public static partial class PdfCommands
         using var document = work.Open(file);
         Work.Need(document, Rights.Arrange);
         var chosen = Places.Pages(run, document.View.PageCount, needed: true);
-        using var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, document.Copy(), chosen)), lockedLike: document);
+        using var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, document.Copy(), chosen, staysOpen: true)), lockedLike: document);
         work.Save(made, work.Target(output, file, many: false, name: (file == "-" ? "pipe" : Path.GetFileNameWithoutExtension(file)) + " " + PageRanges.Write(chosen) + ".pdf"));
         return Task.CompletedTask;
     }

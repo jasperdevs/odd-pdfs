@@ -146,7 +146,7 @@ internal sealed partial class FileView
         try
         {
             var from = File.Document.Copy();
-            var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, chosen)), lockedLike: File.Document);
+            var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, chosen, staysOpen: true)), lockedLike: File.Document);
             DocumentMade?.Invoke(made, Path.GetFileNameWithoutExtension(File.Title) + " " + PageRanges.Write(chosen) + ".pdf");
         }
         catch (Exception ex) when (ex is PdfFormatException or IOException)
@@ -481,13 +481,14 @@ internal sealed class Sources : IDisposable
         return Question.Ask(owner, "Some files can't be used", list, "Cancel", "Go on without them") == 1;
     }
 
-    public List<PdfRef> AddTo(PdfFile.Edit edit)
+    /// <param name="staysOpen">These files are open for as long as the new one is made, so nothing is copied into memory.</param>
+    public List<PdfRef> AddTo(PdfFile.Edit edit, bool staysOpen = false)
     {
         var pages = new List<PdfRef>();
         foreach (var file in _files)
         {
             if (file.Document is { } document)
-                pages.AddRange(Pages.Import(edit, document.Copy(), Enumerable.Range(0, document.View.PageCount)));
+                pages.AddRange(Pages.Import(edit, staysOpen ? document.File : document.Copy(), Enumerable.Range(0, document.View.PageCount), staysOpen));
             else if (file.Picture is { } picture && Pictures.AddPage(edit, picture) is { } page)
                 pages.Add(page);
         }

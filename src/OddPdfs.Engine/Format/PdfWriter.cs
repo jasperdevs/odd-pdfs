@@ -297,12 +297,28 @@ public static class PdfWriter
         {
             part.SetLength(0);
             part.Write(Encoding.ASCII.GetBytes($"{number} 0 obj\n"));
-            Write(part, value, Rename, encrypt ? encryption?.For(number) : null);
-            part.Write("\nendobj\n"u8);
+            // A large one goes straight to where it belongs.
+            var large = value is PdfStream { IsPlain: true, Length: > 1 << 15 } stream && encryption is null ? stream : null;
+            if (large is null)
+            {
+                Write(part, value, Rename, encrypt ? encryption?.For(number) : null);
+                part.Write("\nendobj\n"u8);
+            }
+            else
+            {
+                Write(part, new PdfDict(large.Dict) { ["Length"] = large.Length }, Rename);
+                part.Write("\nstream\n"u8);
+            }
+
             while (rows.Count <= number)
                 rows.Add(default);
             rows[number] = (1, written, 0);
             Bytes(part.GetBuffer().AsSpan(0, (int)part.Length));
+            if (large is null)
+                return;
+            large.CopyRawTo(output);
+            written += large.Length;
+            Bytes("\nendstream\nendobj\n"u8);
         }
 
         // What is not a stream goes into packs of a hundred, which makes it much smaller. A signature has to be readable as it is.
@@ -379,7 +395,9 @@ public static class PdfWriter
 
     public static byte[] ToBytes(PdfFile file, Encryption? encryption = null, IReadOnlySet<int>? drop = null)
     {
-        using var output = new MemoryStream();
+        // Large enough from the beginning, so that it is not copied while it grows.
+        long size = file.Source.Length + file.Current.Changes.Sum(change => change.Value is PdfStream stream ? stream.Length : 0);
+        using var output = new MemoryStream((int)Math.Min(size + (1 << 16), Array.MaxLength));
         WriteAll(file, output, encryption, drop);
         return output.ToArray();
     }

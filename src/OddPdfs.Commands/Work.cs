@@ -234,6 +234,21 @@ internal sealed class Work(Run run, Host host)
         Made(new MadeFile(to, pages, new FileInfo(to).Length, true, before, left));
     }
 
+    /// <summary>For a new file that is written for the first time.</summary>
+    public void Save(Action<Stream> write, int pages, string to)
+    {
+        run.Stop.ThrowIfCancellationRequested();
+        if (run.Has(Option.DryRun))
+            Made(new MadeFile(to == "-" ? null : to, pages, PdfDocument.Measure(write), false));
+        else if (to == "-")
+            run.SaveAsync(to, stream => { write(new Stoppable(stream, run.Stop)); return Task.CompletedTask; }).GetAwaiter().GetResult();
+        else
+        {
+            SafeFile.Write(to, stream => write(new Stoppable(stream, run.Stop)), AskToReplace(to));
+            Made(new MadeFile(to, pages, new FileInfo(to).Length, true));
+        }
+    }
+
     /// <summary>For what is no PDF, such as a picture.</summary>
     public void Save(byte[] data, string to)
     {

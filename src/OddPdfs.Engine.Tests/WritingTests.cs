@@ -227,4 +227,31 @@ public sealed class WritingTests : IDisposable
         Assert.True(Samples.Has(all, "Kept"));
         Assert.False(Samples.Has(all, "Removed"));
     }
+
+    /// <summary>Without going through memory, also from a file with a password, whose parts have to be opened on the way.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WritesANewFileStraightFromItsSources(bool isLocked)
+    {
+        using var photo = PdfDocument.Create((edit, pages) => pages.Add(Pictures.AddPage(edit, Samples.Photo(900, 700))!.Value));
+        if (isLocked)
+            photo.SetLock("Lock", new PasswordLock("open", "own"));
+        byte[] source = photo.Bytes();
+        using var from = Samples.Open(source, isLocked ? "own" : null);
+        using var words = Samples.Open(Samples.Pages("one", "two"));
+
+        List<PdfRef> Fill(PdfFile.Edit edit, bool staysOpen) =>
+            [.. Pages.Import(edit, from.Copy(), [0], staysOpen), .. Pages.Import(edit, words.Copy(), [1, 0], staysOpen)];
+        var (file, count) = PdfDocument.Compose((edit, pages) => pages.AddRange(Fill(edit, true)));
+        using var output = new MemoryStream();
+        PdfWriter.WriteAll(file, output);
+        using var made = Samples.Open(output.ToArray());
+        using var before = PdfDocument.Create((edit, pages) => pages.AddRange(Fill(edit, false)));
+
+        Assert.Equal(3, count);
+        Assert.Equal(["", "two", "one"], made.Texts());
+        Assert.Equal(before.Bytes().Length, output.Length);
+        Assert.Equal(before.View.DrawPage(0, 1).Pixels, made.View.DrawPage(0, 1).Pixels);
+    }
 }

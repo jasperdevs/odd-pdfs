@@ -216,12 +216,22 @@ def watch_programs():
             since = time.perf_counter()
             press(ord("R"))
             press(ENTER)
-            result["find"] = wait_for(LAST, since, 90) if back else None
+            result["find"] = wait_for(LAST, since, 60) if back else None
+            if back and not result["find"]:  # SumatraPDF does not always take Enter right after a letter. Then it counts from the next one.
+                since = time.perf_counter()
+                press(ENTER)
+                result["find"] = wait_for(LAST, since, 60)
             picture().save(OUT / f"{name}-{round_}-find.png")
             print(round_, name, {key: value and round(value) for key, value in result.items()}, flush=True)
             if round_:
                 for key, value in result.items():
                     results[name][key].append(value)
+            # Some open a file again where it was closed. They all have to show the first page.
+            press(ESCAPE)
+            click_middle()
+            press(HOME, control=True)
+            wait_for(FIRST, time.perf_counter(), 20)
+            time.sleep(1)
             stop(path)
     return results
 

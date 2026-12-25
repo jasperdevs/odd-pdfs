@@ -93,6 +93,29 @@ public sealed class PdfStream(PdfDict dict, IByteSource source, long offset, lon
         return open is null ? data : open(data);
     }
 
+    /// <summary>Whether the bytes can go somewhere else the way they are.</summary>
+    internal bool IsPlain => open is null;
+
+    /// <summary>As <see cref="ReadRaw"/>, a part at a time. For one that <see cref="IsPlain"/>.</summary>
+    internal void CopyRawTo(Stream output)
+    {
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent((int)Math.Min(Length, 1 << 20));
+        try
+        {
+            for (long at = 0; at < Length;)
+            {
+                var part = buffer.AsSpan(0, (int)Math.Min(buffer.Length, Length - at));
+                source.ReadExactly(offset + at, part);
+                output.Write(part);
+                at += part.Length;
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
     /// <summary>The same bytes with other words about them.</summary>
     public PdfStream With(PdfDict other) => new(other, source, offset, Length, open);
 

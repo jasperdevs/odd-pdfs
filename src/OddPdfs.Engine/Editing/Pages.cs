@@ -359,7 +359,7 @@ public static class Pages
 
     /// <summary>Copies pages of another file into this one, with their forms, notes and links among each other.</summary>
     /// <returns>The pages, which still have to get their place with <see cref="Set"/>.</returns>
-    public static List<PdfRef> Import(PdfFile.Edit edit, PdfFile from, IEnumerable<int> indexes)
+    public static List<PdfRef> Import(PdfFile.Edit edit, PdfFile from, IEnumerable<int> indexes, bool staysOpen = false)
     {
         var all = List(from);
         var wanted = indexes.Select(index => all[index]).ToList();
@@ -397,7 +397,8 @@ public static class Pages
 
                     return copy;
                 case PdfStream stream:
-                    return new PdfStream((PdfDict)Copy(stream.Dict)!, stream.ReadRaw());
+                    var about = (PdfDict)Copy(stream.Dict)!;
+                    return staysOpen ? stream.With(about) : new PdfStream(about, stream.ReadRaw());
                 default:
                     return value;
             }

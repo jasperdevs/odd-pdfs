@@ -100,9 +100,8 @@ public sealed class PdfDocument : IDisposable
         return document;
     }
 
-    /// <summary>A new file made of pictures and other PDFs, in this order.</summary>
-    /// <param name="lockedLike">Its pages come from this one, so it gets the same passwords.</param>
-    public static PdfDocument Create(Action<PdfFile.Edit, List<PdfRef>> fill, PdfDocument? lockedLike = null)
+    /// <summary>A new file made of pictures and other PDFs, for writing it where it belongs. What it is made of stays open until then.</summary>
+    public static (PdfFile File, int Pages) Compose(Action<PdfFile.Edit, List<PdfRef>> fill)
     {
         var file = PdfFile.Create();
         var edit = file.Begin();
@@ -112,7 +111,16 @@ public sealed class PdfDocument : IDisposable
             throw new PdfFormatException("The file has no pages.");
         Pages.Set(edit, pages);
         edit.Commit();
-        var document = Open(new MemorySource(PdfWriter.ToBytes(file)));
+        return (file, pages.Count);
+    }
+
+    /// <summary>A new file made of pictures and other PDFs, in this order.</summary>
+    /// <param name="lockedLike">Its pages come from this one, so it gets the same passwords.</param>
+    public static PdfDocument Create(Action<PdfFile.Edit, List<PdfRef>> fill, PdfDocument? lockedLike = null)
+    {
+        var file = Compose(fill).File;
+        long size = file.Current.Changes.Sum(change => change.Value is PdfStream stream ? stream.Length : 0);
+        var document = Open(size > 256_000_000 ? TemporaryFile.Write(output => PdfWriter.WriteAll(file, output)) : new MemorySource(PdfWriter.ToBytes(file)));
         document._saved = -1;
         if (lockedLike?.Lock is { } same)
         {
@@ -510,10 +518,12 @@ public sealed class PdfDocument : IDisposable
     }
 
     /// <summary>How large it would be if it was saved now.</summary>
-    public long Measure()
+    public long Measure() => Measure(Write);
+
+    public static long Measure(Action<Stream> write)
     {
         using var counter = new CountingStream();
-        Write(counter);
+        write(counter);
         return counter.Length;
     }
 
