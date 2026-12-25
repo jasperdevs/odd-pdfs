@@ -138,6 +138,9 @@ internal static class TextFlow
         // Above or below another cell, the words are not a column.
         bool isCell = !line.EndsAtEdge && column.Count(other => other.HasFloor) * 4 >= column.Count;
         bool isColumn = !isCell && (full.Count(other => other.Text.Length >= 25) >= 2 || full.Count(other => other.Text.Length >= 12 && other.Text.Contains(' ', StringComparison.Ordinal)) >= 4 || IsFull(Paragraph(line)));
+        // Things of a list that all fit in one line don't say how wide the list may be.
+        if (isColumn && StartsItem(line) && column.Count(StartsItem) >= 2 && !column.Exists(other => Next(other) is { } after && column.Contains(after) && StartsItem(other) && !StartsItem(after) && GoesOn(other, after)))
+            isColumn = false;
         bool isRow = false;
         if (!isColumn)
         {
@@ -175,7 +178,7 @@ internal static class TextFlow
             // How many letters of the line as it is now leave it.
             int leaving = Math.Min(want.Length - cut, TextLines.SameAtEnd(now, want));
             next = Next(now);
-            if (next is not null && column.Contains(next) && GoesOn(now, next) && !StartsItem(next.Inner) && TextLines.WidthOf(now, " " + next.Inner.Split(' ')[0]) is { } word && (now.End + word > limit || now.Inner.Length > 12 && now.Inner[^1] is '-' or '\u2010' or '\u00AD' && char.IsLower(now.Inner[^2]) && char.IsLower(next.Inner[0])) && TextLines.IsSameLook(now, leaving, next))
+            if (next is not null && column.Contains(next) && GoesOn(now, next) && !StartsItem(next) && TextLines.WidthOf(now, " " + next.Inner.Split(' ')[0]) is { } word && (now.End + word > limit || now.Inner.Length > 12 && now.Inner[^1] is '-' or '\u2010' or '\u00AD' && char.IsLower(now.Inner[^2]) && char.IsLower(next.Inner[0])) && TextLines.IsSameLook(now, leaving, next))
             {
                 steps.Add((now, want[..cut], leaving));
                 string rest = want[cut..].TrimStart();
@@ -191,6 +194,9 @@ internal static class TextFlow
             // As far apart as the lines of the same paragraph.
             var own = Paragraph(now);
             double step = own.Count > 1 ? Enumerable.Range(1, own.Count - 1).Min(i => Gap(own[i - 1], own[i])) : leading;
+            // The things of a list are often further apart than the lines of one, which are like those of the other text.
+            if (own.Count == 1 && StartsItem(now))
+                step = Math.Min(step, alike.Select(other => Next(other) is { } after && !StartsItem(after) && Math.Abs(after.Start - other.Start) < 0.3 * size ? Gap(other, after) : double.NaN).Where(gap => gap > 1.05 * size && gap < 1.7 * size).DefaultIfEmpty(1.35 * size).Min());
             double begin = BeginOf(now, now.Start);
             if (Below(lines, shape, now, want[cut..].TrimStart(), limit - begin, _ => begin, step, (Math.Min(start, line.Start), limit), isRow, isEmpty, moves) is { } made)
             {
@@ -227,9 +233,9 @@ internal static class TextFlow
         List<TextLine> Paragraph(TextLine from)
         {
             var found = new List<TextLine> { from };
-            for (var one = from; Next(one) is { } after && GoesOn(one, after) && Math.Abs(after.Start - start) < 0.3 * size; one = after)
+            for (var one = from; Next(one) is { } after && !StartsItem(after) && GoesOn(one, after) && Math.Abs(after.Start - start) < 0.3 * size; one = after)
                 found.Add(after);
-            for (var one = from; alike.Where(other => Next(other) == one).MinBy(other => Gap(other, one)) is { } before && GoesOn(before, one) && Math.Abs(before.Start - start) < 4 * size; one = before)
+            for (var one = from; !StartsItem(one) && alike.Where(other => Next(other) == one).MinBy(other => Gap(other, one)) is { } before && GoesOn(before, one) && Math.Abs(before.Start - start) < 4 * size; one = before)
                 found.Insert(0, before);
             return found;
         }
@@ -319,7 +325,7 @@ internal static class TextFlow
         return Together((from, to, _) => block.Contains(from) && block.Contains(to) && (side != 0
             // Lines in the middle, or at the right, are a title or an address. How long they are says nothing.
             ? TextLines.SideOf(lines, to) == side && TextLines.SideOf(lines, from) == side && Gap(from, to) < 1.6 * size
-            : !StartsItem(to.Inner) && (from.Text[^1] is '-' or '\u2010' or '\u00AD' || TextLines.WidthOf(from, " " + to.Inner.Split(' ')[0]) is { } word && from.End + word > edge - 0.5 * size)));
+            : !StartsItem(to) && (from.Text[^1] is '-' or '\u2010' or '\u00AD' || TextLines.WidthOf(from, " " + to.Inner.Split(' ')[0]) is { } word && from.End + word > edge - 0.5 * size)));
 
         List<TextLine> Together(Func<TextLine, TextLine, double, bool> belongs)
         {
@@ -356,6 +362,8 @@ internal static class TextFlow
     }
 
     /// <summary>A line of a list belongs to nothing above it.</summary>
+    internal static bool StartsItem(TextLine line) => line.HasDot || StartsItem(line.Inner);
+
     private static bool StartsItem(string text)
     {
         string first = text.Split(' ')[0];

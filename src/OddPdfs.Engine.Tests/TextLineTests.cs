@@ -433,6 +433,42 @@ public class TextLineTests
         }
     }
 
+    [Theory]
+    [InlineData(0), InlineData(1), InlineData(2)]
+    public void AThingOfAListThatGetsLongerStaysOne(int kind)
+    {
+        string[] texts = ["Chives, which come back every spring", "Runner beans, along the wall", "Marigolds between everything else", "Lettuce, a few seeds every second week"];
+        var sheet = new Sheet().Text(11, 64, 80, "Start small. A bed as wide as your arm is long can be weeded without stepping on it, and that").Text(11, 64, 97, "matters more than the soil you buy for it.");
+        for (int i = 0; i < texts.Length; i++)
+        {
+            double at = 140 + i * 21;
+            // A dot that is drawn, one that stands alone, and one in the line itself.
+            if (kind == 0)
+                sheet.Draw(FormattableString.Invariant($"0 g 68 {Sheet.Height - at + 2} 3.5 3.5 re f"));
+            else if (kind == 1)
+                sheet.Text(11, 66, at, "-");
+            sheet.Text(11, kind == 2 ? 66 : 82, at, kind == 2 ? "- " + texts[i] : texts[i]);
+        }
+
+        for (int i = 0; i < texts.Length; i++)
+        {
+            using var document = Samples.Open(sheet.Pdf());
+            var before = document.GetTextLines(0);
+            var line = before.Single(one => one.Text.EndsWith(texts[i], StringComparison.Ordinal));
+            // The page has room for this beside it.
+            Assert.False(document.ChangeText("Text", 0, line, line.Text + " and again in the fall").IsTooLong);
+            Assert.Equal(before.Count, document.GetTextLines(0).Count);
+            document.Undo();
+            document.ChangeText("Text", 0, line, line.Text + " and again in the fall, when the days get short and the first cold nights are near");
+            var lines = document.GetTextLines(0);
+            Assert.Equal(before.Count + 1, lines.Count);
+            foreach (string other in texts.Where(other => other != texts[i]))
+                Assert.Single(lines, one => one.Text.EndsWith(other, StringComparison.Ordinal));
+            var added = Assert.Single(lines, one => one.Text.EndsWith("near", StringComparison.Ordinal));
+            Assert.Equal(line.Cells.First(cell => cell.Text == texts[i][..1]).Start, added.Start, 0.5);
+        }
+    }
+
     [Fact]
     public void ALargeWordAndBackLeavesTheOtherLinesAsTheyWere()
     {

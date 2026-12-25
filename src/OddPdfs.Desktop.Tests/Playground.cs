@@ -55,7 +55,7 @@ public sealed class Playground
                     return;
                 }
 
-                if (DateTime.UtcNow < next)
+                if (DateTime.UtcNow < next || _isTyping)
                     return;
                 if (waiting.TryDequeue(out string? line))
                 {
@@ -118,6 +118,8 @@ public sealed class Playground
 
     private static async Task SayClipboard() => Said.Add("[On the clipboard: " + await Clipboards.GetText() + "]");
 
+    private static bool _isTyping;
+
     private static void Do(string line)
     {
         try
@@ -171,8 +173,11 @@ public sealed class Playground
                         top.KeyReleaseQwerty(pressed, held);
                     break;
                 case "type":
+                    // Each letter lets the clock go on, and the next order must not come in the middle of a word.
+                    _isTyping = true;
                     foreach (char letter in line["type ".Length..])
                         top.KeyTextInput(letter.ToString());
+                    _isTyping = false;
                     break;
                 case "choose":
                     _chosen = line["choose ".Length..].Split('|', StringSplitOptions.TrimEntries);

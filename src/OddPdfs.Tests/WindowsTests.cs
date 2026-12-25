@@ -208,7 +208,7 @@ public sealed class WindowsTests
         AppThread.UseLook(false, false);
         MenuSizes.Register();
         double High(System.Windows.FrameworkElement element) => Math.Abs(element.PointToScreen(new System.Windows.Point(0, element.ActualHeight)).Y - element.PointToScreen(default).Y);
-        (double Menu, double Inner, double List, double Tip) Look()
+        (double Menu, double Inner, double List, double Tip, double Box) Look()
         {
             var main = LookTests.OpenWindow(LookTests.Guide);
             // Below something that is larger itself, as all of them are.
@@ -232,6 +232,7 @@ public sealed class WindowsTests
             AppThread.Wait(200);
             System.Windows.Controls.ComboBox? Box(System.Windows.DependencyObject from) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i)).Select(child => child as System.Windows.Controls.ComboBox ?? Box(child)).FirstOrDefault(box => box is not null);
             var box = Box(dialog)!;
+            double high = High(box);
             box.IsDropDownOpen = true;
             AppThread.Wait(300);
             double item = High((System.Windows.FrameworkElement)box.ItemContainerGenerator.ContainerFromIndex(1));
@@ -239,7 +240,7 @@ public sealed class WindowsTests
             Assert.False(box.IsDropDownOpen);
             dialog.Close();
             LookTests.CloseWithoutSaving(main);
-            return (entry, inner, item, told);
+            return (entry, inner, item, told, high);
         }
 
         try
@@ -249,7 +250,9 @@ public sealed class WindowsTests
             var large = Look();
             Assert.Equal(1.5, large.Menu / usual.Menu, 0.08);
             Assert.Equal(1.5, large.Inner / usual.Inner, 0.08);
-            Assert.Equal(1.5, large.List / usual.List, 0.08);
+            // On a small screen a dialog grows less, and its list with it.
+            Assert.Equal(large.Box / usual.Box, large.List / usual.List, 0.08);
+            Assert.InRange(large.Box / usual.Box, 1.1, 1.55);
             Assert.Equal(1.5, large.Tip / usual.Tip, 0.08);
         }
         finally

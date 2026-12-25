@@ -57,6 +57,9 @@ public sealed record TextLine(string Text, RectD Area, double Size, double Angle
     internal IReadOnlyList<TextLines.Drawing> Rules { get; init; } = [];
     /// <summary>Whether a line of a table, or the end of a frame, is right under it. Then nothing that stands lower goes on from it.</summary>
     internal bool HasFloor { get; init; }
+
+    /// <summary>Whether a dot is drawn before it, or stands there as a line of its own. Then it begins something in a list.</summary>
+    internal bool HasDot { get; init; }
     /// <summary>How much paper is before it.</summary>
     internal double Margin { get; init; }
 
@@ -630,6 +633,10 @@ public static partial class TextLines
             for (int i = 0; i < lines.Count; i++)
                 if ((long)lines.Count * drawings.Count < 40_000_000)
                     lines[i] = WithDrawings(lines[i], drawings, shape);
+        foreach (var dot in lines.Where(line => line.Inner.Length <= 4 && TextFlow.StartsItem(line)).ToList())
+            for (int i = 0; i < lines.Count; i++)
+                if (lines[i] != dot && Math.Abs(lines[i].Baseline - dot.Baseline) < 0.2 * dot.Size && lines[i].Angle == dot.Angle && lines[i].IsMirrored == dot.IsMirrored && lines[i].Start >= dot.End && lines[i].Start - dot.End < 3 * lines[i].UsualSize)
+                    lines[i] = lines[i] with { HasDot = true };
         return [.. lines.OrderBy(line => Math.Round(line.Area.Top)).ThenBy(line => line.Area.Left)];
     }
 
@@ -739,7 +746,7 @@ public static partial class TextLines
         var rules = new List<Drawing>();
         var beside = new List<RectD>();
         double next = line.End + line.Room, last = line.Start - line.Before, size = line.Size;
-        bool hasFloor = false;
+        bool hasFloor = false, hasDot = false;
         foreach (var drawing in drawings)
         {
             if (drawing.IsClip || drawing.Box.Left > row.Right || drawing.Box.Right < row.Left || drawing.Box.Top > row.Bottom || drawing.Box.Bottom < row.Top)
@@ -758,6 +765,7 @@ public static partial class TextLines
             var at = Seen(line, drawing.Box);
             if (at.Top > size || at.Bottom < -0.4 * size)
                 continue;
+            hasDot |= at.Width > 0.1 * size && at.Width < 0.95 * size && at.Height > 0.1 * size && at.Height < 0.95 * size && Math.Abs(at.Width - at.Height) < 0.3 * size && at.Right < line.Start && line.Start - at.Right < 3 * size && at.Middle.Y > 0 && at.Middle.Y < 0.8 * size;
             if (at.Height < 0.15 * size && at.Width > 0.3 * size)
             {
                 if (at.Top > -0.4 * size && at.Bottom < 0.5 * size && at.Left > line.Start - 0.3 * size && at.Right < line.End + 0.3 * size)
@@ -780,6 +788,8 @@ public static partial class TextLines
 
         if (hasFloor)
             line = line with { HasFloor = true };
+        if (hasDot)
+            line = line with { HasDot = true };
         line = line with { Before = Math.Max(0, line.Start - last) };
         // A color behind the whole page ends where the page does.
         return next < line.End + line.Room - 1 ? line with { Rules = rules, Room = Math.Max(0, next - line.End), EndsAtEdge = false } : rules.Count > 0 ? line with { Rules = rules } : line;
