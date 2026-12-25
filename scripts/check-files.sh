@@ -23,7 +23,7 @@ PY
 failed=0
 check() { # file password
   qpdf --check ${2:+--password="$2"} "$1" > log 2>&1 || { echo "qpdf does not like $1:"; cat log; failed=1; }
-  mutool draw ${2:+-p "$2"} -o /dev/null "$1" > log 2>&1 && ! grep -iE "error|warning" log || { echo "MuPDF does not like $1:"; cat log; failed=1; }
+  mutool draw ${2:+-p "$2"} -o /dev/null "$1" > log 2>&1 && ! grep -v "ICC support" log | grep -iE "error|warning" || { echo "MuPDF does not like $1:"; cat log; failed=1; }
 }
 has() { pdftotext ${3:+-upw "$3"} "$1" - | grep -q "$2" || { echo "$1 does not show: $2"; failed=1; }; }
 hasnot() { ! qpdf --qdf --object-streams=disable "$1" - | grep -aq "$2" || { echo "$1 still has: $2"; failed=1; }; ! pdftotext "$1" - | grep -q "$2" || { echo "$1 still shows: $2"; failed=1; }; }
