@@ -38,6 +38,7 @@ public partial class App : Application
         if (!OneInstance.Start([.. _arguments.Select(Full)], files => Current?.Dispatcher.BeginInvoke(() => (Current as App)?.OpenFiles(files))))
             return;
         // While the window is made, so that the first page does not wait for it.
+        PdfView.PutThisThreadFirst();
         _ = Task.Run(PdfView.Warm);
         PrepareSystem();
         var app = new App();

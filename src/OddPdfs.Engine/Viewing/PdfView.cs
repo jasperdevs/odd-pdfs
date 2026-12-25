@@ -30,6 +30,9 @@ public sealed unsafe class PdfView : IDisposable
     private readonly Dictionary<int, PageShape> _shapes = [];
     private const int PagesToKeep = 6;
 
+    /// <summary>For the thread of the window: what it asks comes before what is drawn in the background.</summary>
+    public static void PutThisThreadFirst() => Pdfium.IsFirst = true;
+
     /// <summary>Loads the library that draws, so that the first file does not wait for it.</summary>
     public static void Warm() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Pdfium).TypeHandle);
 
@@ -63,7 +66,7 @@ public sealed unsafe class PdfView : IDisposable
             _access->Length = new CULong(checked((nuint)source.Length));
             _access->GetBlock = &Pdfium.ReadBlock;
             _access->Parameter = GCHandle.ToIntPtr(_handle);
-            lock (Pdfium.Gate)
+            using (Pdfium.Enter())
             {
                 _document = Open(password);
                 PageCount = Pdfium.FPDF_GetPageCount(_document);
@@ -130,7 +133,7 @@ public sealed unsafe class PdfView : IDisposable
 
     public void Dispose()
     {
-        lock (Pdfium.Gate)
+        using (Pdfium.Enter())
         {
             foreach (var (_, page) in _pages)
                 Pdfium.FPDF_ClosePage(page);
@@ -180,7 +183,7 @@ public sealed unsafe class PdfView : IDisposable
     /// <summary>Its size in points as it is shown. Fast, also for a page that was never opened.</summary>
     public (double Width, double Height) GetSize(int index)
     {
-        lock (Pdfium.Gate)
+        using (Pdfium.Enter())
         {
             ObjectDisposedException.ThrowIf(_document == 0, this);
             var size = stackalloc float[2];
@@ -191,7 +194,7 @@ public sealed unsafe class PdfView : IDisposable
 
     public PageShape GetShape(int index)
     {
-        lock (Pdfium.Gate)
+        using (Pdfium.Enter())
         {
             if (_shapes.TryGetValue(index, out var shape))
                 return shape;
@@ -207,12 +210,15 @@ public sealed unsafe class PdfView : IDisposable
     /// <param name="scale">Pixels for each point.</param>
     /// <param name="left">The first pixel, counted on the whole page at this scale.</param>
     /// <param name="pixels">Four bytes each: blue, green, red and one that is always 255.</param>
-    /// <returns>False when it was cancelled.</returns>
+    /// <returns>False when it was cancelled, or when the window needed something else first.</returns>
     public bool Draw(int index, double scale, int left, int top, int width, int height, Span<byte> pixels, bool annotations = true, bool forPrinting = false, CancellationTokenSource? stop = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pixels.Length, checked(width * height * 4));
         const int showAnnotations = 1, printing = 0x800, bgrx = 3;
-        lock (Pdfium.Gate)
+        // Who waits at the window gets in before this.
+        while (!Pdfium.IsFirst && Pdfium.IsNeeded)
+            Thread.Sleep(0);
+        using (Pdfium.Enter())
         {
             if (stop?.IsCancellationRequested == true)
                 return false;
@@ -231,7 +237,7 @@ public sealed unsafe class PdfView : IDisposable
                     Pdfium.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, new CULong(0xFFFFFFFF));
                     var pause = new Pdfium.Pause { Version = 1, NeedToPauseNow = &Pdfium.ShouldStop, User = GCHandle.ToIntPtr(handle) };
                     int state = Pdfium.FPDF_RenderPageBitmap_Start(bitmap, page, -left, -top, fullWidth, fullHeight, 0, flags, &pause);
-                    while (state == 1 && stop?.IsCancellationRequested != true)
+                    while (state == 1 && stop?.IsCancellationRequested != true && (Pdfium.IsFirst || stop is null || !Pdfium.IsNeeded))
                         state = Pdfium.FPDF_RenderPage_Continue(page, &pause);
                     Pdfium.FPDF_RenderPage_Close(page);
                     if (state == 1)
@@ -275,7 +281,7 @@ public sealed unsafe class PdfView : IDisposable
     /// <summary>The text of a page, with the place of each letter as the page is shown.</summary>
     public PageText GetText(int index)
     {
-        lock (Pdfium.Gate)
+        using (Pdfium.Enter())
         {
             var shape = GetShape(index);
             nint text = Pdfium.FPDFText_LoadPage(Page(index));
@@ -383,7 +389,7 @@ public sealed unsafe class PdfView : IDisposable
 
     public IReadOnlyList<PageLink> GetLinks(int index)
     {
-        lock (Pdfium.Gate)
+        using (Pdfium.Enter())
         {
             var links = new List<PageLink>();
             var shape = GetShape(index);
@@ -461,7 +467,7 @@ public sealed unsafe class PdfView : IDisposable
 
     public IReadOnlyList<OutlineItem> GetOutline()
     {
-        lock (Pdfium.Gate)
+        using (Pdfium.Enter())
         {
             ObjectDisposedException.ThrowIf(_document == 0, this);
             var seen = new HashSet<nint>();
@@ -487,7 +493,7 @@ public sealed unsafe class PdfView : IDisposable
     /// <param name="tag">Title, Author, Subject, Keywords, Creator, Producer, CreationDate or ModDate.</param>
     public string GetAbout(string tag)
     {
-        lock (Pdfium.Gate)
+        using (Pdfium.Enter())
         {
             ObjectDisposedException.ThrowIf(_document == 0, this);
             return Pdfium.ReadUtf16((buffer, length) => Pdfium.FPDF_GetMetaText(_document, tag, buffer, length)).Trim();
@@ -497,7 +503,7 @@ public sealed unsafe class PdfView : IDisposable
     /// <summary>Where pictures are on a page, as it is shown. Dark pages keep them as they are.</summary>
     public IReadOnlyList<RectD> GetPictures(int index)
     {
-        lock (Pdfium.Gate)
+        using (Pdfium.Enter())
         {
             const int picture = 3;
             var shape = GetShape(index);
@@ -523,7 +529,7 @@ public sealed unsafe class PdfView : IDisposable
         var handle = GCHandle.Alloc(writer);
         try
         {
-            lock (Pdfium.Gate)
+            using (Pdfium.Enter())
             {
                 ObjectDisposedException.ThrowIf(_document == 0, this);
                 var target = new Pdfium.FileWrite { Version = 1, WriteBlock = &Pdfium.WriteBlock, Parameter = GCHandle.ToIntPtr(handle) };

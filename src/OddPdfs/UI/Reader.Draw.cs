@@ -84,6 +84,8 @@ internal sealed partial class Reader
         var paper = Paint(dark ? DarkPage.Paper : Colors.White);
         var edge = new Pen(Paint(dark || Theme.IsDark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(38, 0, 0, 0)), line);
         var (first, last) = VisiblePages();
+        if (_isActive)
+            _file.Renderer.Hurry(Enumerable.Range(first, last - first + 1), page => Math.Min(_scale * Dpi, Math.Sqrt(350_000 / (_sizes[page].Width * _sizes[page].Height))), dark);
         for (int page = first; page <= last; page++)
         {
             var place = PlaceInView(page);

@@ -323,6 +323,8 @@ internal sealed partial class MainWindow : Window
         _files.Children.Add(view);
         _views.Insert(Current is null ? _views.Count : _views.IndexOf(Current) + 1, view);
         Select(_views.IndexOf(view));
+        // The first change needs all that is in the file. It is read once the pages are there, while nobody waits.
+        _ = Task.Delay(1500).ContinueWith(_ => document.GetReady(), TaskScheduler.Default);
         return view;
     }
 
@@ -482,9 +484,9 @@ internal sealed partial class MainWindow : Window
             (Key.G, true, false) => () => { _page.Focus(); _page.SelectAll(); },
             (Key.OemPlus or Key.Add, true, _) => () => view.Reader.Step(true),
             (Key.OemMinus or Key.Subtract, true, _) => () => view.Reader.Step(false),
-            (Key.D0 or Key.NumPad0, true, false) => () => view.Reader.Zoom = Reader.FitWidth,
+            (Key.D0 or Key.NumPad0, true, false) => () => view.Reader.Zoom = Reader.FitPage,
             (Key.D1 or Key.NumPad1, true, false) => () => view.Reader.Zoom = 100,
-            (Key.D2 or Key.NumPad2, true, false) => () => view.Reader.Zoom = Reader.FitPage,
+            (Key.D2 or Key.NumPad2, true, false) => () => view.Reader.Zoom = Reader.FitWidth,
             (Key.R, true, _) => () => view.TurnCurrent(shift ? -90 : 90),
             (Key.F4, false, false) => TogglePanel,
             (Key.D, true, false) => () => AboutFileDialog.Open(view),

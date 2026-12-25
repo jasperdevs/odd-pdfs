@@ -111,8 +111,7 @@ internal sealed partial class Reader : Grid
 
     private void ReadSizes()
     {
-        var view = _file.Document.View;
-        _sizes = [.. Enumerable.Range(0, view.PageCount).Select(view.GetSize)];
+        _sizes = _file.Document.Sizes;
         _current = Math.Clamp(_current, 0, Math.Max(0, _sizes.Length - 1));
         _fitted = Math.Clamp(_fitted, 0, Math.Max(0, _sizes.Length - 1));
         LayOut();
@@ -285,6 +284,7 @@ internal sealed partial class Reader : Grid
     private void Rescale(double scale, Anchor anchor)
     {
         _scale = scale;
+        StopGliding();
         EndTyping();
         LayOut();
         UpdateLayout();
@@ -334,6 +334,7 @@ internal sealed partial class Reader : Grid
     {
         if (page < 0 || page >= _sizes.Length)
             return;
+        StopGliding();
         var place = PlaceOf(page);
         double y = down > 0 ? place.Y + down * place.Height - 24 : place.Y - Gap / 2;
         _scroller.ScrollToVerticalOffset(Math.Clamp(y, 0, Math.Max(0, _extentHeight - _scroller.ViewportHeight)));
@@ -349,6 +350,7 @@ internal sealed partial class Reader : Grid
     {
         if (page >= _sizes.Length)
             return;
+        StopGliding();
         var place = PlaceOf(page);
         var wanted = ToView(area, place, _scale);
         var seen = new Rect(Scrolled.X, Scrolled.Y, _scroller.ViewportWidth, _scroller.ViewportHeight);
@@ -416,6 +418,7 @@ internal sealed partial class Reader : Grid
 
     private void ScrollBy(double x, double y)
     {
+        StopGliding();
         if (x != 0)
             _scroller.ScrollToHorizontalOffset(_scroller.HorizontalOffset + x);
         if (y != 0)
@@ -440,7 +443,8 @@ internal sealed partial class Reader : Grid
         AutomationProperties.SetName(_surface, Ui.T("Page {0} of {1}", _current + 1, _file.PageCount));
         try
         {
-            string text = _file.Renderer.TextOf(_current).Text;
+            // When it isn't read yet, this is called again once it is.
+            string text = _file.Renderer.TextIfRead(_current)?.Text ?? "";
             AutomationProperties.SetHelpText(_surface, text.Length > 4000 ? text[..4000] : text);
         }
         catch (Exception ex) when (ex is ObjectDisposedException or PdfFormatException)
@@ -466,6 +470,9 @@ internal sealed partial class Reader : Grid
                 _file.Renderer.Rest();
         }
     }
+
+    private double _lastOffset;
+    private bool _goesUp;
 
     private void Ask()
     {
@@ -495,14 +502,17 @@ internal sealed partial class Reader : Grid
         for (int index = first; index <= last; index++)
             if (DetailOf(index, pixels) is { Width: > 0 } area)
                 jobs.Add(new Job(index, PictureKind.Detail, pixels, area, dark));
-        // The next ones, so they are there when someone gets to them.
-        for (int more = 1; more <= (_twoPages ? 2 : 1); more++)
-        {
-            if (last + more < _sizes.Length)
-                Add(last + more);
-            if (first - more >= 0)
-                Add(first - more);
-        }
+        // The next ones, so they are there when someone gets to them, most of all where the scrolling goes.
+        _goesUp = _scroller.VerticalOffset == _lastOffset ? _goesUp : _scroller.VerticalOffset < _lastOffset;
+        _lastOffset = _scroller.VerticalOffset;
+        int across = _twoPages ? 2 : 1;
+        foreach (int more in (int[])[1, 2, -1, 3, 4])
+            for (int side = 0; side < across; side++)
+            {
+                int ahead = (more > 0) != _goesUp ? last + (Math.Abs(more) - 1) * across + side + 1 : first - (Math.Abs(more) - 1) * across - side - 1;
+                if (ahead >= 0 && ahead < _sizes.Length)
+                    Add(ahead);
+            }
 
         _file.Renderer.Want(this, jobs);
     }
@@ -527,6 +537,8 @@ internal sealed partial class Reader : Grid
 
     private void PageDrawn(int page)
     {
+        if (page == _current && !_settled.IsEnabled && AutomationProperties.GetHelpText(_surface).Length == 0 && _file.Renderer.IsRead(page))
+            TellReaders();
         var (first, last) = VisiblePages();
         if (page >= first && page <= last)
             _surface.InvalidateVisual();

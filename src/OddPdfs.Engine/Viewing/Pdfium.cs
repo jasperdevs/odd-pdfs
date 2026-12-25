@@ -9,6 +9,30 @@ internal static unsafe partial class Pdfium
     private const string Library = "pdfium";
     public static readonly Lock Gate = new();
 
+    private static int _waiting;
+
+    /// <summary>Somebody at the window waits for an answer. Drawing a page in the background stops for that, and starts over.</summary>
+    public static bool IsNeeded => Volatile.Read(ref _waiting) > 0;
+
+    /// <summary>What the thread of the window asks comes before what is drawn in the background.</summary>
+    [ThreadStatic] public static bool IsFirst;
+
+    /// <summary>Like a lock on <see cref="Gate"/>, but the thread of the window doesn't stand in line.</summary>
+    public static Lock.Scope Enter()
+    {
+        if (!IsFirst)
+            return Gate.EnterScope();
+        Interlocked.Increment(ref _waiting);
+        try
+        {
+            return Gate.EnterScope();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
+    }
+
     static Pdfium()
     {
         lock (Gate)
@@ -198,7 +222,7 @@ internal static unsafe partial class Pdfium
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    public static int ShouldStop(Pause* self) => ((CancellationTokenSource)GCHandle.FromIntPtr(self->User).Target!).IsCancellationRequested ? 1 : 0;
+    public static int ShouldStop(Pause* self) => ((CancellationTokenSource)GCHandle.FromIntPtr(self->User).Target!).IsCancellationRequested || IsNeeded ? 1 : 0;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])] private static void Invalidate(nint self, nint page, double a, double b, double c, double d) { }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])] private static void SetCursor(nint self, int cursor) { }

@@ -284,6 +284,7 @@ internal sealed partial class Reader
         if (_sizes.Length == 0)
             return;
         EndTyping();
+        StopGliding();
         _surface.Focus();
         _pressedAt = p;
         _hasMoved = false;
@@ -684,8 +685,76 @@ internal sealed partial class Reader
         else if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && _scroller.ScrollableWidth > 0)
         {
             e.Handled = true;
-            ScrollBy(-e.Delta / 120d * 60, 0);
+            Glide(-e.Delta / 120d * 60, 0);
         }
+        else if (_scroller.ScrollableHeight > 0)
+        {
+            e.Handled = true;
+            int lines = SystemParameters.WheelScrollLines;
+            double by = -e.Delta / 120d * (lines < 0 ? _scroller.ViewportHeight * 0.9 : lines * 33);
+            // The fingers on a touchpad already move it bit by bit.
+            if (e.Delta % 120 == 0)
+                Glide(0, by);
+            else
+                ScrollBy(0, by);
+        }
+    }
+
+    // Gliding: the eye follows the lines, instead of looking for them again after every jump.
+
+    private Vector? _glideTo;
+    private TimeSpan _glidedAt;
+
+    private void Glide(double x, double y)
+    {
+        var from = _glideTo ?? new Vector(_scroller.HorizontalOffset, _scroller.VerticalOffset);
+        var to = new Vector(Math.Clamp(from.X + x, 0, Math.Max(0, _scroller.ScrollableWidth)), Math.Clamp(from.Y + y, 0, Math.Max(0, _scroller.ScrollableHeight)));
+        if (Motion.Disabled)
+        {
+            ScrollBy(x, y);
+            return;
+        }
+
+        if (_glideTo is null)
+        {
+            _glidedAt = TimeSpan.Zero;
+            CompositionTarget.Rendering += GlideOn;
+        }
+
+        _glideTo = to;
+    }
+
+    private void GlideOn(object? sender, EventArgs e)
+    {
+        if (_glideTo is not { } to)
+        {
+            StopGliding();
+            return;
+        }
+
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        double passed = _glidedAt == TimeSpan.Zero ? 16 : (now - _glidedAt).TotalMilliseconds;
+        if (passed <= 0)
+            return;
+        _glidedAt = now;
+        double part = 1 - Math.Exp(-Math.Min(passed, 60) / 42);
+        var left = to - new Vector(_scroller.HorizontalOffset, _scroller.VerticalOffset);
+        bool isThere = Math.Abs(left.X) < 1 && Math.Abs(left.Y) < 1;
+        if (isThere)
+            StopGliding();
+        var step = isThere ? left : left * part;
+        if (step.X != 0)
+            _scroller.ScrollToHorizontalOffset(_scroller.HorizontalOffset + step.X);
+        if (step.Y != 0)
+            _scroller.ScrollToVerticalOffset(_scroller.VerticalOffset + step.Y);
+    }
+
+    private void StopGliding()
+    {
+        if (_glideTo is null)
+            return;
+        _glideTo = null;
+        CompositionTarget.Rendering -= GlideOn;
     }
 
     private void KeyPressed(KeyEventArgs e)
@@ -728,6 +797,7 @@ internal sealed partial class Reader
                 GoTo(0);
                 break;
             case Key.End when control || !shift:
+                StopGliding();
                 _scroller.ScrollToVerticalOffset(Math.Max(0, _extentHeight - _scroller.ViewportHeight));
                 break;
             case Key.PageDown or Key.Space when !shift && !control:
@@ -737,16 +807,16 @@ internal sealed partial class Reader
                 Turn(-1, screen);
                 break;
             case Key.Down when !control:
-                ScrollBy(0, 48);
+                Glide(0, 60);
                 break;
             case Key.Up when !control:
-                ScrollBy(0, -48);
+                Glide(0, -60);
                 break;
             case Key.Right when !control && _scroller.ScrollableWidth > 0:
-                ScrollBy(48, 0);
+                Glide(60, 0);
                 break;
             case Key.Left when !control && _scroller.ScrollableWidth > 0:
-                ScrollBy(-48, 0);
+                Glide(-60, 0);
                 break;
             case Key.Right when !control:
                 GoToRow(1);

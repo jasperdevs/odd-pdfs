@@ -181,13 +181,13 @@ public sealed class PdfDocument : IDisposable
                 if (_isTooBroken)
                     throw new PdfFormatException("The file is too broken to change.");
                 PdfFile file;
+                List<PdfRef> pages;
                 try
                 {
                     file = PdfFile.Load(_source, _password);
-                    if (Pages.List(file).Count != View.PageCount)
+                    pages = Pages.List(file);
+                    if (pages.Count != View.PageCount)
                         throw new PdfFormatException("The pages are not in order.");
-                    if (Lock is { } known && file.Lock is { } opened)
-                        _own = (known, opened, _password);
                 }
                 catch (PdfFormatException)
                 {
@@ -199,7 +199,8 @@ public sealed class PdfDocument : IDisposable
                         clean = Clean(View, _source.Length);
                         file = PdfFile.Load(clean);
                         view = new PdfView(clean, null, file);
-                        if (Pages.List(file).Count != view.PageCount)
+                        pages = Pages.List(file);
+                        if (pages.Count != view.PageCount)
                             throw new PdfFormatException("The file is too broken to change.");
                     }
                     catch
@@ -215,9 +216,8 @@ public sealed class PdfDocument : IDisposable
                     (_source, View, _isRepaired, _password) = (clean, view, true, null);
                 }
 
-                _file = file;
-                _moments.Add(new Moment("", _file.Current, Lock, true, false));
-                return _file;
+                Take(file, pages);
+                return file;
             }
         }
     }
@@ -234,7 +234,115 @@ public sealed class PdfDocument : IDisposable
         return TemporaryFile.Write(view.WriteClean);
     }
 
-    public IReadOnlyList<PdfRef> PageList => Pages.List(File);
+    private (PdfFile File, PdfFile.State State, IReadOnlyList<PdfRef> Pages)? _pages;
+
+    public IReadOnlyList<PdfRef> PageList
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var file = File;
+                if (_pages is { } known && ReferenceEquals(known.File, file) && ReferenceEquals(known.State, file.Current))
+                    return known.Pages;
+                IReadOnlyList<PdfRef> pages = Pages.List(file);
+                // The same list stays the same object, so that others see at once that nothing moved.
+                if (_pages is { } before && before.Pages.SequenceEqual(pages))
+                    pages = before.Pages;
+                _pages = (file, file.Current, pages);
+                return pages;
+            }
+        }
+    }
+
+    private (PdfFile.State? State, IReadOnlyList<PdfRef>? Pages, (double Width, double Height)[] Sizes)? _sizes;
+
+    /// <summary>The size of every page as it is shown. After a change only those are asked for again that can be others now.</summary>
+    public (double Width, double Height)[] Sizes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var state = _file?.Current;
+                if (_sizes is { } same && ReferenceEquals(same.State, state) && same.Sizes.Length == View.PageCount)
+                    return same.Sizes;
+                var pages = _file is null ? null : PageList;
+                // Before the first change nobody needed the list, and it was the one the file came with.
+                if (_sizes is { } before && _file is not null && before.Sizes.Length == View.PageCount && (before.Pages is null ? !_isRepaired && _first.SequenceEqual(pages!) : ReferenceEquals(before.Pages, pages))
+                    && Touched(before.State ?? _file.Original, state!) is { } touched)
+                {
+                    var sizes = ((double, double)[])before.Sizes.Clone();
+                    for (int page = 0; page < pages!.Count; page++)
+                        if (touched.Contains(pages[page].Number))
+                            sizes[page] = View.GetSize(page);
+                    _sizes = (state, pages, sizes);
+                }
+                else
+                    _sizes = (state, pages, [.. Enumerable.Range(0, View.PageCount).Select(View.GetSize)]);
+                return _sizes.Value.Sizes;
+            }
+        }
+    }
+
+    private IReadOnlyList<PdfRef> _first = [];
+
+    /// <summary>What is not the same in both, or null when it is something that all pages take their size from.</summary>
+    private static HashSet<int>? Touched(PdfFile.State a, PdfFile.State b)
+    {
+        var numbers = new HashSet<int>();
+        foreach (var (one, other) in (ReadOnlySpan<(PdfFile.State, PdfFile.State)>)[(a, b), (b, a)])
+            foreach (var (number, value) in one.Changes)
+            {
+                if (other.Changes.TryGetValue(number, out var there) && ReferenceEquals(there, value))
+                    continue;
+                if (value is PdfDict dict && dict.ContainsKey("Kids") && dict.ContainsKey("Count"))
+                    return null;
+                numbers.Add(number);
+            }
+
+        return numbers;
+    }
+
+    /// <summary>
+    /// Reads what a change needs, while nobody waits for it. In a file with thousands of pages the first change would take
+    /// a second otherwise.
+    /// </summary>
+    public void GetReady()
+    {
+        IByteSource source;
+        lock (_gate)
+        {
+            if (_file is not null || _isTooBroken || _isHeld)
+                return;
+            source = _source;
+        }
+
+        try
+        {
+            var file = PdfFile.Load(source, _password);
+            var pages = Pages.List(file);
+            lock (_gate)
+            {
+                if (_file is null && ReferenceEquals(source, _source) && pages.Count == View.PageCount)
+                    Take(file, pages);
+            }
+        }
+        catch (Exception ex) when (ex is PdfFormatException or IOException or ObjectDisposedException or OutOfMemoryException)
+        {
+            // Then it is found out when it matters, and said there.
+        }
+    }
+
+    private void Take(PdfFile file, IReadOnlyList<PdfRef> pages)
+    {
+        if (Lock is { } known && file.Lock is { } opened)
+            _own = (known, opened, _password);
+        _file = file;
+        _first = pages;
+        _pages = (file, file.Current, pages);
+        _moments.Add(new Moment("", file.Current, Lock, true, false));
+    }
     public IReadOnlyList<FieldPlace> GetFields() => View.HasForm ? Fields.List(File, PageList, View.GetShape) : [];
     public IReadOnlyList<Note> GetNotes(int page) => Notes.List(File, PageList, page, View.GetShape(page));
 
@@ -611,6 +719,7 @@ public sealed class PdfDocument : IDisposable
         SignatureCount = View.SignatureCount;
         _file = null;
         _moments.Clear();
+        (_pages, _sizes, _first) = (null, null, []);
         (_now, _saved, _isRepaired) = (0, 0, false);
     }
 }

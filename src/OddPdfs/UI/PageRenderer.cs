@@ -44,9 +44,11 @@ internal sealed class PageRenderer : IDisposable
     private readonly Dictionary<(int Page, PictureKind Kind), (Picture Picture, long Used)> _pictures = [];
     private readonly Dictionary<int, PageText> _texts = [];
     private readonly HashSet<int> _textsWanted = [];
+    private readonly Queue<Job> _drafts = new();
+    private readonly Dictionary<int, Picture> _ready = [];
     private CancellationTokenSource? _stop;
     private (object Owner, Job Job)? _current;
-    private bool _isRunning, _isClosed;
+    private bool _isRunning, _isClosed, _comesBack;
     private int _version;
     private long _clock;
 
@@ -66,6 +68,8 @@ internal sealed class PageRenderer : IDisposable
             _stop?.Cancel();
             _wanted.Clear();
             _textsWanted.Clear();
+            _drafts.Clear();
+            _ready.Clear();
         }
 
         _texts.Clear();
@@ -88,6 +92,51 @@ internal sealed class PageRenderer : IDisposable
         return found.Picture;
     }
 
+    /// <summary>
+    /// Rough pictures of pages that have none, for the frame that is drawn right now. Paper without anything on it looks
+    /// broken while someone scrolls. The wait is so short that nobody sees it, and what takes longer comes later.
+    /// </summary>
+    public void Hurry(IEnumerable<int> pages, Func<int, double> scale, bool dark)
+    {
+        var missing = pages.Where(page => !_pictures.ContainsKey((page, PictureKind.Page)) && !_pictures.ContainsKey((page, PictureKind.Small))).ToList();
+        if (missing.Count == 0)
+            return;
+        lock (_gate)
+        {
+            _drafts.Clear();
+            foreach (int page in missing)
+                _drafts.Enqueue(new Job(page, PictureKind.Page, scale(page), default, dark));
+            // The sharp one of another page can wait. It is begun again after this.
+            if (_current is { } current && !missing.Contains(current.Job.Page) && _stop is { IsCancellationRequested: false })
+            {
+                _comesBack = true;
+                _stop.Cancel();
+            }
+        }
+
+        Run();
+        var since = System.Diagnostics.Stopwatch.StartNew();
+        lock (_gate)
+        {
+            while (missing.Exists(page => !_ready.ContainsKey(page)) && LongestWait - (int)since.ElapsedMilliseconds is > 0 and var left && Monitor.Wait(_gate, left)) { }
+        }
+
+        TakeReady();
+    }
+
+    private const int LongestWait = 14;
+
+    private void TakeReady()
+    {
+        lock (_gate)
+        {
+            foreach (var (page, picture) in _ready)
+                if (picture.Version == _version && !_pictures.ContainsKey((page, PictureKind.Page)))
+                    _pictures[(page, PictureKind.Page)] = (picture, ++_clock);
+            _ready.Clear();
+        }
+    }
+
     /// <summary>Everything that one part of the window needs now, the most important first. What it asked for before is forgotten.</summary>
     public void Want(object owner, List<Job> jobs)
     {
@@ -97,6 +146,8 @@ internal sealed class PageRenderer : IDisposable
             // What is being drawn is in no list any more. Only who asked for it can say that it isn't needed.
             if (_current is { } current && ReferenceEquals(current.Owner, owner) && _stop is { IsCancellationRequested: false } && !jobs.Remove(current.Job))
                 _stop.Cancel();
+            else if (_comesBack && _current is { } pushed && ReferenceEquals(pushed.Owner, owner))
+                _comesBack = jobs.Contains(pushed.Job);
             _wanted[owner] = jobs;
         }
 
@@ -110,7 +161,7 @@ internal sealed class PageRenderer : IDisposable
     {
         lock (_gate)
         {
-            if (_isRunning || _isClosed || _wanted.Values.All(list => list.Count == 0) && _textsWanted.Count == 0)
+            if (_isRunning || _isClosed || _wanted.Values.All(list => list.Count == 0) && _textsWanted.Count == 0 && _drafts.Count == 0)
                 return;
             _isRunning = true;
         }
@@ -124,17 +175,21 @@ internal sealed class PageRenderer : IDisposable
         {
             Job? next = null;
             int text = -1, version;
+            bool isDraft = false;
+            object? from;
             CancellationTokenSource stop;
             lock (_gate)
             {
                 var (owner, list) = _wanted.Where(one => one.Value.Count > 0).OrderBy(one => one.Value[0].Kind).FirstOrDefault();
-                if (_isClosed || list is null && _textsWanted.Count == 0)
+                if (_isClosed || list is null && _textsWanted.Count == 0 && _drafts.Count == 0)
                 {
                     _isRunning = false;
                     return;
                 }
 
-                if (list is not null && (_textsWanted.Count == 0 || list[0].Kind != PictureKind.Small))
+                if (_drafts.TryDequeue(out var draft))
+                    (next, isDraft) = (draft, true);
+                else if (list is not null && (_textsWanted.Count == 0 || list[0].Kind != PictureKind.Small))
                 {
                     next = list[0];
                     list.RemoveAt(0);
@@ -145,7 +200,9 @@ internal sealed class PageRenderer : IDisposable
                     _textsWanted.Remove(text);
                 }
 
-                _current = next is { } started ? (owner, started) : null;
+                from = owner;
+                _comesBack = false;
+                _current = next is { } started && !isDraft ? (owner, started) : null;
                 _stop = stop = new CancellationTokenSource();
                 version = _version;
             }
@@ -154,8 +211,34 @@ internal sealed class PageRenderer : IDisposable
             {
                 if (next is { } job)
                 {
-                    if (Draw(job, version, stop) is { } picture)
-                        _dispatcher.BeginInvoke(() => Keep(job, picture));
+                    var picture = Draw(job, version, stop);
+                    if (isDraft)
+                    {
+                        // The window may be waiting for it. If it isn't any more, it has to hear of it.
+                        lock (_gate)
+                        {
+                            if (picture is not null && picture.Value.Version == _version)
+                                _ready[job.Page] = picture.Value;
+                            Monitor.PulseAll(_gate);
+                        }
+
+                        _dispatcher.BeginInvoke(() =>
+                        {
+                            if (_isClosed || picture is null)
+                                return;
+                            TakeReady();
+                            Drawn?.Invoke(job.Page);
+                        });
+                    }
+                    else if (picture is not null)
+                        _dispatcher.BeginInvoke(() => Keep(job, picture.Value));
+                    else
+                    {
+                        // The window needed something else first. If nobody asked for other pages meanwhile, this one is still wanted.
+                        lock (_gate)
+                            if ((_comesBack || !stop.IsCancellationRequested) && version == _version && _wanted.TryGetValue(from!, out var again) && !again.Contains(job))
+                                again.Insert(0, job);
+                    }
                 }
                 else
                 {
@@ -263,6 +346,8 @@ internal sealed class PageRenderer : IDisposable
         Run();
         return null;
     }
+
+    public bool IsRead(int page) => _texts.TryGetValue(page, out var text) && text.Text.Length > 0;
 
     public PageText TextOf(int page)
     {

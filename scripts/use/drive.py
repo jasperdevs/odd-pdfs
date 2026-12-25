@@ -147,7 +147,7 @@ def wheel(notches, pause=0.03, control=False):
 
 
 def window():
-    return ui.WindowControl(searchDepth=1, ProcessId=app.pid)
+    return ui.WindowControl(searchDepth=1, Compare=lambda control, depth: control.ProcessId == app.pid)
 
 
 def find(name, depth=14):
@@ -189,10 +189,15 @@ def start(*files, setup=True, size=None, name="data"):
     for _ in range(200):
         if window().Exists(0.1, 0.05):
             break
+    else:
+        raise LookupError("the window")
     if size:
         user32.MoveWindow(window().NativeWindowHandle, 0, 0, *size, True)
     else:
         user32.ShowWindow(window().NativeWindowHandle, 3)
+    # Windows only lets a program come to the front when a key was pressed.
+    press(0x12)
+    user32.SetForegroundWindow(window().NativeWindowHandle)
 
 
 def end():
@@ -235,11 +240,11 @@ def blank(frames):
 @scene
 def first_start():
     film("first-start", lambda: start(setup=False, name="fresh"), 3)
-    (OUT / "first-start.txt").write_text("\n".join(names()))
+    (OUT / "first-start.txt").write_text("\n".join(names()), "utf-8")
     film("first-start-tab", lambda: [press(TAB, wait=0.15) for _ in range(8)], 0.3)
     end()
     film("start-empty", lambda: start(), 2)
-    (OUT / "start-empty.txt").write_text("\n".join(names()))
+    (OUT / "start-empty.txt").write_text("\n".join(names()), "utf-8")
     end()
 
 
@@ -268,7 +273,8 @@ def zoom():
     film("zoom-wheel", lambda: wheel(6, 0.08, control=True), 0.8)
     film("zoom-out", lambda: wheel(-10, 0.05, control=True), 0.8)
     film("zoom-keys", lambda: [press(CTRL, 0xBB, wait=0.15) for _ in range(4)], 0.6)
-    film("fit-width", lambda: press(CTRL, 0x30), 0.6)
+    film("fit-width", lambda: press(CTRL, 0x32), 0.6)
+    film("fit-page", lambda: press(CTRL, 0x30), 0.6)
     film("panel-hide", lambda: press(0x73), 0.6)
     film("panel-show", lambda: press(0x73), 0.8)
     end()
@@ -288,7 +294,7 @@ def search():
 def windows():
     start(FILES / "Rental agreement.pdf")
     time.sleep(2)
-    (OUT / "file-open.txt").write_text("\n".join(names()))
+    (OUT / "file-open.txt").write_text("\n".join(names()), "utf-8")
     for name in ("Search", "Arrange pages", "Arrange pages", "Sign", "More"):
         film("press-" + name.lower().replace(" ", "-") + ("-again" if "press-" + name.lower().replace(" ", "-") in times else ""), lambda: hit(name), 0.9)
         if name in ("Sign", "More"):
@@ -351,13 +357,17 @@ def pages():
     end()
 
 
+# The console of the runner lies over everything.
+for handle in (control.NativeWindowHandle for control in ui.GetRootControl().GetChildren() if control.ClassName in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS")):
+    user32.ShowWindow(handle, 6)
+
 for name, act in SCENES.items():
     if ONLY and name not in ONLY:
         continue
     try:
         act()
     except Exception:
-        (OUT / f"{name}-problem.txt").write_text(traceback.format_exc())
+        (OUT / f"{name}-problem.txt").write_text(traceback.format_exc(), "utf-8")
         traceback.print_exc()
         camera_now = Image.frombuffer("RGB", (WIDTH, HEIGHT), camera.look(), "raw", "BGRX", 0, 1)
         camera_now.save(OUT / f"{name}-problem.jpg")

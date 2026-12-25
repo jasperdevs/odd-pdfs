@@ -205,8 +205,8 @@ internal sealed partial class MainWindow
             return;
         var menu = Menu(_percent);
         double now = view.Reader.Zoom;
-        menu.Items.Add(Checked(FileView.Entry("Fit width", () => view.Reader.Zoom = Reader.FitWidth, "Ctrl+0"), now == Reader.FitWidth));
-        menu.Items.Add(Checked(FileView.Entry("Whole page", () => view.Reader.Zoom = Reader.FitPage, "Ctrl+2"), now == Reader.FitPage));
+        menu.Items.Add(Checked(FileView.Entry("Fit width", () => view.Reader.Zoom = Reader.FitWidth, "Ctrl+2"), now == Reader.FitWidth));
+        menu.Items.Add(Checked(FileView.Entry("Whole page", () => view.Reader.Zoom = Reader.FitPage, "Ctrl+0"), now == Reader.FitPage));
         menu.Items.Add(new Separator());
         foreach (int percent in (int[])[50, 75, 100, 125, 150, 200, 400])
             menu.Items.Add(Checked(FileView.Entry(percent + "%", () => view.Reader.Zoom = percent, percent == 100 ? "Ctrl+1" : null), now == percent));
