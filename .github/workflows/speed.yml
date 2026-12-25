@@ -40,8 +40,7 @@ jobs:
         run: |
           # A .NET that the machine has for building must not be the one that is found: nobody has these.
           Get-ChildItem Env:DOTNET_ROOT* | Remove-Item
-          New-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications -Force | Out-Null
-          Set-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications ToastEnabled 0 -Type DWord -Force
+          reg add HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications /v ToastEnabled /t REG_DWORD /d 0 /f
           $app = "$env:LOCALAPPDATA/JasperDevs.OddPDFs/current"
           python scripts/speed/race.py files "$app/OddPDFs.exe" "$app/command/oddpdfs.exe" results
       - uses: actions/upload-artifact@v4

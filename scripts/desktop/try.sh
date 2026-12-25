@@ -29,7 +29,19 @@ for n in 1 2 3; do
 done
 grep -q "can_update True" "$data/logs/check.txt" || { echo "It does not know that it can update itself." >&2; exit 1; }
 
-# The command. An AppImage links it at the first start. A Mac asks first, because it changes ~/.zprofile.
+# As somebody who is through with the welcome. Before that, nothing of theirs changes.
+python3 - "$data/settings.json" <<'END'
+import json, os, sys
+settings = json.load(open(sys.argv[1])) if os.path.exists(sys.argv[1]) else {}
+json.dump({**settings, "IsSetUp": True}, open(sys.argv[1], "w"))
+END
+"$program" >> "$pictures/app.log" 2>&1 &
+sleep 8
+look 2-second-start
+pkill -x OddPDFs || true
+ended
+
+# The command. An AppImage links it when it starts. A Mac asks first, because it changes ~/.zprofile.
 link=$HOME/.local/bin/oddpdfs
 if [ "$(uname)" = Darwin ]; then
     if [ -e "$link" ] && ! grep -qs '/.local/bin' "$HOME/.zprofile"; then echo "It put the command there without asking." >&2; exit 1; fi
@@ -65,7 +77,7 @@ cat "$data/logs/check.txt"
 grep -q "update $version" "$data/logs/check.txt" || { echo "It did not find $version." >&2; exit 1; }
 for _ in $(seq 60); do running && break; sleep 1; done
 sleep 8
-look 2-after-the-update
+look 3-after-the-update
 running || { echo "It did not start again after the update." >&2; exit 1; }
 pkill -x OddPDFs || true
 ended
