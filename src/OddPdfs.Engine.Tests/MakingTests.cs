@@ -36,6 +36,16 @@ public class MakingTests
         Assert.Equal("A1(B2 b2) C3", Tree(document));
         Do(edit => Assert.Equal([0], Chapters.Move(edit, [1], ChapterMove.Up)));
         Do(edit => Assert.Null(Chapters.Move(edit, [0], ChapterMove.Up)));
+        Assert.Equal("C3 A1(B2 b2)", Tree(document));
+        Do(edit => Assert.Null(Chapters.MoveTo(edit, [1], [1, 0], ChapterPlace.Inside)));
+        Do(edit => Assert.Null(Chapters.MoveTo(edit, [1], [0], ChapterPlace.Behind)));
+        Do(edit => Assert.Equal([0, 0], Chapters.MoveTo(edit, [1], [0], ChapterPlace.Inside)));
+        Assert.Equal("C3(A1(B2 b2))", Tree(document));
+        Do(edit => Assert.Equal([1], Chapters.MoveTo(edit, [0, 0, 0], [0], ChapterPlace.Behind)));
+        Assert.Equal("C3(A1(b2)) B2", Tree(document));
+        Do(edit => Assert.Equal([0, 0, 0], Chapters.MoveTo(edit, [1], [0, 0, 0], ChapterPlace.Before)));
+        Do(edit => Assert.Equal([1], Chapters.MoveTo(edit, [0, 0], [0], ChapterPlace.Behind)));
+        Assert.Equal("C3 A1(B2 b2)", Tree(document));
         Do(edit => Chapters.Rename(edit, [1, 1], "Caf\u00E9 \u0416"));
         Do(edit => Chapters.Aim(edit, [1, 1], document.PageList[0], document.View.GetShape(0), 20));
         using var saved = Samples.Open(document.Bytes());

@@ -90,7 +90,11 @@ internal sealed partial class FileView : Grid
             CornerRadius = new CornerRadius(8), Padding = new Thickness(16, 8, 16, 9), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(16, 0, 16, 24), Child = _messageText, Visibility = Visibility.Collapsed, IsHitTestVisible = false,
         };
-        _message.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
+        // Dark in every look: on white paper, white would look like a part of the page.
+        _message.Background = Theme.Brush(System.Windows.Media.Color.FromRgb(0x33, 0x34, 0x3A));
+        _message.BorderBrush = Theme.Brush(System.Windows.Media.Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+        _message.BorderThickness = new Thickness(1);
+        _messageText.Foreground = Brushes.White;
         AutomationProperties.SetLiveSetting(_messageText, AutomationLiveSetting.Polite);
         Children.Add(_message);
         _messageEnd.Tick += (_, _) => { _messageEnd.Stop(); _message.Visibility = Visibility.Collapsed; };
@@ -105,16 +109,10 @@ internal sealed partial class FileView : Grid
         };
         Reader.ToolChanged += () =>
         {
-            // The line with the choices takes some room. The pages go along with it, so that they stay where someone looks.
-            double before = Room();
-            _options.Show(Reader.Tool);
-            _middle.UpdateLayout();
-            Reader.Shift(Room() - before);
+            ShowOptions();
             StateChanged?.Invoke();
-
-            double Room() => _options.Visibility == Visibility.Visible ? _options.ActualHeight : 0;
         };
-        Reader.NoteSelected += () => _options.Show(Reader.Tool);
+        Reader.NoteSelected += ShowOptions;
         HookEditing();
         Reader.LinkFollowed += Follow;
         Reader.NoteWanted += WriteNote;
@@ -123,6 +121,18 @@ internal sealed partial class FileView : Grid
         Hook(Panel.Pages);
         ShowPanel();
         Panel.Pages.Current = 0;
+    }
+
+    /// <summary>The line with the choices takes some room. The pages go along with it, so that they stay where someone looks.</summary>
+    internal void ShowOptions()
+    {
+        double before = Room();
+        _options.Show(Reader.Tool);
+        _middle.UpdateLayout();
+        if (Room() != before)
+            Reader.Shift(Room() - before);
+
+        double Room() => _options.Visibility == Visibility.Visible ? _options.ActualHeight : 0;
     }
 
     private static string T(string text) => Ui.T(text);
@@ -373,7 +383,13 @@ internal sealed partial class FileView : Grid
 
     private void WriteNote(int page, PointD at, Note? note)
     {
-        string? text = NoteDialog.Ask(Owner, note);
+        var (text, isGone) = NoteDialog.Ask(Owner, note);
+        if (isGone && note is not null)
+        {
+            File.Edit("Delete note", (edit, pages) => Notes.Delete(edit, pages[page], note.Reference), Rights.Annotate, onlyNotes: true);
+            return;
+        }
+
         if (text is null || note is not null && text == note.Text)
             return;
         var now = SettingsStore.Now;
@@ -397,6 +413,7 @@ internal sealed class NoteDialog : Dialog
 {
     private readonly TextBox _text;
     private string? _answer;
+    private bool _isGone;
 
     private NoteDialog(Window? owner, Note? note) : base(owner, note is null ? "New note" : "Note")
     {
@@ -423,7 +440,8 @@ internal sealed class NoteDialog : Dialog
             e.Handled = true;
             Keep();
         };
-        Build(null, WindowParts.Answer("Cancel", Close, cancels: true), WindowParts.Answer("Save", Keep, does: true, tip: HotkeyFormatter.Shown("Ctrl+Enter")));
+        var delete = note is null ? null : new ToolButton(Icons.Delete, "Delete", null, () => { _isGone = true; Close(); }, showText: true);
+        Build(delete, WindowParts.Answer("Cancel", Close, cancels: true), WindowParts.Answer("Save", Keep, does: true, tip: HotkeyFormatter.Shown("Ctrl+Enter")));
         Loaded += (_, _) => { _text.Focus(); _text.CaretIndex = _text.Text.Length; };
     }
 
@@ -433,10 +451,14 @@ internal sealed class NoteDialog : Dialog
         Close();
     }
 
-    public static string? Ask(Window? owner, Note? note)
+    internal static NoteDialog ForTest(Window owner, Note note) => new(owner, note);
+    internal bool IsGone => _isGone;
+
+    /// <returns>The text, or null if it stays as it was, and whether the note should go.</returns>
+    public static (string? Text, bool IsGone) Ask(Window? owner, Note? note)
     {
         var window = new NoteDialog(owner, note);
         window.ShowDialog();
-        return window._answer;
+        return (window._answer, window._isGone);
     }
 }

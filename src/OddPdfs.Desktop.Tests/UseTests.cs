@@ -132,6 +132,294 @@ public sealed class UseTests
         Assert.Equal(NoteKind.Highlight, Assert.Single(Read(path, document => NotesIn(document, 2))).Kind);
     });
 
+    /// <summary>A book: what is near is there at once, the list has every place, and nobody waits for the end.</summary>
+    [Fact]
+    public void A_long_file_is_searched_from_where_someone_is() => Use(() =>
+    {
+        using var book = PdfDocument.Open(LookTests.Guide);
+        const int copies = 200;
+        With(Copy(), (window, first) =>
+        {
+            Finish(window.JoinAsync([.. Enumerable.Repeat(LookTests.Guide, copies)]));
+            var view = window.Current!;
+            int pages = view.File.PageCount, perGuide = Enumerable.Range(0, pages / copies).Sum(page => book.View.GetText(page).Find("water").Count);
+            Go(view, pages - 30);
+            Press(window, PhysicalKey.F, CommandKey);
+            Type(window, "water");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Until(() => view.Panel.Result.Count > 0, "the first place");
+            Assert.InRange(view.Reader.CurrentPage, pages - 31, pages);
+            Assert.Contains("found so far", view.Panel.Result.Says);
+            long near = watch.ElapsedMilliseconds;
+            // Whoever goes elsewhere meanwhile is not brought back.
+            Press(window, PhysicalKey.F3);
+            Press(window, PhysicalKey.F3);
+            Go(view, 40);
+            Until(() => view.Panel.Result.IsDone, "the end of the search");
+            Assert.InRange(view.Reader.CurrentPage, 38, 41);
+            Assert.Equal(perGuide * copies, view.Panel.Result.Count);
+            Assert.StartsWith((view.Panel.Result.At + 1).ToString("N0"), view.Panel.Result.Says);
+            Assert.True(view.Panel.Result.At > perGuide * (copies - 10));
+            Press(window, PhysicalKey.F3);
+            Wait(100);
+            Assert.InRange(view.Reader.CurrentPage, pages - 30, pages);
+            var list = view.Panel.Result.List;
+            Assert.InRange(list.Shown.Rows.Count, 5, 60);
+            Assert.Contains(list.Shown.Rows, row => row.IsOn);
+            Save(window, "use-search-book");
+            // The second time every page has been read.
+            Press(window, PhysicalKey.A, CommandKey);
+            watch.Restart();
+            Type(window, "bed");
+            Until(() => view.Panel.Result.IsDone, "the end of the second search");
+            long second = watch.ElapsedMilliseconds;
+            Assert.True(near < 3000 && second < 5000, $"{near} {second}");
+            Console.WriteLine($"search: first {near} ms, all again {second} ms, {pages} pages");
+            list.ScrollToVerticalOffset(0);
+            Wait(100);
+            Click(list.Shown.Rows[0]);
+            Wait(100);
+            Assert.InRange(view.Reader.CurrentPage, 0, 15);
+        });
+    });
+
+    /// <summary>Whatever was clicked last, the keys for the pages go to the pages.</summary>
+    [Fact]
+    public void The_keys_go_where_somebody_expects_them() => Use(() => With(Copy(), (window, view) =>
+    {
+        ToolButton Named(string name) => Inside<ToolButton>(window).First(button => System.Windows.Automation.AutomationProperties.GetName(button) == name);
+        void AtStart(string after)
+        {
+            Press(window, PhysicalKey.Home);
+            Wait(50);
+            Assert.True(view.Reader.CurrentPage == 0, after);
+            view.Reader.GoTo(3);
+            Wait(50);
+        }
+
+        view.Reader.Zoom = 100;
+        view.Reader.GoTo(3);
+        Wait(100);
+        Click(Named("Zoom out"));
+        AtStart("after zooming");
+        Click(Named("100%") is { } percent ? percent : null!);
+        Wait(100);
+        Press(window, PhysicalKey.Escape);
+        AtStart("after a menu");
+        // A page number: the first click chooses the old one.
+        var page = Inside<System.Windows.Controls.TextBox>(window).First(box => System.Windows.Automation.AutomationProperties.GetName(box) == "Page");
+        Click(page, new Point(6, 10));
+        Type(window, "2");
+        Press(window, PhysicalKey.Enter);
+        Wait(100);
+        Assert.Equal(1, view.Reader.CurrentPage);
+        AtStart("after the page number");
+        // A chapter has keys of its own.
+        view.Panel.Show(PanelPart.Outline);
+        Wait(200);
+        var chapter = Inside<RowButton>(view.Panel).ElementAt(1);
+        Click(chapter);
+        Wait(50);
+        AtStart("after a chapter");
+        Click(chapter);
+        int before = Chapters();
+        Press(window, PhysicalKey.Delete);
+        Wait(200);
+        Assert.True(Chapters() < before, "the chapter is gone");
+        // A dialog: its own keys, and then those of the window again.
+        var about = AboutFileDialog.ForTest(view);
+        about.Owner = window;
+        about.Show();
+        Wait(100);
+        Press(about, PhysicalKey.Escape);
+        Wait(100);
+        Assert.False(about.IsVisible);
+        AtStart("after a dialog");
+        // The view turns with the keys that its menu names.
+        Press(window, PhysicalKey.Equal, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Assert.Equal(90, view.File.Document.Turn);
+        Press(window, PhysicalKey.Minus, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Assert.Equal(0, view.File.Document.Turn);
+
+        int Chapters() => view.File.Document.View.GetOutline().Sum(item => 1 + item.Children.Count);
+    }));
+
+    /// <summary>A chapter goes where it is dropped: between two others, or into one.</summary>
+    [Fact]
+    public void A_chapter_is_moved_with_the_mouse() => Use(() => With(Copy(), (window, view) =>
+    {
+        view.Panel.Show(PanelPart.Outline);
+        Wait(200);
+        var before = Titles();
+        var rows = Rows();
+        // A move that ends where it began is not a change.
+        Drag(rows[0], new Point(30, 10), new Point(30, 20), new Point(30, 30), new Point(30, 12));
+        Assert.False(view.File.Document.CanUndo);
+        // In front of the first one.
+        double up = rows[2].TranslatePoint(new Point(0, 0), rows[0]).Y;
+        Drag(rows[2], new Point(30, 10), new Point(30, 0), new Point(30, 2 - up));
+        Wait(200);
+        Assert.Equal([before[2], before[0], before[1], .. before.Skip(3)], Titles());
+        // Into another one.
+        rows = Rows();
+        double down = rows[1].TranslatePoint(new Point(0, rows[1].ActualHeight / 2), rows[0]).Y;
+        Drag(rows[0], new Point(30, 10), new Point(30, 20), new Point(30, down));
+        Wait(200);
+        var outline = view.File.Document.View.GetOutline();
+        Assert.Equal(before[0], outline[0].Title);
+        Assert.Equal(before[2], outline[0].Children[0].Title);
+        Save(window, "use-chapter-moved");
+        // Undo brings both back.
+        view.File.Document.Undo();
+        view.File.Document.Undo();
+        Assert.Equal(before, Titles());
+
+        List<string> Titles() => [.. view.File.Document.View.GetOutline().Select(item => item.Title)];
+        List<RowButton> Rows() => [.. Inside<RowButton>(view.Panel).Where(row => row.TakesKeys)];
+    }));
+
+    /// <summary>All notes of a file one after the other, and one that is not wanted any more.</summary>
+    [Fact]
+    public void The_notes_are_gone_through_and_one_is_deleted() => Use(() => With(Copy(), (window, view) =>
+    {
+        foreach (int page in (int[])[1, 3])
+        {
+            Go(view, page);
+            view.Reader.Tool = Tool.Rectangle;
+            DragPage(view, page, (300, 500), (360, 540), (420, 580));
+        }
+
+        view.Reader.Tool = Tool.Select;
+        Go(view, 0);
+        view.Panel.Show(PanelPart.Notes);
+        Until(() => Inside<ToolButton>(view.Panel).Any(button => button.Name == "Next note" && button.IsVisible), "the notes");
+        var next = Inside<ToolButton>(view.Panel).First(button => button.Name == "Next note");
+        Click(next);
+        Wait(100);
+        Assert.Equal(1, view.Reader.CurrentPage);
+        Click(next);
+        Wait(100);
+        Assert.Equal(3, view.Reader.CurrentPage);
+        Save(window, "use-notes");
+
+        var dialog = NoteDialog.ForTest(window, NotesIn(view.File.Document, 1).First());
+        dialog.Show();
+        Wait(100);
+        Save(dialog, "use-note-dialog");
+        Click(Inside<ToolButton>(dialog).First(button => button.Name == "Delete"));
+        Assert.True(dialog.IsGone);
+        Assert.False(dialog.IsVisible);
+    }));
+
+    /// <summary>A note that was right-clicked is still the one that Delete is about.</summary>
+    [Fact]
+    public void Delete_works_after_a_menu() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.Reader.Tool = Tool.Rectangle;
+        DragPage(view, 1, (300, 500), (360, 540), (420, 580));
+        view.Reader.Tool = Tool.Select;
+        Wait(100);
+        var target = (FrameworkElement)view.Reader.KeyTarget;
+        Click(target, view.Reader.OnScreen(1, 300, 540), MouseButton.Right);
+        Wait(100);
+        Press(window, PhysicalKey.Escape);
+        Wait(50);
+        Assert.Single(NotesIn(view.File.Document, 1));
+        Press(window, PhysicalKey.Delete);
+        Wait(100);
+        Assert.Empty(NotesIn(view.File.Document, 1));
+    }));
+
+    [Fact]
+    public void Text_that_was_typed_stays_after_escape() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.Reader.Tool = Tool.Text;
+        ClickPage(view, 1, 200, 560);
+        Type(window, "Kept");
+        Press(window, PhysicalKey.Escape);
+        Wait(100);
+        Assert.Equal("Kept", Assert.Single(NotesIn(view.File.Document, 1)).Text);
+    }));
+
+    /// <summary>A whole form with the keyboard alone: Tab goes to text and to boxes alike, and the space bar ticks them.</summary>
+    [Fact]
+    public void A_form_is_filled_in_with_the_keys() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 5);
+        Until(() => view.File.Fields.Count >= 7, "the fields");
+        view.Reader.KeyTarget.Focus();
+        var order = view.File.Document.GetFields().Where(field => field.Kind is not (FieldKind.Button or FieldKind.Signature)).ToList();
+        for (int i = 0; i < order.Count; i++)
+        {
+            Press(window, PhysicalKey.Tab);
+            Wait(100);
+            if (order[i].Kind == FieldKind.Text)
+                Type(window, "Text " + i);
+            else if (order[i].Kind == FieldKind.CheckBox)
+                Press(window, PhysicalKey.Space);
+            Wait(100);
+            if (i == 3)
+                Save(window, "use-form-keys");
+        }
+
+        Press(window, PhysicalKey.Escape);
+        Press(window, PhysicalKey.Escape);
+        Wait(100);
+        var filled = view.File.Document.GetFields().ToDictionary(field => field.Reference);
+        for (int i = 0; i < order.Count; i++)
+            if (order[i].Kind == FieldKind.Text && i < order.Count - 1)
+                Assert.Equal("Text " + i, filled[order[i].Reference].Value);
+            else if (order[i].Kind == FieldKind.CheckBox)
+                Assert.NotEqual(order[i].IsOn, filled[order[i].Reference].IsOn);
+        // After Escape, Tab goes on to the buttons.
+        Press(window, PhysicalKey.Tab);
+        Assert.False(view.Reader.KeyTarget.IsKeyboardFocused);
+    }));
+
+    /// <summary>The line with the choices of a tool comes and goes, and the page stays where it is.</summary>
+    [Fact]
+    public void The_page_stays_when_the_choices_of_a_tool_come_and_go() => Use(() => With(Copy(), (window, view) =>
+    {
+        view.Reader.Zoom = 100;
+        view.Reader.GoTo(2);
+        Wait(100);
+        double Top() => ((UIElement)view.Reader.KeyTarget).TransformToAncestor(window).Transform(view.Reader.OnScreen(2, 0, 0)).Y;
+        double before = Top();
+        view.Reader.Tool = Tool.Text;
+        Wait(50);
+        Assert.Equal(before, Top(), 1.0);
+        view.Reader.Take(new Placeable("Stamp", 0.4, 100, (_, _) => { }, (edit, page, shape, area) => Notes.Shape(edit, page, shape, NoteKind.Rectangle, new PointD(area.Left, area.Top), new PointD(area.Right, area.Bottom), new Ink(200, 0, 0), 2, "")));
+        Wait(50);
+        Assert.Equal(before, Top(), 1.0);
+        ClickPage(view, 2, 200, 300);
+        Wait(100);
+        Assert.Equal(before, Top(), 1.0);
+        Press(window, PhysicalKey.Escape);
+        Wait(50);
+        Assert.Equal(before, Top(), 1.0);
+    }));
+
+    [Fact]
+    public void Ten_files_have_names_that_can_be_read() => Use(() => With(Copy(), (window, view) =>
+    {
+        for (int i = 1; i <= 10; i++)
+            Finish(window.OpenAsync([Write($"Rental agreement {i}.pdf", File.ReadAllBytes(Guide))]));
+        Wait(200);
+        Save(window, "use-many-tabs");
+        var all = Inside<ToolButton>(window).Single(button => System.Windows.Automation.AutomationProperties.GetName(button) == "All open files");
+        Click(all);
+        Wait(100);
+        Save(window, "use-many-tabs-list");
+        Press(window, PhysicalKey.Escape);
+        (window.Width, window.Height) = (560, 420);
+        Wait(300);
+        Save(window, "use-many-tabs-small");
+        double right = all.TransformToAncestor(window).Transform(new Point(all.ActualWidth, 0)).X;
+        Assert.InRange(right, 100, 560);
+    }));
+
     [Fact]
     public void Text_is_selected_and_searched() => Use(() => With(Copy(), (window, view) =>
     {

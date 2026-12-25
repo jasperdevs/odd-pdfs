@@ -8,6 +8,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | In the window | In the terminal |
 | --- | --- |
 | Open | `oddpdfs open`. Every other command takes files without opening them in the window. |
+| All open files | A command takes the files it is given, so it has no list of open ones. |
 | Remove from list, Clear list | `oddpdfs recent --remove` and `oddpdfs recent --clear`. `oddpdfs recent` shows the list. |
 | Save, Save as | `-o` in every command that makes a file. |
 | Print | `oddpdfs print`, and `oddpdfs printers` for the names. |
@@ -46,7 +47,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Highlight | `oddpdfs highlight` |
 | Underline | `oddpdfs underline` |
 | Strike out | `oddpdfs strike-out` |
-| Note, Add a note here | `oddpdfs note`, and `oddpdfs notes` for a list |
+| Note, Add a note here, Previous note, Next note | `oddpdfs note`, and `oddpdfs notes` for a list |
 | Write text | `oddpdfs write` |
 | Change text | `oddpdfs change-note`, which also moves a note |
 | Draw, Shapes, Rectangle, Oval, Line, Arrow | `oddpdfs draw`. A signature that is drawn needs a hand, so a command takes its picture. |

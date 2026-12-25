@@ -82,6 +82,15 @@ internal sealed partial class MainWindow
             ShowPage();
         };
         _page.GotKeyboardFocus += (_, _) => _page.SelectAll();
+        // The first click chooses the whole number, so that the new one can be typed right away.
+        _page.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (_page.IsKeyboardFocusWithin)
+                return;
+            e.Handled = true;
+            _page.Focus();
+            _page.SelectAll();
+        };
         _page.LostKeyboardFocus += (_, _) => ShowPage();
         _pageRow = WindowParts.Row(6, _page, _pageCount);
         _smaller = new ToolButton(Icons.ZoomOut, "Zoom out", "Ctrl+-", () => Current?.Reader.Step(false));
@@ -145,6 +154,8 @@ internal sealed partial class MainWindow
             return;
         if (!_page.IsKeyboardFocusWithin)
             _page.Text = (view.Reader.CurrentPage + 1).ToString(System.Globalization.CultureInfo.CurrentCulture);
+        // Four digits need more room than two.
+        _page.Width = 34 + 9 * Math.Max(2, view.File.PageCount.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
         _pageCount.Text = "/ " + view.File.PageCount.ToString(System.Globalization.CultureInfo.CurrentCulture);
     }
 
@@ -265,7 +276,7 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>The name of a file in a menu, where Windows takes an underline for the sign of a key.</summary>
-    private static MenuItem NamedLike(string file, Action act)
+    internal static MenuItem NamedLike(string file, Action act)
     {
         var item = FileView.Entry("", act);
 #if WINDOWS
@@ -328,6 +339,7 @@ internal sealed partial class MainWindow
             FileView.Entry("Copy a part as a picture", () => view.Use(Tool.Snap)),
         ]));
         Add("Print...", () => Printing.Open(view), "Ctrl+P");
+        Add("Merge with other files...", () => MergeDialog.Open(this, view));
         Add("Make smaller...", () => SmallerDialog.Open(view));
         Add("Password...", () => LockDialog.Open(view));
         menu.Items.Add(new Separator());
@@ -337,7 +349,6 @@ internal sealed partial class MainWindow
             FileView.Entry("Turn this page", () => view.TurnCurrent(90), "Ctrl+R"),
             FileView.Entry("Crop pages", () => view.Use(Tool.Crop)),
             null,
-            FileView.Entry("Merge with other files...", () => MergeDialog.Open(this, view)),
             FileView.Entry("Split...", () => SplitDialog.Open(view)),
             FileView.Entry("Several pages on a sheet...", () => SheetsDialog.Open(view)),
         ]));

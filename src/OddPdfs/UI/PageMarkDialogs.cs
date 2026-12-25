@@ -340,7 +340,7 @@ internal sealed class HeaderFooterDialog : PageMarkDialog
 
         var fills = new WrapPanel { Margin = new Thickness(-11, 4, 0, 0) };
         foreach (var (name, sign) in ((string, string)[])[("Page number", "{page}"), ("Number of pages", "{pages}"), ("Date", "{date}"), ("Name of the file", "{file}")])
-            fills.Children.Add(new ToolButton(null, name, clicked: () => Insert(sign)) { ToolTip = T("Puts it where you type"), Margin = new Thickness(0, 0, 4, 0) });
+            fills.Children.Add(new ToolButton(null, name, clicked: () => Insert(sign)) { HasFrame = true, ToolTip = T("Puts it where you type"), Margin = new Thickness(0, 0, 4, 0) });
         Choices.Children.Add(fills);
         Choices.Children.Add(Labeled("Size", _size, top: 8));
         _size.SelectionChanged += (_, _) => Update();
@@ -400,7 +400,7 @@ internal sealed class WatermarkDialog : PageMarkDialog
     {
         var usual = new WrapPanel { Margin = new Thickness(-11, 0, 0, 0) };
         foreach (string words in (string[])["Draft", "Copy", "Confidential", "Sample"])
-            usual.Children.Add(new ToolButton(null, words, clicked: () => { _picture = null; _words.Text = T(words); Look(); }) { Margin = new Thickness(0, 0, 4, 4) });
+            usual.Children.Add(new ToolButton(null, words, clicked: () => { _picture = null; _words.Text = T(words); Look(); }) { HasFrame = true, Margin = new Thickness(0, 0, 4, 4) });
         _takePicture = new ToolButton(Icons.Picture, "A picture...", null, ChoosePicture, showText: true);
         usual.Children.Add(_takePicture);
         Choices.Children.Add(usual);

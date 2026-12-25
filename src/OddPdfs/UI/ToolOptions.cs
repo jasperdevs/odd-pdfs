@@ -39,7 +39,7 @@ internal sealed class ToolOptions : Border
         SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
         Visibility = Visibility.Collapsed;
         view.File.MarksChanged += () => { if (view.Reader.Tool == Tool.BlackOut) Show(Tool.BlackOut); };
-        view.Reader.ChoiceChanged += () => { if (view.Reader.Tool is Tool.Edit or Tool.Field or Tool.Crop) Show(view.Reader.Tool); };
+        view.Reader.ChoiceChanged += () => { if (view.Reader.Tool is Tool.Edit or Tool.Field or Tool.Crop) view.ShowOptions(); };
     }
 
     private static string T(string text) => Ui.T(text);
@@ -200,17 +200,19 @@ internal sealed class ToolOptions : Border
 
         var apply = WindowParts.Answer(Ui.Count(count, "Black out 1 place", "Black out {0} places"), () => _ = _view.BlackOutAsync(), does: true);
         row.Children.Add(apply);
-        row.Children.Add(new ToolButton(null, "Remove all marks", clicked: _view.File.ClearMarks) { Margin = new Thickness(8, 0, 0, 0) });
+        row.Children.Add(new ToolButton(null, "Remove all marks", clicked: _view.File.ClearMarks) { HasFrame = true, Margin = new Thickness(8, 0, 0, 0) });
         row.Children.Add(Hint("Click a mark to take it away again."));
     }
 
     private void AddFields(WrapPanel row)
     {
         var reader = _view.Reader;
-        if (reader.Chosen is not { What: FieldPlace field })
+        var field = reader.Chosen?.What as FieldPlace;
+        // They stay at their place while a field is chosen, so that nobody hits something else there. Only their names go.
+        foreach (var (type, icon, name) in ((FieldType, string, string)[])[(FieldType.Text, Icons.TextBox, "Text field"), (FieldType.LongText, Icons.LongTextBox, "Several lines"), (FieldType.CheckBox, Icons.CheckBox, "Checkbox"), (FieldType.Dropdown, Icons.Dropdown, "Dropdown")])
+            row.Children.Add(new ToolButton(icon, name, null, () => reader.NewField = type, showText: field is null) { IsOn = reader.NewField == type && field is null, Margin = new Thickness(0, 0, 4, 0) });
+        if (field is null)
         {
-            foreach (var (type, icon, name) in ((FieldType, string, string)[])[(FieldType.Text, Icons.TextBox, "Text field"), (FieldType.LongText, Icons.LongTextBox, "Several lines"), (FieldType.CheckBox, Icons.CheckBox, "Checkbox"), (FieldType.Dropdown, Icons.Dropdown, "Dropdown")])
-                row.Children.Add(new ToolButton(icon, name, null, () => reader.NewField = type, showText: true) { IsOn = reader.NewField == type, Margin = new Thickness(0, 0, 4, 0) });
             row.Children.Add(Hint("Draw where it should be, or click one to change it."));
             return;
         }
@@ -219,7 +221,7 @@ internal sealed class ToolOptions : Border
         {
             var words = Ui.Text(T(label), quiet: true);
             words.VerticalAlignment = VerticalAlignment.Center;
-            words.Margin = new Thickness(row.Children.Count > 0 ? 12 : 0, 0, 8, 0);
+            words.Margin = new Thickness(12, 0, 8, 0);
             var box = new TextBox { Text = text, Width = width, FontSize = Sizes.Text, ClearButtonEnabled = false };
             AutomationProperties.SetName(box, T(label));
             row.Children.Add(words);
@@ -272,7 +274,7 @@ internal sealed class ToolOptions : Border
 
         row.Children.Add(WindowParts.Answer("Crop this page", () => _view.Crop(all: false), does: true));
         if (_view.File.PageCount > 1)
-            row.Children.Add(new ToolButton(null, "Crop all pages", null, () => _view.Crop(all: true)) { Margin = new Thickness(8, 0, 0, 0) });
+            row.Children.Add(new ToolButton(null, "Crop all pages", null, () => _view.Crop(all: true)) { HasFrame = true, Margin = new Thickness(8, 0, 0, 0) });
         row.Children.Add(Hint("The rest is hidden, and stays in the file. To remove it for good, use Black out."));
     }
 

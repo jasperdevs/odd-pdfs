@@ -570,10 +570,26 @@ internal sealed partial class MainWindow : Window
             _ => null,
         };
         if (act is null)
+        {
+            if (view is { IsOrganizing: false } && IsForPages(e.Key))
+                view.Reader.Hear(e);
             return;
+        }
+
         e.Handled = true;
         act();
     }
+
+    /// <summary>
+    /// After a click on a button, a chapter, or a menu, nobody thinks about where the keys go. Those for the pages always
+    /// go to the pages, except where someone types or where a list needs them.
+    /// </summary>
+    private bool IsForPages(Key key) => Keyboard.FocusedElement switch
+    {
+        null or Window => key is not Key.Tab,
+        ToolButton => key is Key.Home or Key.End or Key.PageUp or Key.PageDown or Key.Escape,
+        _ => false
+    };
 
     /// <summary>A letter alone is a shortcut only while nothing can be typed.</summary>
     private static bool IsReadingPages(FileView view) => view.Reader.KeyTarget.IsKeyboardFocused && !view.IsOrganizing;

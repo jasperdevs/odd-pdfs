@@ -269,10 +269,23 @@ internal class ToolButton : Border
 
     public bool IsTool { get; init; }
 
+    /// <summary>For words without an icon, which would look like text and not like something to click.</summary>
+    public bool HasFrame { get => _hasFrame; init { _hasFrame = value; Show(); } }
+
+    private readonly bool _hasFrame;
+
     protected virtual void Show()
     {
         Opacity = IsEnabled ? 1 : 0.4;
         string? background = _isOn && IsTool ? "AccentFillColorDefaultBrush" : _isPressed ? "SubtleFillColorTertiaryBrush" : IsMouseOver && IsEnabled || _isOn ? "SubtleFillColorSecondaryBrush" : null;
+        if (background is null && _hasFrame)
+            background = "ControlFillColorDefaultBrush";
+        if (_hasFrame)
+        {
+            BorderThickness = new Thickness(1);
+            SetResourceReference(BorderBrushProperty, _isOn ? "AccentFillColorDefaultBrush" : "ControlStrokeColorDefaultBrush");
+        }
+
         if (background is null)
             Background = Brushes.Transparent;
         else
@@ -312,6 +325,14 @@ internal class ToolButton : Border
         Press();
     }
 
+    /// <summary>The mouse is let go without a click.</summary>
+    protected void LetGo()
+    {
+        _isPressed = false;
+        ReleaseMouseCapture();
+        Show();
+    }
+
     public void Press()
     {
         if (IsEnabled)
@@ -334,6 +355,56 @@ internal class ToolButton : Border
 /// <summary>One line of a list that is clicked, like a chapter or a file.</summary>
 internal sealed class RowButton : ToolButton
 {
+    /// <summary>For a row that has keys of its own, such as Delete. They go to the one that was clicked.</summary>
+    public bool TakesKeys { get; init; }
+
+    protected override void OnMouseLeftButtonDown(System.Windows.Input.MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        if (TakesKeys)
+            Focus();
+        _pressedAt = e.GetPosition(this);
+    }
+
+    /// <summary>For a row that can be moved with the mouse: where it is now, and whether it was let go there.</summary>
+    public Action<System.Windows.Point, bool>? Carried { get; init; }
+    public bool IsCarried { get; private set; }
+    private System.Windows.Point? _pressedAt;
+
+    protected override void OnMouseMove(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (Carried is null || _pressedAt is not { } from)
+            return;
+        var at = e.GetPosition(this);
+        if (!IsCarried && Math.Abs(at.X - from.X) + Math.Abs(at.Y - from.Y) < 8)
+            return;
+        IsCarried = true;
+        Carried(at, false);
+    }
+
+    protected override void OnMouseLeftButtonUp(System.Windows.Input.MouseButtonEventArgs e)
+    {
+        _pressedAt = null;
+        if (IsCarried)
+        {
+            IsCarried = false;
+            LetGo();
+            e.Handled = true;
+            Carried!(e.GetPosition(this), true);
+            return;
+        }
+
+        base.OnMouseLeftButtonUp(e);
+    }
+
+    /// <summary>It stays where it was.</summary>
+    public void StopCarrying()
+    {
+        (_pressedAt, IsCarried) = (null, false);
+        LetGo();
+    }
+
     public RowButton(UIElement content, string name, Action clicked) : base(content, name, clicked)
     {
         Padding = new Thickness(8, 6, 8, 6);

@@ -29,20 +29,44 @@ internal sealed partial class Reader
     private const double HandleSize = 8;
 
     /// <summary>What the search found, by page, and the one that was gone to last.</summary>
-    private IReadOnlyDictionary<int, List<IReadOnlyList<RectD>>> _hits = new Dictionary<int, List<IReadOnlyList<RectD>>>();
+    private IReadOnlyDictionary<int, IReadOnlyList<(int Start, int Length)>> _hits = new Dictionary<int, IReadOnlyList<(int Start, int Length)>>();
+    // Where that is on the pages that were looked at.
+    private readonly Dictionary<int, IReadOnlyList<RectD>[]> _hitAreas = [];
     private (int Page, int Index) _hit = (-1, -1);
 
-    public void ShowHits(IReadOnlyDictionary<int, List<IReadOnlyList<RectD>>> hits)
+    /// <param name="hits">More can come into it, see <see cref="HitsCame"/>.</param>
+    public void ShowHits(IReadOnlyDictionary<int, IReadOnlyList<(int Start, int Length)>> hits)
     {
         _hits = hits;
+        _hitAreas.Clear();
         _hit = (-1, -1);
         Redraw();
+    }
+
+    /// <summary>Something was found on these pages. Only when one of them is shown, there is something to draw.</summary>
+    public void HitsCame(IEnumerable<int> pages)
+    {
+        var (first, last) = VisiblePages();
+        if (pages.Any(page => page >= first && page <= last))
+            Redraw();
+    }
+
+    private IReadOnlyList<RectD>[] HitsOn(int page)
+    {
+        if (_hitAreas.TryGetValue(page, out var areas))
+            return areas;
+        if (_hits.GetValueOrDefault(page) is not { } hits)
+            return [];
+        if (_hitAreas.Count > 200)
+            _hitAreas.Clear();
+        var text = _file.Renderer.TextOf(page);
+        return _hitAreas[page] = [.. hits.Select(hit => text.LinesOf(hit.Start, hit.Length))];
     }
 
     public void ShowHit(int page, int index)
     {
         _hit = (page, index);
-        if (_hits.GetValueOrDefault(page) is { } list && index < list.Count && list[index].Count > 0)
+        if (HitsOn(page) is var list && index < list.Length && list[index].Count > 0)
             Reveal(page, list[index].Aggregate((a, b) => a.Union(b)));
         Redraw();
     }
@@ -157,10 +181,13 @@ internal sealed partial class Reader
                     Fill(field.Area, brush);
         }
 
-        if (_hits.GetValueOrDefault(page) is { } hits)
+        if (_tool == Tool.Select && AtField is { } at && at.Page == page)
+            drawing.DrawRectangle(null, new Pen(Paint(AccentColor), 2), ToView(at.Area.Grow(2), place, _scale));
+
+        if (HitsOn(page) is { Length: > 0 } hits)
         {
             var (brush, now) = (Paint(Found), Paint(FoundNow));
-            for (int i = 0; i < hits.Count; i++)
+            for (int i = 0; i < hits.Length; i++)
                 foreach (var area in hits[i])
                     Fill(area, _hit == (page, i) ? now : brush);
         }
@@ -192,7 +219,25 @@ internal sealed partial class Reader
 
         DrawEditing(drawing, page, place);
         if (_note is { } note && note.Page == page)
+        {
+            if (_drag is Drag.MoveNote or Drag.ResizeNote)
+                DrawCarried(drawing, page, place, note.Area, _noteArea);
             DrawFrame(drawing, ToView(_noteArea, place, _scale), CanResize(note));
+        }
+    }
+
+    /// <summary>What is moved comes along with the mouse, cut out of the picture of the page. Until then it is also where it was.</summary>
+    private void DrawCarried(DrawingContext drawing, int page, Rect place, RectD from, RectD to)
+    {
+        if (from == to || from.Width < 1 || from.Height < 1 || (_file.Renderer.Get(page, PictureKind.Page) ?? _file.Renderer.Get(page, PictureKind.Small)) is not { } picture)
+            return;
+        var (old, now) = (ToView(from, place, _scale), ToView(to, place, _scale));
+        double wider = now.Width / old.Width, higher = now.Height / old.Height;
+        drawing.PushClip(new RectangleGeometry(now));
+        drawing.PushOpacity(0.8);
+        drawing.DrawImage(picture.Image, new Rect(now.X - (old.X - place.X) * wider, now.Y - (old.Y - place.Y) * higher, place.Width * wider, place.Height * higher));
+        drawing.Pop();
+        drawing.Pop();
     }
 
     private void DrawFrame(DrawingContext drawing, Rect area, bool handles)

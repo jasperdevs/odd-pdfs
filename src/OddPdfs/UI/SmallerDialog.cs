@@ -216,7 +216,7 @@ internal sealed class SmallerDialog : Dialog
                 {
                     // As large as at 150 %, around the first picture: that is where a difference can be seen.
                     double scale = 1.5 * 96 / 72 * dpi;
-                    var middle = before.GetPictures(page).OrderByDescending(area => area.Width * area.Height).Select(area => (PointD?)area.Middle).FirstOrDefault() ?? new PointD(before.GetSize(page).Width / 2, before.GetSize(page).Height / 3);
+                    var middle = Liveliest(before, page, new(size.Width / scale, size.Height / scale));
                     int left = (int)(middle.X * scale - size.Width / 2d), top = (int)(middle.Y * scale - size.Height / 2d);
                     return (Cut(before, page, scale, left, top, size), after is null ? null : Cut(after, page, scale, left, top, size));
                 });
@@ -230,6 +230,43 @@ internal sealed class SmallerDialog : Dialog
             }
 
             InvalidateVisual();
+        }
+
+        /// <summary>Where the most is to be seen. The middle of a scan can be empty paper, and there nobody sees a difference.</summary>
+        /// <param name="part">How much of the page is shown, in points.</param>
+        private static PointD Liveliest(PdfView view, int page, System.Windows.Size part)
+        {
+            var image = view.DrawPage(page, 0.35);
+            int width = image.Width, height = image.Height;
+            var pictures = view.GetPictures(page);
+            // How much changes from one dot to the next, as sums from the top left corner.
+            var sums = new double[(width + 1) * (height + 1)];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    int at = (y * width + x) * 4;
+                    double here = 0;
+                    if (x > 0 && y > 0)
+                        for (int channel = 0; channel < 3; channel++)
+                            here += Math.Abs(image.Pixels[at + channel] - image.Pixels[at + channel - 4]) + Math.Abs(image.Pixels[at + channel] - image.Pixels[at + channel - width * 4]);
+                    // Only pictures become different.
+                    if (pictures.Count > 0 && !pictures.Any(area => area.Contains(new PointD(x / 0.35, y / 0.35))))
+                        here *= 0.1;
+                    sums[(y + 1) * (width + 1) + x + 1] = here + sums[y * (width + 1) + x + 1] + sums[(y + 1) * (width + 1) + x] - sums[y * (width + 1) + x];
+                }
+
+            int wide = Math.Clamp((int)(part.Width * 0.35), 1, width), high = Math.Clamp((int)(part.Height * 0.35), 1, height);
+            double most = -1;
+            var best = new PointD(width / 0.7, height / 0.7);
+            for (int y = 0; y + high <= height; y += 4)
+                for (int x = 0; x + wide <= width; x += 4)
+                {
+                    double all = sums[(y + high) * (width + 1) + x + wide] - sums[y * (width + 1) + x + wide] - sums[(y + high) * (width + 1) + x] + sums[y * (width + 1) + x];
+                    if (all > most)
+                        (most, best) = (all, new PointD((x + wide / 2d) / 0.35, (y + high / 2d) / 0.35));
+                }
+
+            return best;
         }
 
         private static BitmapSource Cut(PdfView view, int page, double scale, int left, int top, (int Width, int Height) size)

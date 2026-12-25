@@ -141,7 +141,7 @@ internal sealed class StampDialog : Dialog
         var usual = new WrapPanel { Margin = new Thickness(-11, 0, 0, 0) };
         _words = Entry(T(Usual[0].Words));
         foreach (var (words, color) in Usual)
-            usual.Children.Add(new ToolButton(null, words, clicked: () => { _color = color; _words.Text = T(words); Update(); }) { Margin = new Thickness(0, 0, 4, 4) });
+            usual.Children.Add(new ToolButton(null, words, clicked: () => { _color = color; _words.Text = T(words); Update(); }) { HasFrame = true, Margin = new Thickness(0, 0, 4, 4) });
         Body.Children.Add(usual);
         Body.Children.Add(Labeled("Words on the stamp", _words, top: 8));
         Body.Children.Add(_inks);

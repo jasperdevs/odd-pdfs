@@ -60,6 +60,15 @@ internal class Dialog : Window
             e.Handled = true;
             Close();
         };
+        // Without this the keys would still go to the window behind it.
+        Focusable = true;
+        FocusVisualStyle = null;
+        Loaded += (_, _) =>
+        {
+            if (!IsKeyboardFocusWithin)
+                Focus();
+        };
+        Closed += (_, _) => Owner?.Activate();
     }
 
     /// <summary>
@@ -96,8 +105,16 @@ internal class Dialog : Window
         Body.Children.Add(Status);
         if (about is FrameworkElement first)
             first.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
-        _footer = WindowParts.Footer(about, answers);
-        _layout.Children.Add(_footer.Docked(Dock.Bottom));
+        if (about is not null || answers.Length > 0)
+        {
+            _footer = WindowParts.Footer(about, answers);
+            _layout.Children.Add(_footer.Docked(Dock.Bottom));
+        }
+        else
+        {
+            Body.Margin = new Thickness(Sizes.WindowEdge);
+        }
+
         _layout.Children.Add(Body);
         Content = _layout;
         LocalizationService.ApplyTo(this);
@@ -169,6 +186,11 @@ internal sealed class Question : Dialog
         text.LineHeight = 20;
         Body.Children.Add(text);
         var buttons = new List<UIElement>();
+        // Names of files are long. What does not fit beside each other goes below each other, and nothing is cut off.
+        double wide = answers.Sum(answer => Math.Max(Sizes.AnswerWidth, WidthOf(T(answer)) + 34) + 8);
+        bool isStacked = wide > 560;
+        if (!isStacked)
+            Width = Math.Max(Width, wide + 2 * Sizes.WindowEdge);
         for (int i = 0; i < answers.Length; i++)
         {
             int number = i;
@@ -177,8 +199,33 @@ internal sealed class Question : Dialog
             buttons.Add(button);
         }
 
-        Build(null, [.. buttons]);
+        if (isStacked)
+        {
+            var stack = new StackPanel { Margin = new Thickness(0, 20, 0, 0) };
+            foreach (var button in buttons.OfType<FrameworkElement>().Reverse())
+            {
+                button.Margin = new Thickness(0, 8, 0, 0);
+                button.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
+                stack.Children.Add(button);
+            }
+
+            Body.Children.Add(stack);
+            Build(null);
+        }
+        else
+        {
+            Build(null, [.. buttons]);
+        }
+
         Loaded += (_, _) => ((UIElement)buttons[^1]).Focus();
+    }
+
+    private static double WidthOf(string text)
+    {
+        var words = Ui.Text(text);
+        words.TextWrapping = TextWrapping.NoWrap;
+        words.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return words.DesiredSize.Width;
     }
 
     /// <summary>For tests, which answer by themselves.</summary>

@@ -147,6 +147,8 @@ internal sealed partial class Reader
         return _tool == Tool.Field && _file.Fields.LastOrDefault(field => field.Page == page && field.Area.Contains(at)) is { } field ? new Piece(page, field.Area, field) : null;
     }
 
+    private bool _letsGo;
+
     private void PressedToEdit(int page, PointD at, Point p)
     {
         if (Chosen is { } chosen && CornerOf(chosen.Page, _pieceArea, p) is >= 0 and var corner)
@@ -164,6 +166,7 @@ internal sealed partial class Reader
         }
 
         var piece = PieceAt(page, at);
+        _letsGo = Chosen is not null;
         Choose(piece);
         if (piece is not null)
             Begin(Drag.MovePiece);
@@ -404,7 +407,12 @@ internal sealed partial class Reader
         }
 
         if (Chosen is { } chosen && chosen.Page == page)
+        {
+            if (_drag is Drag.MovePiece or Drag.ResizePiece)
+                DrawCarried(drawing, page, place, chosen.Area, _pieceArea);
             DrawFrame(drawing, ToView(_pieceArea, place, _scale), true);
+        }
+
         if (_tool == Tool.Crop && _crop is { } crop && crop.Page == page)
         {
             var stays = ToView(crop.Area, place, _scale);

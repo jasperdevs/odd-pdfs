@@ -341,6 +341,7 @@ internal sealed partial class Reader
             return;
         _dragPage = page;
         (_from, _to) = (at, at);
+        AtField = null;
         switch (_tool)
         {
             case Tool.Select:
@@ -704,7 +705,11 @@ internal sealed partial class Reader
 
         if (_tool == Tool.Field)
         {
-            MakeField(page, area);
+            // Whoever has one in hand and clicks beside it wants to let go of it.
+            if (_letsGo && area.Width < 6 && area.Height < 6)
+                Redraw();
+            else
+                MakeField(page, area);
             return;
         }
 
@@ -828,6 +833,13 @@ internal sealed partial class Reader
         CompositionTarget.Rendering -= GlideOn;
     }
 
+    /// <summary>A key that was pressed while something else in the window had the keyboard.</summary>
+    public void Hear(KeyEventArgs e)
+    {
+        _surface.Focus();
+        KeyPressed(e);
+    }
+
     private void KeyPressed(KeyEventArgs e)
     {
         if (e.Handled || _drag != Drag.None && e.Key != Key.Escape)
@@ -837,6 +849,21 @@ internal sealed partial class Reader
         e.Handled = true;
         switch (e.Key)
         {
+            case Key.Tab when !control && AtField is { } from:
+                NextField(from, shift ? -1 : 1);
+                break;
+            case Key.Tab when !control && EnterForm(shift ? -1 : 1):
+                break;
+            case Key.Space or Key.Enter when AtFieldNow is { } field:
+                Use(field, null);
+                break;
+            case Key.Down when AtFieldNow is { Kind: FieldKind.Combo or FieldKind.List } list:
+                Use(list, null);
+                break;
+            case Key.Escape when AtField is not null:
+                AtField = null;
+                _leavesForm = true;
+                break;
             case Key.Escape when _note is not null:
                 SelectNote(null);
                 break;

@@ -233,7 +233,7 @@ internal sealed class SignatureDialog : Dialog
         for (int i = 0; i < Letters.Handwriting.Length; i++)
         {
             int number = i;
-            var font = new ToolButton(null, Ui.T("Style {0}", i + 1), clicked: () => { _font = number; Update(); }) { Margin = new Thickness(0, 0, 4, 0) };
+            var font = new ToolButton(null, Ui.T("Style {0}", i + 1), clicked: () => { _font = number; Update(); }) { HasFrame = true, Margin = new Thickness(0, 0, 4, 0) };
             _fonts.Add(font);
             fonts.Children.Add(font);
         }

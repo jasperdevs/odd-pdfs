@@ -426,6 +426,9 @@ public sealed class PdfDocument : IDisposable
             var before = file.Current;
             var edit = file.Begin();
             change(edit);
+            // Not in a signed file, where every change but the allowed ones would break the signature.
+            if (SignatureCount == 0)
+                AboutFile.Touch(edit);
             edit.Commit();
             try
             {

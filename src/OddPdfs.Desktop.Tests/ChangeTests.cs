@@ -84,10 +84,18 @@ public sealed class ChangeTests
         string text = Saved(view, path, document => document.TextOf(2));
         Assert.Contains("The best bed", text);
         Assert.DoesNotContain("first bed", text);
-        // Escape leaves the line as it is.
+        // Escape keeps what was typed, and Undo takes it back.
         line = view.File.Document.GetTextLines(2).First(line => line.Text.Contains("best bed"));
         ClickPage(view, 2, line.Area.Middle);
-        Type(window, "nonsense");
+        Type(window, "x");
+        Press(window, PhysicalKey.Escape);
+        Wait(100);
+        Assert.True(view.File.Document.IsUnsaved);
+        view.File.Document.Undo();
+        Assert.False(view.File.Document.IsUnsaved);
+        // Without a change nothing is written.
+        line = view.File.Document.GetTextLines(2).First(line => line.Text.Contains("best bed"));
+        ClickPage(view, 2, line.Area.Middle);
         Press(window, PhysicalKey.Escape);
         Wait(100);
         Assert.False(view.File.Document.IsUnsaved);

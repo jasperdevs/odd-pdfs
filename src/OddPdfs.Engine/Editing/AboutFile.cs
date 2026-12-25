@@ -20,7 +20,6 @@ public static class AboutFile
                 dict[key] = PdfString.Text(value);
             else
                 dict.Remove(key);
-        dict["ModDate"] = PdfString.Date(DateTimeOffset.Now);
         if (edit.Get(edit.Catalog.Get("Metadata")) is not PdfStream stream)
             return;
         string text = Encoding.UTF8.GetString(edit.Unpack(stream)), before = text;
@@ -37,8 +36,26 @@ public static class AboutFile
             };
         }
 
-        if (text == before)
+        if (text != before)
+            SetText(edit, stream, text);
+    }
+
+    /// <summary>Writes when it was changed last, if the file says that at all.</summary>
+    internal static void Touch(PdfFile.Edit edit)
+    {
+        var now = DateTimeOffset.Now;
+        if (edit.Trailer.Get("Info") is PdfRef info && edit.Dict(info) is not null)
+            edit.ChangeDict(info)["ModDate"] = PdfString.Date(now);
+        if (edit.Get(edit.Catalog.Get("Metadata")) is not PdfStream stream)
             return;
+        string text = Encoding.UTF8.GetString(edit.Unpack(stream)), date = now.ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture);
+        string done = Regex.Replace(Regex.Replace(text, @"(<xmp:ModifyDate>)[^<]*(</xmp:ModifyDate>)", "${1}" + date + "${2}"), @"(xmp:ModifyDate="")[^""]*("")", "${1}" + date + "${2}");
+        if (done != text)
+            SetText(edit, stream, done);
+    }
+
+    private static void SetText(PdfFile.Edit edit, PdfStream stream, string text)
+    {
         var about = (PdfDict)PdfValues.Clone(stream.Dict)!;
         foreach (var packed in (string[])["Filter", "DecodeParms", "Length"])
             about.Remove(packed);

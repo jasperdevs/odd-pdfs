@@ -79,8 +79,9 @@ internal sealed partial class Reader
             return;
         if (e.Key == Key.Escape)
         {
+            // Text that somebody wrote is never thrown away. Undo is there for that. A field shows its old text again.
             e.Handled = true;
-            EndTyping(keep: false);
+            EndTyping(keep: typing.Field is null);
             _surface.Focus();
         }
         else if (e.Key == Key.Tab && typing.Field is { } field)
@@ -208,8 +209,31 @@ internal sealed partial class Reader
     private void Fill(FieldPlace field, string value) =>
         _file.Edit("Fill in", (edit, _) => Fields.Fill(edit, field, value), Rights.FillForms, onlyNotes: true);
 
+    private FieldPlace? _atField;
+    private bool _leavesForm;
+
+    /// <summary>The checkbox or list that the keys go to, or null. Text is typed into a box of its own.</summary>
+    private FieldPlace? AtField
+    {
+        get => _atField;
+        set
+        {
+            if (_atField == value)
+                return;
+            _atField = value;
+            Redraw();
+        }
+    }
+
+    /// <summary>A tick changes a field, and then it has to be read again.</summary>
+    private FieldPlace? AtFieldNow => AtField is { } at ? FieldsToUse().Find(field => field.Reference == at.Reference) : null;
+
+    private List<FieldPlace> FieldsToUse() => [.. _file.Document.GetFields().Where(field => !field.IsReadOnly && field.Kind is not (FieldKind.Button or FieldKind.Signature))];
+
     private void Use(FieldPlace field, PointD? at)
     {
+        AtField = field.Kind == FieldKind.Text || field.IsEditable ? null : field;
+        _leavesForm = false;
         switch (field.Kind)
         {
             case FieldKind.CheckBox:
@@ -255,15 +279,39 @@ internal sealed partial class Reader
     private void NextField(FieldPlace from, int by)
     {
         // The fields are read again after every change, so the next one is found by its place.
-        var fields = _file.Document.GetFields().Where(field => !field.IsReadOnly && field.Kind is not (FieldKind.Button or FieldKind.Signature)).ToList();
+        var fields = FieldsToUse();
         int index = fields.FindIndex(field => field.Reference == from.Reference);
         if (index < 0 || fields.Count < 2)
-            return;
-        var next = fields[(index + by + fields.Count) % fields.Count];
-        Reveal(next.Page, next.Area);
-        if (next.Kind == FieldKind.Text || next.IsEditable)
-            Use(next, null);
-        else
+        {
             _surface.Focus();
+            return;
+        }
+
+        GoToField(fields[(index + by + fields.Count) % fields.Count]);
+    }
+
+    private void GoToField(FieldPlace field)
+    {
+        Reveal(field.Page, field.Area);
+        if (field.Kind == FieldKind.Text || field.IsEditable)
+        {
+            Use(field, null);
+            return;
+        }
+
+        _surface.Focus();
+        AtField = field;
+    }
+
+    /// <summary>Tab goes into a form, at the page that is read. After Escape it goes on to the buttons of the window.</summary>
+    private bool EnterForm(int by)
+    {
+        if (_leavesForm || _tool != Tool.Select || _file.Fields.Count == 0)
+            return false;
+        var fields = FieldsToUse();
+        if (fields.Count == 0)
+            return false;
+        GoToField(by > 0 ? fields.Find(field => field.Page >= _current) ?? fields[0] : fields.FindLast(field => field.Page <= _current) ?? fields[^1]);
+        return true;
     }
 }

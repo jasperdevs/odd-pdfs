@@ -3,6 +3,7 @@ using OddPdfs.Engine.Format;
 namespace OddPdfs.Engine.Editing;
 
 public enum ChapterMove { Up, Down, In, Out }
+public enum ChapterPlace { Before, Behind, Inside }
 
 /// <summary>
 /// The chapters of a file, which other programs call bookmarks or outline. A chapter is named by its path: its place in the
@@ -83,6 +84,47 @@ public static class Chapters
     {
         var at = shape.ToFile(new PointD(0, Math.Max(0, y)));
         return PdfArray.Of(page, new PdfName("XYZ"), Math.Round(at.X, 2), Math.Round(at.Y, 2), null);
+    }
+
+    /// <summary>Puts a chapter, with all that is in it, next to another one or into it.</summary>
+    /// <returns>Its new path, or null when it cannot go there or is there already.</returns>
+    public static IReadOnlyList<int>? MoveTo(PdfFile.Edit edit, IReadOnlyList<int> path, IReadOnlyList<int> other, ChapterPlace place)
+    {
+        // A chapter cannot go into itself.
+        if (other.Count >= path.Count && other.Take(path.Count).SequenceEqual(path))
+            return null;
+        var root = Read(edit);
+        var (parent, index) = Find(root, path);
+        var node = parent.Children[index];
+        var (into, at) = Find(root, other);
+        if (place == ChapterPlace.Inside)
+            (into, at) = (into.Children[at], 0);
+        else if (place == ChapterPlace.Behind)
+            at++;
+        // Taking it away moves everything behind it one up.
+        if (into == parent && at > index)
+            at--;
+        if (into == parent && at == index)
+            return null;
+        parent.Children.RemoveAt(index);
+        into.Children.Insert(at, node);
+        if (place == ChapterPlace.Inside)
+            into.IsOpen = true;
+        Write(edit, root);
+        return PathOf(root, node);
+
+        static IReadOnlyList<int>? PathOf(Node from, Node wanted)
+        {
+            for (int i = 0; i < from.Children.Count; i++)
+            {
+                if (from.Children[i] == wanted)
+                    return [i];
+                if (PathOf(from.Children[i], wanted) is { } rest)
+                    return [i, .. rest];
+            }
+
+            return null;
+        }
     }
 
     /// <summary>Adds a chapter behind this one, or as the first one in it. Without a path it is the last one.</summary>
