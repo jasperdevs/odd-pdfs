@@ -68,19 +68,28 @@ internal sealed class LockDialog : Dialog
         }
         else
         {
-            _view.File.Prepare();
-            _view.File.Document.SetLock(T("Password"), new PasswordLock(_first.Password, null));
-            Close();
-            _view.Say(T("Save the file to lock it."));
+            Change("Password", new PasswordLock(_first.Password, null), "Save the file to lock it.");
         }
     }
 
-    private void Remove()
+    private void Remove() => Change("Take the password away", null, "Save the file to unlock it.");
+
+    private void Change(string name, PasswordLock? wanted, string done)
     {
         _view.File.Prepare();
-        _view.File.Document.SetLock(T("Take the password away"), null);
+        try
+        {
+            _view.File.Document.SetLock(T(name), wanted);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PdfFormatException)
+        {
+            OddSnap.Services.AppDiagnostics.LogError("lock", ex);
+            Say(Ui.Explain(ex));
+            return;
+        }
+
         Close();
-        _view.Say(T("Save the file to unlock it."));
+        _view.Say(T(done));
     }
 }
 

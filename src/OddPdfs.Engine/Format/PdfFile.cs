@@ -6,7 +6,7 @@ namespace OddPdfs.Engine.Format;
 /// <summary>
 /// The objects of a PDF. What is read from the file is never changed: changes are kept beside it, so that going back to an
 /// earlier state costs nothing, and the original stays intact until something is saved.
-/// Only takes files that are put together correctly and not locked. PDFium makes such a file of all others.
+/// Only takes files that are put together correctly. PDFium makes such a file of all others.
 /// </summary>
 public sealed class PdfFile
 {
@@ -30,22 +30,41 @@ public sealed class PdfFile
     internal bool HasTableStream { get; private set; }
     public PdfDict Trailer => Current.Trailer;
 
-    private PdfFile(IByteSource source)
+    /// <summary>The lock it has, opened, or null.</summary>
+    public Encryption? Lock { get; }
+    internal object? LockEntry { get; }
+
+    private PdfFile(IByteSource source, string? password)
     {
         _source = source;
         var trailer = ReadTables();
         int next = Math.Max((int)PdfValues.Number(trailer.Get("Size"), 1), _entries.Count == 0 ? 1 : _entries.Keys.Max() + 1);
         Original = Current = new State(ImmutableDictionary<int, object?>.Empty, next, trailer);
+        if (trailer.Remove("Encrypt", out var entry))
+        {
+            // Nothing in this one is locked itself, so it is read before there is a key.
+            object? Whole(object? value, int depth) => Resolve(value) switch
+            {
+                _ when depth > 8 => null,
+                PdfDict dict => dict.Aggregate(new PdfDict(), (all, item) => { all[item.Key] = Whole(item.Value, depth + 1); return all; }),
+                var other => other
+            };
+            var id = (Resolve(trailer.Get("ID")) as PdfArray)?.FirstOrDefault() is PdfString first ? first.Bytes : [];
+            Lock = Whole(entry, 0) is PdfDict about && Encryption.Open(about, id, password) is { } opened ? opened : throw new PdfFormatException("The file is locked.");
+            LockEntry = entry;
+        }
     }
 
-    /// <exception cref="PdfFormatException">It is locked, or something in it is not where it should be.</exception>
-    public static PdfFile Load(IByteSource source)
+    /// <param name="isQuick">Does not look whether everything is where it should be.</param>
+    /// <exception cref="PdfFormatException">It is locked with another password, or something in it is not where it should be.</exception>
+    public static PdfFile Load(IByteSource source, string? password = null, bool isQuick = false)
     {
         PdfFile file;
         try
         {
-            file = new PdfFile(source);
-            file.Check();
+            file = new PdfFile(source, password);
+            if (!isQuick)
+                file.Check();
         }
         catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException or OverflowException or InvalidCastException or KeyNotFoundException)
         {
@@ -106,8 +125,6 @@ public sealed class PdfFile
         var result = new PdfDict(newest!);
         foreach (var key in (string[])["Prev", "XRefStm", "W", "Index", "Filter", "DecodeParms", "Length", "Type"])
             result.Remove(key);
-        if (result.ContainsKey("Encrypt"))
-            throw new PdfFormatException("The file is locked.");
         return result;
     }
 
@@ -127,7 +144,7 @@ public sealed class PdfFile
                 var first = lexer.Read(false);
                 if (first is Lexer.Keyword { Text: "trailer" })
                     return lexer.Read() as PdfDict ?? throw new PdfFormatException("A table of the file has no end.");
-                if (first is not long start || lexer.Read(false) is not long count || count < 0)
+                if (first is not long start || lexer.Read(false) is not long count || !IsPossible(start, count))
                     throw new PdfFormatException("A table of the file can't be read.");
                 for (long i = 0; i < count; i++)
                 {
@@ -143,7 +160,10 @@ public sealed class PdfFile
         var data = Filters.Decode(stream, value => value).Data;
         var widths = ((PdfArray)stream.Dict["W"]!).Select(width => (int)PdfValues.Number(width)).ToArray();
         var index = stream.Dict.Get("Index") as PdfArray ?? PdfArray.Of(0L, stream.Dict.Get("Size"));
-        int at = 0, row = widths.Sum();
+        // A table whose rows take no place would never end.
+        if (widths.Length < 3 || widths.Any(width => width is < 0 or > 8) || widths.Sum() is not (> 0 and var row))
+            throw new PdfFormatException("A table of the file can't be read.");
+        int at = 0;
         long Field(int which, long otherwise)
         {
             if (widths[which] == 0)
@@ -157,6 +177,8 @@ public sealed class PdfFile
         for (int part = 0; part + 1 < index.Count; part += 2)
         {
             int start = (int)PdfValues.Number(index[part]), count = (int)PdfValues.Number(index[part + 1]);
+            if (!IsPossible(start, count))
+                throw new PdfFormatException("A table of the file can't be read.");
             for (int i = 0; i < count && at + row <= data.Length; i++)
             {
                 long kind = Field(0, 1), where = Field(1, 0), more = Field(2, 0);
@@ -166,6 +188,9 @@ public sealed class PdfFile
 
         return stream.Dict;
     }
+
+    /// <summary>No real file has as many objects as these numbers would mean.</summary>
+    private static bool IsPossible(long start, long count) => start >= 0 && count >= 0 && start + count <= 50_000_000;
 
     /// <param name="number">What it should be, or null when that is not known.</param>
     private object? ReadObjectAt(long position, int? number) => ReadObject(_source, position, _entries.Count > 0 ? reference => Resolve(reference) : _ => null, number);
@@ -237,14 +262,23 @@ public sealed class PdfFile
         if (!_entries.TryGetValue(number, out var entry) || entry.Kind == Kind.Free)
             return null;
         if (entry.Kind == Kind.Plain)
-            return ReadObjectAt(entry.Where, number);
+            return ReadPlain(number, entry);
         var pack = _packs.GetOrAdd((int)entry.Where, ReadPack);
         return pack.TryGetValue(number, out var value) ? value : throw new PdfFormatException($"Object {number} is not where it should be.");
     }
 
+    private object? ReadPlain(int number, Entry entry)
+    {
+        var value = ReadObjectAt(entry.Where, number);
+        return Lock is null || LockEntry is PdfRef { Number: var own } && own == number ? value : Lock.For(number, entry.Index).Decrypt(value);
+    }
+
+    /// <summary>The second number that an object has in the file. Almost always 0.</summary>
+    internal int GenerationOf(int number) => _entries.TryGetValue(number, out var entry) && entry.Kind == Kind.Plain ? entry.Index : 0;
+
     private Dictionary<int, object?> ReadPack(int number)
     {
-        if (!_entries.TryGetValue(number, out var entry) || entry.Kind != Kind.Plain || ReadObjectAt(entry.Where, number) is not PdfStream stream)
+        if (!_entries.TryGetValue(number, out var entry) || entry.Kind != Kind.Plain || ReadPlain(number, entry) is not PdfStream stream)
             throw new PdfFormatException($"Object {number} is not where it should be.");
         var source = new MemorySource(Filters.Decode(stream, Resolve).Data);
         int count = (int)PdfValues.Number(Resolve(stream.Dict.Get("N"))), first = (int)PdfValues.Number(Resolve(stream.Dict.Get("First")));
@@ -332,6 +366,7 @@ public sealed class PdfFile
 
         public PdfDict? Dict(object? value) => Get(value) switch { PdfDict dict => dict, PdfStream stream => stream.Dict, _ => null };
         public PdfArray? Array(object? value) => Get(value) as PdfArray;
+        public string? Text(object? value) => file.Text(Get(value));
 
         /// <summary>A copy of this object that may be changed and takes its place.</summary>
         public object? Change(PdfRef reference)

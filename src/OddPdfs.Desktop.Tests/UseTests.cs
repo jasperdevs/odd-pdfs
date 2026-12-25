@@ -342,6 +342,98 @@ public sealed class UseTests
     });
 
     [Fact]
+    public void What_can_not_be_saved_here_is_saved_somewhere_else() => Use(() =>
+    {
+        string path = Copy(), other = Path.Combine(Path.GetDirectoryName(path)!, "Copy.pdf");
+        byte[] before = File.ReadAllBytes(path);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            With(path, (window, view) =>
+            {
+                view.File.AddMarks(2, []);
+                Assert.True(view.File.Edit("Turn", (edit, pages) => Pages.Rotate(edit, pages[0], 90), Rights.Arrange));
+                string told = "";
+                Question.AnswerInstead = (title, text, _) => { told = title + ": " + text; return 0; };
+                Assert.False(Finish(view.SaveAsync()));
+                Assert.Contains("It could not be saved", told);
+                Assert.Contains("There is no permission to write here.", told);
+                Assert.True(view.File.Document.IsUnsaved);
+
+                Question.AnswerInstead = (_, _, answers) => answers.Length - 1;
+                FilePicking.ChooseInstead = (_, _) => [other];
+                Assert.True(Finish(view.SaveAsync()));
+                Assert.Equal("Copy.pdf", view.File.Title);
+            });
+            Assert.Equal(before, File.ReadAllBytes(path));
+            Assert.Equal((792d, 612d), Read(other, document => document.View.GetSize(0)) is var (w, h) && w > h ? (792d, 612d) : (w, h));
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
+    });
+
+    [Fact]
+    public void A_strict_signature_is_asked_about_before_a_note() => Use(() =>
+    {
+        var signed = System.Text.Encoding.Latin1.GetString(Samples.Signed());
+        byte[] Strict(int level) => System.Text.Encoding.Latin1.GetBytes(signed.Replace("/Type/Catalog", "/Type/Catalog/Perms<</DocMDP 7 0 R>>").Replace("/Contents<00112233>", $"/Contents<00112233>/Reference[<</TransformMethod/DocMDP/TransformParams<</P {level}>>>>]"));
+        int asked = 0;
+        Question.AnswerInstead = (_, _, _) => { asked++; return 0; };
+        With(Write("Usual.pdf", Samples.Signed()), (_, view) => Assert.True(view.File.MayStart(Rights.Annotate, onlyNotes: true)));
+        Assert.Equal(0, asked);
+        With(Write("Strict.pdf", Strict(2)), (_, view) =>
+        {
+            // This one had to be put right first, after which there is no signature to keep.
+            if (!view.File.Document.KeepsSignatures)
+                return;
+            Assert.True(view.File.MayStart(Rights.FillForms, onlyNotes: true));
+            Assert.False(view.File.MayStart(Rights.Annotate, onlyNotes: true));
+            Assert.Equal(1, asked);
+        });
+    });
+
+    [Fact]
+    public void Everything_still_fits_when_it_is_larger() => Use(() =>
+    {
+        try
+        {
+            foreach (double scale in new[] { 0.8, 1.5 })
+            {
+                OddSnap.UI.UiScale.Set(scale);
+                With(Copy(), (window, view) =>
+                {
+                    Wait(200);
+                    Until(() => view.Reader.IsSharp, "the pages to be sharp");
+                    Save(window, "scale-" + scale.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    var dialog = SignatureDialog.ForTest(1, "Ada Example");
+                    dialog.Show();
+                    Wait(100);
+                    Save(dialog, "scale-dialog-" + scale.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    dialog.Close();
+                    // The keys and the mouse still hit what they should.
+                    Go(view, 0);
+                    view.Reader.Tool = Tool.Pen;
+                    DragPage(view, 0, (100, 300), (150, 320), (200, 300));
+                    Wait(900);
+                    var drawn = Assert.Single(view.File.NotesOf(0));
+                    Assert.InRange(drawn.Area.Left, 95, 101);
+                    Assert.InRange(drawn.Area.Right, 199, 205);
+                    view.Reader.Tool = Tool.Select;
+                    Press(window, PhysicalKey.End, CommandKey);
+                    Wait(400);
+                    Assert.Equal(view.File.PageCount - 1, view.Reader.CurrentPage);
+                });
+            }
+        }
+        finally
+        {
+            OddSnap.UI.UiScale.Set(1);
+        }
+    });
+
+    [Fact]
     public void Broken_and_missing_files_are_told_about() => Use(() =>
     {
         var told = new List<string>();

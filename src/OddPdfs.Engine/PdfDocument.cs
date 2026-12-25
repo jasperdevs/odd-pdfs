@@ -5,7 +5,10 @@ using OddPdfs.Engine.Viewing;
 namespace OddPdfs.Engine;
 
 /// <summary>Somebody else changed the file since it was opened here.</summary>
-public sealed class FileChangedException() : IOException("The file was changed by another program.");
+public sealed class FileChangedException() : IOException("Another program changed the file since it was opened here.");
+
+/// <summary>What a digital signature says may still be done with the file.</summary>
+public enum SignedFor { Nothing = 1, FillingIn = 2, FillingInAndNotes = 3 }
 
 /// <param name="Open">Needed to open the file. Empty when it only says what may not be done with it.</param>
 /// <param name="Owner">Needed for everything else, or null when it is the same.</param>
@@ -24,7 +27,11 @@ public sealed class PdfDocument : IDisposable
     private readonly List<Moment> _moments = [];
     private int _now, _saved;
     private (long Length, DateTime Written)? _onDisk;
-    private bool _isRepaired;
+    private bool _isRepaired, _isTooBroken, _isHeld;
+    private string? _password;
+
+    /// <summary>The lock that the file came with, which keeps all its passwords, also those that nobody typed here.</summary>
+    private (PasswordLock For, Encryption With, string? Password)? _own;
 
     /// <summary>Where it is, or null when it was never saved.</summary>
     public string? Path { get; private set; }
@@ -87,14 +94,15 @@ public sealed class PdfDocument : IDisposable
             (source, isRescued) = (rescued, true);
         }
 
-        var document = new PdfDocument(source, path, view) { _isRepaired = isRescued };
+        var document = new PdfDocument(source, path, view) { _isRepaired = isRescued, _password = isRescued ? null : password };
         if (view.IsLocked)
             document.Lock = new PasswordLock(password ?? "", null, view.Rights == Rights.All ? -4 : ToBits(view.Rights));
         return document;
     }
 
     /// <summary>A new file made of pictures and other PDFs, in this order.</summary>
-    public static PdfDocument Create(Action<PdfFile.Edit, List<PdfRef>> fill)
+    /// <param name="lockedLike">Its pages come from this one, so it gets the same passwords.</param>
+    public static PdfDocument Create(Action<PdfFile.Edit, List<PdfRef>> fill, PdfDocument? lockedLike = null)
     {
         var file = PdfFile.Create();
         var edit = file.Begin();
@@ -106,6 +114,13 @@ public sealed class PdfDocument : IDisposable
         edit.Commit();
         var document = Open(new MemorySource(PdfWriter.ToBytes(file)));
         document._saved = -1;
+        if (lockedLike?.Lock is { } same)
+        {
+            _ = lockedLike.File;
+            document.Lock = same;
+            document._own = (same, lockedLike.MakeLock()!, lockedLike._own is { } own && ReferenceEquals(own.For, same) ? own.Password : same.Owner ?? same.Open);
+        }
+
         return document;
     }
 
@@ -142,30 +157,44 @@ public sealed class PdfDocument : IDisposable
             {
                 if (_file is not null)
                     return _file;
+                if (_isTooBroken)
+                    throw new PdfFormatException("The file is too broken to change.");
+                PdfFile file;
                 try
                 {
-                    _file = PdfFile.Load(_source);
-                    if (Pages.List(_file).Count != View.PageCount)
+                    file = PdfFile.Load(_source, _password);
+                    if (Pages.List(file).Count != View.PageCount)
                         throw new PdfFormatException("The pages are not in order.");
+                    if (Lock is { } known && file.Lock is { } opened)
+                        _own = (known, opened, _password);
                 }
                 catch (PdfFormatException)
                 {
-                    // Locked, or broken in a way that PDFium can live with.
-                    var clean = Clean(View, _source.Length);
-                    var file = PdfFile.Load(clean);
-                    var view = new PdfView(clean);
-                    if (Pages.List(file).Count != view.PageCount)
+                    // Broken in a way that PDFium can live with.
+                    IByteSource? clean = null;
+                    PdfView? view = null;
+                    try
                     {
-                        view.Dispose();
-                        throw new PdfFormatException("The file is too broken to change.");
+                        clean = Clean(View, _source.Length);
+                        file = PdfFile.Load(clean);
+                        view = new PdfView(clean, null, file);
+                        if (Pages.List(file).Count != view.PageCount)
+                            throw new PdfFormatException("The file is too broken to change.");
+                    }
+                    catch
+                    {
+                        view?.Dispose();
+                        clean?.Dispose();
+                        _isTooBroken = true;
+                        throw;
                     }
 
-                    _file = file;
                     View.Dispose();
                     _source.Dispose();
-                    (_source, View, _isRepaired) = (clean, view, true);
+                    (_source, View, _isRepaired, _password) = (clean, view, true, null);
                 }
 
+                _file = file;
                 _moments.Add(new Moment("", _file.Current, Lock, true, false));
                 return _file;
             }
@@ -188,11 +217,14 @@ public sealed class PdfDocument : IDisposable
     public IReadOnlyList<FieldPlace> GetFields() => View.HasForm ? Fields.List(File, PageList, View.GetShape) : [];
     public IReadOnlyList<Note> GetNotes(int page) => Notes.List(File, PageList, page, View.GetShape(page));
 
+    /// <summary>Whether there is something on a page that is not a link, a form field, or a part of the page itself.</summary>
+    public bool HasNotes => Enumerable.Range(0, View.PageCount).Any(page => GetNotes(page).Count > 0);
+
     /// <summary>The file as it is now, on its own, for working on it elsewhere.</summary>
     public PdfFile Copy()
     {
         lock (_gate)
-            return PdfFile.Load(File.IsChanged ? new JoinedSource(_source, PdfWriter.WriteChanges(File)) : _source);
+            return PdfFile.Load(File.IsChanged ? new JoinedSource(_source, PdfWriter.WriteChanges(File)) : _source, _password);
     }
 
     // Changing it
@@ -206,6 +238,52 @@ public sealed class PdfDocument : IDisposable
     /// <summary>Whether a digital signature in it is still good after what was done so far.</summary>
     public bool KeepsSignatures => !_isRepaired && Lock == (_moments.Count > 0 ? _moments[0].Lock : Lock) && _moments.Take(_now + 1).All(moment => moment.OnlyNotes);
 
+    /// <summary>What a digital signature allows. Most of them say nothing about it, and then it is notes and forms.</summary>
+    public SignedFor SignedFor
+    {
+        get
+        {
+            if (SignatureCount == 0)
+                return SignedFor.FillingInAndNotes;
+            var file = File;
+            var signature = file.Dict(file.Dict(file.Catalog.Get("Perms"))?.Get("DocMDP"));
+            foreach (var reference in file.Array(signature?.Get("Reference")) ?? [])
+                if (file.Dict(reference) is { } about && file.Name(about.Get("TransformMethod")) == "DocMDP")
+                    return (SignedFor)Math.Clamp((int)file.Number(file.Dict(about.Get("TransformParams"))?.Get("P"), 2), 1, 3);
+            return SignedFor.FillingInAndNotes;
+        }
+    }
+
+    /// <summary>
+    /// Another program may write into the file while it is open here, and then what was not read yet would not fit to the
+    /// rest. So from the first change on, this one goes on with a copy.
+    /// </summary>
+    private void HoldOn()
+    {
+        const long small = 200_000_000;
+        if (_isHeld || Path is null || _source is not FileSource file)
+            return;
+        if (IsChangedOnDisk())
+            throw new FileChangedException();
+        // Of a large one there is no copy where the system can keep others from writing.
+        if (OperatingSystem.IsWindows() && file.Length > small)
+        {
+            try
+            {
+                file.MoveTo(new FileSource(Path, keepAsItIs: true));
+            }
+            catch (IOException)
+            {
+                file.MoveTo(TemporaryFile.Write(file.CopyTo));
+            }
+        }
+        else
+            file.MoveTo(TemporaryFile.Write(file.CopyTo));
+        if (IsChangedOnDisk())
+            throw new FileChangedException();
+        _isHeld = true;
+    }
+
     /// <param name="name">For the undo button.</param>
     /// <param name="onlyNotes">It adds notes or fills in a form, which a digital signature allows.</param>
     /// <param name="isFinal">Once it is saved, there is no way back, not even with undo.</param>
@@ -213,6 +291,7 @@ public sealed class PdfDocument : IDisposable
     {
         lock (_gate)
         {
+            HoldOn();
             var file = File;
             var before = file.Current;
             var edit = file.Begin();
@@ -246,7 +325,7 @@ public sealed class PdfDocument : IDisposable
     /// <summary>Makes the view that of the file as it is now.</summary>
     private void Show()
     {
-        var view = new PdfView(_file!.IsChanged ? new JoinedSource(_source, PdfWriter.WriteChanges(_file)) : _source, null);
+        var view = new PdfView(_file!.IsChanged ? new JoinedSource(_source, PdfWriter.WriteChanges(_file)) : _source, _password, _file);
         View.Dispose();
         View = view;
     }
@@ -256,6 +335,7 @@ public sealed class PdfDocument : IDisposable
     {
         lock (_gate)
         {
+            HoldOn();
             _ = File;
             Lock = wanted;
             Remember(new Moment(name, _file!.Current, wanted, false, false));
@@ -267,16 +347,16 @@ public sealed class PdfDocument : IDisposable
     /// <summary>With the password of the owner, everything may be done.</summary>
     public bool Unlock(string password)
     {
-        if (Path is null || Lock is null)
+        if (Lock is null || Path is null && !View.IsLocked)
             return false;
         try
         {
-            using var source = new FileSource(Path);
-            using var view = new PdfView(source, password);
-            if (view.Rights != Rights.All)
+            // One that had to be repaired has no lock here any more, but its file still has.
+            using var source = View.IsLocked ? null : new FileSource(Path!);
+            using var view = new PdfView(source ?? _source, password);
+            if (!view.IsLocked || view.Rights != Rights.All)
                 return false;
             Rights = Rights.All;
-            Lock = Lock with { Owner = password };
             return true;
         }
         catch (PasswordNeededException)
@@ -304,11 +384,13 @@ public sealed class PdfDocument : IDisposable
     }
 
     /// <summary>Blacks out these areas for good.</summary>
-    public void BlackOut(string name, IReadOnlyDictionary<int, IReadOnlyList<RectD>> areas, IProgress<double>? progress = null)
+    /// <returns>The pages where the same can still be read: elsewhere in the text, in a form, or in text that was put there.</returns>
+    public IReadOnlyList<int> BlackOut(string name, IReadOnlyDictionary<int, IReadOnlyList<RectD>> areas, IProgress<double>? progress = null)
     {
         var pages = PageList;
         var view = View;
         var texts = new List<string>();
+        var readable = new Dictionary<int, string>();
         var (gone, left) = (new HashSet<string>(StringComparer.CurrentCultureIgnoreCase), new HashSet<string>(StringComparer.CurrentCultureIgnoreCase));
         for (int page = 0; page < pages.Count; page++)
         {
@@ -316,10 +398,17 @@ public sealed class PdfDocument : IDisposable
             var words = view.GetText(page).Words().ToList();
             foreach (var place in places)
                 texts.Add(string.Join(' ', words.Where(word => place.Contains(word.Area.Middle)).Select(word => word.Text)));
+            readable[page] = string.Join(' ', words.Where(word => !Editing.BlackOut.IsCovered(word.Area, places)).Select(word => word.Text));
+            // On a page that becomes a picture, nothing of these is left.
+            if (places.Count == 0)
+                readable[page] += "\n" + string.Join('\n', GetNotes(page).Where(note => note.Kind == NoteKind.Text).Select(note => note.Text));
             foreach (var (text, area) in words)
                 foreach (var part in Editing.BlackOut.Split(text))
                     (Editing.BlackOut.IsCovered(area, places) ? gone : left).Add(part);
         }
+
+        foreach (var field in GetFields().Where(field => !areas.ContainsKey(field.Page) && field.Kind is FieldKind.Text or FieldKind.List or FieldKind.Combo && !field.IsPassword))
+            readable[field.Page] += "\n" + field.Value;
 
         // What can still be read somewhere is no secret. Everything else may not be repeated by a bookmark.
         gone.ExceptWith(left);
@@ -334,11 +423,19 @@ public sealed class PdfDocument : IDisposable
 
             Editing.BlackOut.Everywhere(edit, texts, gone);
         }, isFinal: true);
+
+        string Plain(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var said = texts.Select(Plain).Where(text => text.Count(char.IsLetterOrDigit) >= 3).ToHashSet();
+        return [.. readable.Where(page => Plain(page.Value) is var text && said.Any(one => text.Contains(one, StringComparison.CurrentCultureIgnoreCase))).Select(page => page.Key)];
     }
 
     // Saving it
 
+    /// <summary>The file is so broken that only the password that was typed can be kept, and not a second one it may have.</summary>
+    public bool KeepsOnlyOnePassword => _isRepaired && Lock is { } now && _own is null && (_moments.Count == 0 || ReferenceEquals(_moments[0].Lock, now));
+
     private Encryption? MakeLock() => Lock is not { } wanted ? null
+        : _own is { } own && ReferenceEquals(own.For, wanted) ? own.With
         // Without the password of the owner nobody has more rights than the file gives. So it gets one that nobody knows.
         : new Encryption(wanted.Open, wanted.Owner ?? (wanted.Permissions == -4 ? wanted.Open : Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24))), wanted.Permissions);
 
@@ -346,9 +443,11 @@ public sealed class PdfDocument : IDisposable
     {
         lock (_gate)
         {
-            if (!File.IsChanged && _now == 0 && !_isRepaired)
+            // What was made here of a locked file is not locked itself yet.
+            bool isAsItWas = !_isRepaired && View.IsLocked == Lock is not null;
+            if (!File.IsChanged && _now == 0 && isAsItWas)
                 _source.CopyTo(output);
-            else if (SignatureCount > 0 && KeepsSignatures)
+            else if (SignatureCount > 0 && KeepsSignatures && isAsItWas)
             {
                 _source.CopyTo(output);
                 output.Write(PdfWriter.WriteChanges(File));
@@ -444,10 +543,11 @@ public sealed class PdfDocument : IDisposable
     /// <summary>Forgets everything that was before, and goes on with what was saved.</summary>
     private void StartOver()
     {
+        var password = _own is { } own && ReferenceEquals(own.For, Lock) ? own.Password : Lock?.Owner ?? Lock?.Open;
         View.Dispose();
         _source.Dispose();
-        _source = new FileSource(Path!);
-        View = new PdfView(_source, Lock?.Owner ?? Lock?.Open);
+        (_source, _password, _own, _isHeld) = (new FileSource(Path!), password, null, false);
+        View = new PdfView(_source, _password);
         SignatureCount = View.SignatureCount;
         _file = null;
         _moments.Clear();

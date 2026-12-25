@@ -24,7 +24,7 @@ public static class PdfWriter
                 Ascii(((IFormattable)value).ToString(null, CultureInfo.InvariantCulture));
                 break;
             case double number:
-                Ascii(Format(number));
+                Ascii(Format(number, "0.##########"));
                 break;
             case PdfName name:
                 WriteName(output, name.Value);
@@ -65,7 +65,7 @@ public static class PdfWriter
                         continue;
                     WriteName(output, key);
                     output.WriteByte((byte)' ');
-                    Write(output, item, rename, cipher);
+                    Write(output, item, rename, Encryption.IsSignature(dict, key) ? null : cipher);
                 }
 
                 Ascii(">>");
@@ -73,7 +73,7 @@ public static class PdfWriter
             case PdfStream stream:
                 var data = stream.ReadRaw();
                 if (cipher is not null)
-                    data = cipher.Encrypt(data);
+                    data = cipher.Encrypt(data, stream.Dict);
                 Write(output, new PdfDict(stream.Dict) { ["Length"] = (long)data.Length }, rename, cipher);
                 Ascii("\nstream\n");
                 output.Write(data);
@@ -84,12 +84,15 @@ public static class PdfWriter
         }
     }
 
-    public static string Format(double number)
+    public static string Format(double number) => Format(Math.Round(number, 5), "0.#####");
+
+    /// <summary>What was read from a file is written as exactly as it was, because some sizes there are tiny.</summary>
+    private static string Format(double number, string how)
     {
         if (!double.IsFinite(number))
             return "0";
         // Without an exponent, which PDF does not know.
-        string text = Math.Round(number, 5).ToString("0.#####", CultureInfo.InvariantCulture);
+        string text = number.ToString(how, CultureInfo.InvariantCulture);
         return text == "-0" ? "0" : text;
     }
 
@@ -142,15 +145,16 @@ public static class PdfWriter
         var places = new SortedDictionary<int, long>();
         foreach (var (number, value) in file.Current.Changes.OrderBy(change => change.Key))
         {
+            int generation = file.GenerationOf(number);
             places[number] = start + output.Position;
-            Ascii($"{number} 0 obj\n");
-            Write(output, value);
+            Ascii($"{number} {generation} obj\n");
+            Write(output, value, null, file.Lock?.For(number, generation));
             Ascii("\nendobj\n");
         }
 
         long table = start + output.Position;
         int size = file.Current.NextNumber;
-        var trailer = new PdfDict(file.Trailer) { ["Prev"] = file.LastTable };
+        var trailer = new PdfDict(file.Trailer) { ["Prev"] = file.LastTable, ["Encrypt"] = file.LockEntry };
         if (file.HasTableStream)
         {
             places[size] = table;
@@ -160,7 +164,7 @@ public static class PdfWriter
                 index.AddRange([(long)first, (long)count]);
             trailer["Index"] = index;
             Ascii($"{size} 0 obj\n");
-            Write(output, TableStream(trailer, [.. places.Values.Select(place => ((byte)1, place, 0))]));
+            Write(output, TableStream(trailer, [.. places.Select(place => ((byte)1, place.Value, file.GenerationOf(place.Key)))]));
             Ascii("\nendobj\n");
         }
         else
@@ -171,7 +175,7 @@ public static class PdfWriter
             {
                 Ascii($"{first} {count}\n");
                 for (int i = 0; i < count; i++)
-                    Ascii(string.Create(CultureInfo.InvariantCulture, $"{places[first + i]:D10} 00000 n \n"));
+                    Ascii(string.Create(CultureInfo.InvariantCulture, $"{places[first + i]:D10} {file.GenerationOf(first + i):D5} n \n"));
             }
 
             Ascii("trailer\n");
@@ -354,7 +358,7 @@ public static class PdfWriter
             trailer["Encrypt"] = new PdfRef(number);
         }
 
-        var id = file.Array(file.Trailer.Get("ID")) is [PdfString first, ..] ? first.Bytes : RandomNumberGenerator.GetBytes(16);
+        var id = encryption?.Id is { } needed ? needed : file.Array(file.Trailer.Get("ID")) is [PdfString first, ..] ? first.Bytes : RandomNumberGenerator.GetBytes(16);
         int table = ++last;
         while (rows.Count <= table)
             rows.Add(default);

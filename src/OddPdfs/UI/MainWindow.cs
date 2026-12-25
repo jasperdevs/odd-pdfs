@@ -233,6 +233,8 @@ internal sealed partial class MainWindow : Window
             var document = await Task.Run(() => PdfDocument.Create((edit, pages) => pages.AddRange(sources.AddTo(edit))));
             var view = Add(document, sources.Count == 1 ? sources.FirstName + ".pdf" : T("Merged") + ".pdf");
             view.Reader.StartAt(0, 0, SettingsStore.Now.DefaultZoom);
+            if (sources.HasLocked)
+                view.Say(T("The new file has no password. You can give it one."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PdfFormatException or OutOfMemoryException)
         {

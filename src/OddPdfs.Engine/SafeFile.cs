@@ -26,7 +26,14 @@ public static class SafeFile
             }
 
             if (!OperatingSystem.IsWindows() && System.IO.File.Exists(path))
-                System.IO.File.SetUnixFileMode(temporary, System.IO.File.GetUnixFileMode(path));
+            {
+                // There it could be replaced all the same, but that is not what whoever protected it wants.
+                var mode = System.IO.File.GetUnixFileMode(path);
+                if ((mode & (UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0)
+                    throw new UnauthorizedAccessException("The file may only be read.");
+                System.IO.File.SetUnixFileMode(temporary, mode);
+            }
+
             try
             {
                 Move(temporary, path, replace);

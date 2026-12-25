@@ -112,4 +112,79 @@ public sealed class WindowsTests
             Assert.False(string.IsNullOrEmpty(Letters.ToPdf(path, 50)), text);
         }
     });
+
+    /// <summary>What a screen reader says about each thing that the Tab key gets to.</summary>
+    [Fact]
+    public void Everything_that_can_be_used_has_a_name() => AppThread.Run(() =>
+    {
+        AppThread.UseLook(false, false);
+        var nameless = new List<string>();
+        int count = 0;
+        void Look(string where, System.Windows.Window window)
+        {
+            AppThread.Settle();
+            void Walk(System.Windows.DependencyObject from)
+            {
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+                {
+                    var child = VisualTreeHelper.GetChild(from, i);
+                    if (child is System.Windows.UIElement { IsVisible: false })
+                        continue;
+                    if (child is System.Windows.UIElement { Focusable: true })
+                        count++;
+                    if (child is System.Windows.UIElement { Focusable: true, IsEnabled: true } item && System.Windows.Input.KeyboardNavigation.GetIsTabStop(item)
+                        && item is not System.Windows.Controls.ScrollViewer && child is not System.Windows.Window
+                        && System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(item)?.GetName() is null or "")
+                        nameless.Add($"{where}: {child.GetType().Name} {(child as System.Windows.FrameworkElement)?.ToolTip}");
+                    Walk(child);
+                }
+            }
+
+            Walk(window);
+        }
+
+        var main = LookTests.OpenWindow(LookTests.Guide);
+        var view = main.Current!;
+        Look("window", main);
+        view.ShowSearch("water");
+        AppThread.Wait(200);
+        Look("search", main);
+        view.Organize(true);
+        AppThread.Wait(200);
+        Look("pages", main);
+        view.Organize(false);
+        foreach (var tool in Enum.GetValues<Tool>())
+        {
+            view.Reader.Tool = tool;
+            Look(tool.ToString(), main);
+        }
+
+        view.Reader.Tool = Tool.Select;
+        var dialogs = new (string Name, Func<System.Windows.Window> Make)[]
+        {
+            ("smaller", () => SmallerDialog.ForTest(view)), ("password", () => LockDialog.ForTest(view)), ("merge", () => MergeDialog.ForTest(main, [LookTests.Guide, "Holiday.jpg"])),
+            ("pictures", () => PicturesDialog.ForTest(view)), ("scan", () => ScanDialog.ForTest(view)), ("about", () => AboutFileDialog.ForTest(view)),
+            ("sign-draw", () => SignatureDialog.ForTest(0, "")), ("sign-type", () => SignatureDialog.ForTest(1, "Ada")), ("sign-photo", () => SignatureDialog.ForTest(2, "")), ("setup", () => new SetupWindow()),
+            ("settings-1", () => Settings(0)), ("settings-2", () => Settings(1)), ("settings-3", () => Settings(2)), ("settings-4", () => Settings(3))
+        };
+        static System.Windows.Window Settings(int tab)
+        {
+            var window = new SettingsWindow();
+            window.Show(tab);
+            return window;
+        }
+
+        foreach (var (name, make) in dialogs)
+        {
+            var dialog = make();
+            dialog.Show();
+            AppThread.Wait(100);
+            Look(name, dialog);
+            dialog.Close();
+        }
+
+        LookTests.CloseWithoutSaving(main);
+        Assert.True(count > 200, "there was something to look at: " + count);
+        Assert.True(nameless.Count == 0, string.Join("\n", nameless.Distinct()));
+    });
 }

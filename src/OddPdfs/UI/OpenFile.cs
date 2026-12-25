@@ -136,7 +136,7 @@ internal sealed class OpenFile : IDisposable
             Document.Change(Ui.T(name), edit => change(edit, _pages), onlyNotes, isFinal);
             return true;
         }
-        catch (Exception ex) when (ex is PdfFormatException or IOException or InvalidOperationException or ArgumentException or OutOfMemoryException)
+        catch (Exception ex) when (ex is PdfFormatException or IOException or InvalidOperationException or ArgumentException or ArithmeticException or OutOfMemoryException)
         {
             AppDiagnostics.LogError("edit", ex);
             Question.Tell(Window, "That did not work", Ui.Explain(ex));
@@ -148,10 +148,23 @@ internal sealed class OpenFile : IDisposable
     {
         if (!May(needs))
             return false;
-        if (onlyNotes || Document.SignatureCount == 0 || _allowsBreakingSignature || !Document.KeepsSignatures)
+        if (Document.SignatureCount == 0 || _allowsBreakingSignature || !Document.KeepsSignatures)
+            return true;
+        var allowed = SignedFor.FillingInAndNotes;
+        try
+        {
+            allowed = Document.SignedFor;
+        }
+        catch (PdfFormatException)
+        {
+            // Then it can't be changed at all, which is said later.
+        }
+
+        if (onlyNotes && Document.KeepsSignatures && (allowed == SignedFor.FillingInAndNotes || allowed == SignedFor.FillingIn && needs == Rights.FillForms))
             return true;
         _allowsBreakingSignature = Question.Ask(Window, "This file is signed",
-            Ui.T("It has a digital signature that shows nobody changed it. After this change the signature is no longer valid. Notes and filled in forms are fine."),
+            Ui.T("It has a digital signature that shows nobody changed it. After this change the signature is no longer valid.")
+            + (allowed switch { SignedFor.FillingInAndNotes when !onlyNotes => " " + Ui.T("Notes and filled in forms are fine."), SignedFor.FillingIn => " " + Ui.T("Filled in forms are fine."), _ => "" }),
             "Cancel", "Change it anyway") == 1;
         return _allowsBreakingSignature;
     }

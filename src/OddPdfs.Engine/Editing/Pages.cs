@@ -76,6 +76,7 @@ public static class Pages
         {
             Fields.Forget(edit, gone);
             ForgetInStructure(edit, gone);
+            ForgetInOutline(edit, gone);
         }
 
         // Numbers like "iv" or "A-3" belong to places in the old order.
@@ -123,6 +124,140 @@ public static class Pages
         else
             // From marks on pages back to the tree. Readers build it again when it is missing, and it leads to what was taken out.
             edit.ChangeDict(root).Remove("ParentTree");
+    }
+
+    /// <summary>Where a bookmark or a link leads, as the list that begins with the page.</summary>
+    private static PdfArray? PlaceOf(Func<object?, object?> get, PdfFile file, PdfDict item)
+    {
+        var place = item.Get("Dest") ?? (get(item.Get("A")) is PdfDict action && get(action.Get("S")) is PdfName { Value: "GoTo" } ? action.Get("D") : null);
+        return get(place) switch
+        {
+            PdfArray list => list,
+            PdfString or PdfName => FindPlace(file, file.Text(get(place))!) as PdfArray,
+            PdfDict about => get(about.Get("D")) as PdfArray,
+            _ => null
+        };
+    }
+
+    /// <summary>Takes out the bookmarks of pages that are gone. One with others below that are still good stays as their heading.</summary>
+    private static void ForgetInOutline(PdfFile.Edit edit, IReadOnlySet<int> gone)
+    {
+        if (edit.Catalog.Get("Outlines") is not PdfRef root || edit.Dict(root) is null)
+            return;
+        var seen = new HashSet<int> { root.Number };
+        bool isSame = true;
+
+        List<PdfRef> Left(PdfRef parent, int depth)
+        {
+            var left = new List<PdfRef>();
+            int all = 0;
+            for (var item = edit.Dict(parent)?.Get("First"); item is PdfRef reference && depth < 32 && seen.Add(reference.Number) && edit.Dict(reference) is { } dict; item = dict.Get("Next"))
+            {
+                all++;
+                var below = Left(reference, depth + 1);
+                bool isGone = PlaceOf(edit.Get, edit.File, dict)?.FirstOrDefault() is PdfRef page && gone.Contains(page.Number);
+                if (isGone && below.Count == 0)
+                    continue;
+                if (isGone)
+                {
+                    isSame = false;
+                    var changed = edit.ChangeDict(reference);
+                    changed.Remove("Dest");
+                    changed.Remove("A");
+                    // A click on it still has to lead somewhere: to the first one below.
+                    if (PlaceOf(edit.Get, edit.File, edit.Dict(below[0])!) is { } first)
+                        changed["Dest"] = PdfValues.Clone(first);
+                }
+
+                left.Add(reference);
+            }
+
+            if (left.Count == all)
+                return left;
+            isSame = false;
+            Link(edit, parent, left);
+            return left;
+        }
+
+        if (Left(root, 0).Count == 0 && !isSame)
+            edit.Catalog.Remove("Outlines");
+    }
+
+    /// <summary>Makes these the bookmarks right below another one, or below the beginning.</summary>
+    private static void Link(PdfFile.Edit edit, PdfRef parent, IReadOnlyList<PdfRef> items)
+    {
+        var owner = edit.ChangeDict(parent);
+        foreach (var key in (string[])["First", "Last", "Count"])
+            if (items.Count == 0)
+                owner.Remove(key);
+        if (items.Count == 0)
+            return;
+        // Below zero means that it is closed.
+        bool isClosed = PdfValues.Number(edit.Get(owner.Get("Count"))) < 0;
+        (owner["First"], owner["Last"], owner["Count"]) = (items[0], items[^1], isClosed ? -(long)items.Count : items.Count);
+        for (int i = 0; i < items.Count; i++)
+        {
+            var item = edit.ChangeDict(items[i]);
+            item["Parent"] = parent;
+            item.Remove("Prev");
+            item.Remove("Next");
+            if (i > 0)
+                item["Prev"] = items[i - 1];
+            if (i < items.Count - 1)
+                item["Next"] = items[i + 1];
+        }
+    }
+
+    /// <summary>Brings the bookmarks of pages along that came from another file, after those that are there.</summary>
+    /// <param name="isWhole">All of its pages came, so that bookmarks which lead to no page still fit too.</param>
+    private static void AdoptOutline(PdfFile.Edit edit, PdfFile from, IReadOnlySet<int> pages, bool isWhole, Func<object?, object?> copy)
+    {
+        if (from.Dict(from.Catalog.Get("Outlines")) is not { } theirs)
+            return;
+        var seen = new HashSet<int>();
+        List<PdfRef> Take(PdfDict parent, int depth)
+        {
+            var taken = new List<PdfRef>();
+            for (var item = parent.Get("First"); item is PdfRef reference && depth < 32 && seen.Count < 50_000 && seen.Add(reference.Number) && from.Dict(reference) is { } dict; item = dict.Get("Next"))
+            {
+                var below = Take(dict, depth + 1);
+                var place = PlaceOf(from.Resolve, from, dict);
+                bool leadsHere = place?.FirstOrDefault() is PdfRef page && pages.Contains(page.Number);
+                if (!leadsHere && below.Count == 0 && !(isWhole && place is null))
+                    continue;
+                var made = new PdfDict();
+                foreach (var key in (string[])["Title", "C", "F"])
+                    if (from.Resolve(dict.Get(key)) is { } value)
+                        made[key] = copy(value);
+                if (leadsHere)
+                    made["Dest"] = copy(place);
+                else if (place is null && from.Dict(dict.Get("A")) is { } action && action.IsName("S", "URI"))
+                    made["A"] = copy(new PdfDict { ["S"] = new PdfName("URI"), ["URI"] = from.Resolve(action.Get("URI")) });
+                else if (below.Count > 0 && edit.Dict(below[0])?.Get("Dest") is { } first)
+                    made["Dest"] = PdfValues.Clone(first);
+                if (from.Number(dict.Get("Count")) < 0)
+                    made["Count"] = -1L;
+                var own = edit.Add(made);
+                if (below.Count > 0)
+                    Link(edit, own, below);
+                else
+                    made.Remove("Count");
+                taken.Add(own);
+            }
+
+            return taken;
+        }
+
+        var all = Take(theirs, 0);
+        if (all.Count == 0)
+            return;
+        var root = edit.Catalog.Get("Outlines") is PdfRef there && edit.Dict(there) is not null ? there : edit.Add(new PdfDict { ["Type"] = new PdfName("Outlines") });
+        edit.Catalog["Outlines"] = root;
+        var before = new List<PdfRef>();
+        var known = new HashSet<int>();
+        for (var item = edit.Dict(root)!.Get("First"); item is PdfRef reference && known.Add(reference.Number) && edit.Dict(reference) is { } dict; item = dict.Get("Next"))
+            before.Add(reference);
+        Link(edit, root, [.. before, .. all]);
     }
 
     /// <summary>What nothing may lead to when the file is written: pages that are no longer in it.</summary>
@@ -259,6 +394,8 @@ public static class Pages
         }
 
         Fields.Adopt(edit, from, result, value => Copy(value), Finish);
+        AdoptOutline(edit, from, allowed, allowed.Count == all.Count, value => Copy(value));
+        Finish();
 
         // Layers, so that what was hidden stays hidden.
         if (from.Dict(from.Catalog.Get("OCProperties")) is { } layers)
@@ -285,66 +422,34 @@ public static class Pages
         return result;
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PdfFile.State, Dictionary<string, object?>> Places = [];
+
     /// <summary>A place in the document that has a name.</summary>
     internal static object? FindPlace(PdfFile file, string name)
     {
-        var found = file.Dict(file.Catalog.Get("Dests"))?.Get(name);
-        if (found is null && file.Dict(file.Catalog.Get("Names"))?.Get("Dests") is { } tree)
-            found = Search(tree, 0);
-        return file.Resolve(found) switch { PdfArray place => place, PdfDict about => file.Resolve(about.Get("D")) as PdfArray, _ => null };
+        var all = Places.GetValue(file.Current, _ => Collect());
+        return file.Resolve(all.GetValueOrDefault(name)) switch { PdfArray place => place, PdfDict about => file.Resolve(about.Get("D")) as PdfArray, _ => null };
 
-        object? Search(object? node, int depth)
+        Dictionary<string, object?> Collect()
         {
-            if (file.Dict(node) is not { } dict || depth > 32)
-                return null;
-            var names = file.Array(dict.Get("Names")) ?? [];
-            for (int i = 0; i + 1 < names.Count; i += 2)
-                if (file.Text(names[i]) == name)
-                    return names[i + 1];
-            return (file.Array(dict.Get("Kids")) ?? []).Select(kid => Search(kid, depth + 1)).FirstOrDefault(value => value is not null);
-        }
-    }
+            var found = new Dictionary<string, object?>();
+            var seen = new HashSet<int>();
+            foreach (var (key, place) in file.Dict(file.Catalog.Get("Dests")) ?? [])
+                found.TryAdd(key, place);
+            Walk(file.Dict(file.Catalog.Get("Names"))?.Get("Dests"), 0);
+            return found;
 
-    /// <summary>Gives the document this outline in place of the one it has.</summary>
-    public static void SetOutline(PdfFile.Edit edit, IReadOnlyList<Viewing.OutlineItem> items, IReadOnlyList<PdfRef> pages)
-    {
-        if (items.Count == 0)
-        {
-            edit.Catalog.Remove("Outlines");
-            return;
-        }
-
-        var root = edit.Add(null);
-        var (first, last, count) = Write(items, root, 0);
-        edit.Set(root, new PdfDict { ["Type"] = new PdfName("Outlines"), ["First"] = first, ["Last"] = last, ["Count"] = (long)count });
-        edit.Catalog["Outlines"] = root;
-
-        (PdfRef First, PdfRef Last, int Count) Write(IReadOnlyList<Viewing.OutlineItem> list, PdfRef parent, int depth)
-        {
-            var made = list.Select(_ => edit.Add(null)).ToList();
-            for (int i = 0; i < list.Count; i++)
+            void Walk(object? node, int depth)
             {
-                var item = list[i];
-                var dict = new PdfDict { ["Title"] = PdfString.Text(item.Title), ["Parent"] = parent };
-                if (item.Page >= 0 && item.Page < pages.Count)
-                    dict["Dest"] = PdfArray.Of(pages[item.Page], new PdfName("Fit"));
-                else if (item.Address is { } address)
-                    dict["A"] = new PdfDict { ["S"] = new PdfName("URI"), ["URI"] = PdfString.Text(address) };
-                if (i > 0)
-                    dict["Prev"] = made[i - 1];
-                if (i < list.Count - 1)
-                    dict["Next"] = made[i + 1];
-                if (item.Children.Count > 0)
-                {
-                    var (first, last, count) = Write(item.Children, made[i], depth + 1);
-                    // Negative: closed until somebody opens it.
-                    (dict["First"], dict["Last"], dict["Count"]) = (first, last, -(long)count);
-                }
-
-                edit.Set(made[i], dict);
+                if (node is PdfRef { Number: var number } && !seen.Add(number) || file.Dict(node) is not { } dict || depth > 32)
+                    return;
+                var names = file.Array(dict.Get("Names")) ?? [];
+                for (int i = 0; i + 1 < names.Count; i += 2)
+                    if (file.Text(names[i]) is { } known)
+                        found.TryAdd(known, names[i + 1]);
+                foreach (var kid in file.Array(dict.Get("Kids")) ?? [])
+                    Walk(kid, depth + 1);
             }
-
-            return (made[0], made[^1], list.Count);
         }
     }
 }

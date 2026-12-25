@@ -340,11 +340,13 @@ public static class Notes
     /// <summary>
     /// Makes everything that was put on a page a part of it, so that nobody can take it off again by accident.
     /// </summary>
-    /// <param name="which">Only these, or everything but links when it is null.</param>
+    /// <param name="which">Only these, or everything but links when it is null. What would lose something stays as it is:
+    /// notes whose text only shows when they are opened, attached files, and what nobody knows how to draw.</param>
     public static void Flatten(PdfFile.Edit edit, PdfRef page, IReadOnlySet<PdfRef>? which = null)
     {
         var owner = edit.ChangeDict(page);
         var left = new PdfArray();
+        var kept = new HashSet<int>();
         var look = new StringBuilder();
         var pictures = new PdfDict();
         foreach (var item in edit.Array(owner.Get("Annots")) ?? [])
@@ -359,8 +361,39 @@ public static class Notes
             var normal = edit.Dict(dict.Get("AP"))?.Get("N");
             if (edit.Get(normal) is PdfDict states)
                 normal = states.Get((edit.Get(dict.Get("AS")) as PdfName)?.Value ?? "Off");
-            if ((flags & 2) != 0 || (flags & 32) != 0 || edit.Get(normal) is not PdfStream form)
+            // Nobody sees these, so nothing of them can become a part of the page.
+            if ((flags & 2) != 0 || (flags & 32) != 0)
+            {
+                if (!dict.IsName("Subtype", "Widget"))
+                    left.Add(item);
                 continue;
+            }
+
+            if (dict.IsName("Subtype", "Text") && edit.Text(dict.Get("Contents")) is { Length: > 0 } || !(edit.Get(dict.Get("Subtype")) is PdfName { Value: "Widget" or "Stamp" or "FreeText" or "Highlight" or "Underline" or "Squiggly" or "StrikeOut" or "Ink" or "Square" or "Circle" or "Line" or "Polygon" or "PolyLine" or "Caret" or "Text" or "Watermark" or "Redact" }))
+            {
+                left.Add(item);
+                if (dict.IsName("Subtype", "Widget"))
+                    kept.Add(reference.Number);
+                continue;
+            }
+
+            // Many programs leave the drawing to whoever opens the file.
+            if (edit.Get(normal) is not PdfStream && (dict.IsName("Subtype", "Widget") ? Fields.Draw(edit, reference) : Draw(edit, page, reference)))
+            {
+                dict = edit.Dict(item)!;
+                normal = edit.Dict(dict.Get("AP"))?.Get("N");
+                if (edit.Get(normal) is PdfDict drawn)
+                    normal = drawn.Get((edit.Get(dict.Get("AS")) as PdfName)?.Value ?? "Off");
+            }
+
+            if (edit.Get(normal) is not PdfStream form)
+            {
+                // An empty field has nothing to lose. Everything else stays.
+                if (!dict.IsName("Subtype", "Widget"))
+                    left.Add(item);
+                continue;
+            }
+
             var picture = normal is PdfRef known ? known : edit.Add(form);
             if (!form.Dict.IsName("Subtype", "Form"))
                 edit.ChangeDict(picture)["Subtype"] = new PdfName("Form");
@@ -371,13 +404,97 @@ public static class Notes
 
         // First the form, which finds its places by what is still on the page.
         if (which is null)
-            Fields.Forget(edit, new HashSet<int> { page.Number });
+            Fields.Forget(edit, new HashSet<int> { page.Number }, kept);
         if (left.Count == 0)
             owner.Remove("Annots");
         else
             owner["Annots"] = left;
         if (pictures.Count > 0)
             PageContent.Append(edit, page, look.ToString(), "XObject", pictures);
+    }
+
+    /// <summary>Draws a note that came without a picture of itself, as this app would have made it.</summary>
+    private static bool Draw(PdfFile.Edit edit, PdfRef page, PdfRef reference)
+    {
+        var dict = edit.Dict(reference)!;
+        // A page whose view is the file itself, only upside down.
+        var shape = new PageShape(0, 0, 0, 0, 0);
+        double[] Values(object? list) => [.. (edit.Array(list) ?? []).Select(value => PdfValues.Number(edit.Get(value)))];
+        List<PointD> Points(object? list)
+        {
+            var values = Values(list);
+            return [.. Enumerable.Range(0, values.Length / 2).Select(i => new PointD(values[i * 2], -values[i * 2 + 1]))];
+        }
+
+        Ink ColorOf(string key, Ink otherwise)
+        {
+            var c = Values(dict.Get(key));
+            byte Part(double value) => (byte)Math.Clamp(Math.Round(value * 255), 0, 255);
+            return c.Length switch
+            {
+                1 => new Ink(Part(c[0]), Part(c[0]), Part(c[0])),
+                3 => new Ink(Part(c[0]), Part(c[1]), Part(c[2])),
+                4 => new Ink(Part((1 - c[0]) * (1 - c[3])), Part((1 - c[1]) * (1 - c[3])), Part((1 - c[2]) * (1 - c[3]))),
+                _ => otherwise
+            };
+        }
+
+        var color = ColorOf("C", default);
+        double width = PdfValues.Number(edit.Get(edit.Dict(dict.Get("BS"))?.Get("W")), Values(dict.Get("Border")) is [_, _, var line, ..] ? line : 1);
+        double strength = Math.Clamp(PdfValues.Number(edit.Get(dict.Get("CA")), 1), 0, 1);
+        var rect = Fields.Rect(edit.Array(dict.Get("Rect")));
+        var area = new RectD(rect.Left, -rect.Bottom, rect.Right, -rect.Top);
+        string kind = (edit.Get(dict.Get("Subtype")) as PdfName)?.Value ?? "";
+        PdfRef? made = null;
+        switch (kind)
+        {
+            case "Highlight" or "Underline" or "Squiggly" or "StrikeOut":
+                var corners = Points(dict.Get("QuadPoints"));
+                var lines = corners.Chunk(4).Where(four => four.Length == 4).Select(four => new RectD(four.Min(p => p.X), four.Min(p => p.Y), four.Max(p => p.X), four.Max(p => p.Y))).ToList();
+                made = Mark(edit, page, shape, kind switch { "Highlight" => NoteKind.Highlight, "StrikeOut" => NoteKind.StrikeOut, _ => NoteKind.Underline }, lines.Count > 0 ? lines : [area], ColorOf("C", kind == "Highlight" ? new Ink(255, 255, 0) : default));
+                break;
+            case "Ink":
+                var strokes = (edit.Array(dict.Get("InkList")) ?? []).Select(Points).Where(stroke => stroke.Count > 0).ToList();
+                if (strokes.Count > 0)
+                    made = Draw(edit, page, shape, strokes, color, width, strength);
+                break;
+            case "Polygon" or "PolyLine":
+                var way = Points(dict.Get("Vertices"));
+                if (way.Count > 1)
+                {
+                    var straight = way.Select(p => $"{N(p.X)} {N(-p.Y)}").ToList();
+                    made = Add(edit, page, kind, rect, color, width, "", "", [], $"{color.Stroke} {N(width)} w\n{straight[0]} m {string.Join(' ', straight.Skip(1).Select(p => p + " l"))} {(kind == "Polygon" ? "s" : "S")}");
+                }
+
+                break;
+            case "Square" or "Circle":
+                var inside = area.Grow(-Math.Min(width / 2, Math.Min(area.Width, area.Height) / 2));
+                made = Shape(edit, page, shape, kind == "Square" ? NoteKind.Rectangle : NoteKind.Oval, new PointD(inside.Left, inside.Top), new PointD(inside.Right, inside.Bottom), color, width);
+                break;
+            case "Line":
+                if (Points(dict.Get("L")) is [var from, var to, ..])
+                    made = Shape(edit, page, shape, edit.Array(dict.Get("LE")) is { Count: > 1 } ends && edit.Get(ends[1]) is PdfName { Value: not "None" } ? NoteKind.Arrow : NoteKind.Line, from, to, color, width);
+                break;
+            case "FreeText":
+                if (edit.Text(dict.Get("Contents")) is { Length: > 0 } text)
+                {
+                    var (_, size, look) = Fields.LookOf(edit.Text(dict.Get("DA")) ?? "");
+                    var ink = look.Split(' ') is [var r, var g, var b, "rg"] && double.TryParse(r, CultureInfo.InvariantCulture, out double red) && double.TryParse(g, CultureInfo.InvariantCulture, out double green) && double.TryParse(b, CultureInfo.InvariantCulture, out double blue)
+                        ? new Ink((byte)(red * 255), (byte)(green * 255), (byte)(blue * 255)) : default;
+                    made = Write(edit, page, shape, area, text, ink, size > 0 ? size : 12);
+                }
+
+                break;
+        }
+
+        if (made is not { } other)
+            return false;
+        // Only its picture is needed, which stays where the new one is.
+        var drawn = edit.Dict(other)!;
+        var own = edit.ChangeDict(reference);
+        own["AP"] = drawn.Get("AP");
+        own["Rect"] = drawn.Get("Rect");
+        return true;
     }
 
     /// <summary>How the picture of a note gets to its place: section 12.5.5 of the standard.</summary>

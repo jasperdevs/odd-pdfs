@@ -21,7 +21,7 @@ public enum Rights { None = 0, Print = 1, Change = 2, Copy = 4, Annotate = 8, Fi
 /// <summary>Shows a PDF: draws its pages and reads its text, links and outline. Any thread may use it.</summary>
 public sealed unsafe class PdfView : IDisposable
 {
-    private readonly IByteSource _source;
+    private readonly Nesting _nesting;
     private GCHandle _handle;
     private Pdfium.FileAccess* _access;
     private Pdfium.FormFillInfo* _formInfo;
@@ -37,11 +37,12 @@ public sealed unsafe class PdfView : IDisposable
     public bool HasForm { get; }
 
     /// <param name="source">Has to stay open for as long as this is used.</param>
+    /// <param name="file">The same, when it was read already.</param>
     /// <exception cref="PasswordNeededException" />
     /// <exception cref="PdfFormatException" />
-    public PdfView(IByteSource source, string? password = null)
+    public PdfView(IByteSource source, string? password = null, PdfFile? file = null)
     {
-        _source = source;
+        _nesting = new Nesting(source, password, file);
         _handle = GCHandle.Alloc(source);
         _access = (Pdfium.FileAccess*)NativeMemory.AllocZeroed((nuint)sizeof(Pdfium.FileAccess));
         try
@@ -149,6 +150,9 @@ public sealed unsafe class PdfView : IDisposable
             return node.Value.Page;
         }
 
+        // PDFium would work on such a page for years, and nothing else could be done meanwhile.
+        if (!_nesting.IsReasonable(index, PageCount))
+            throw new PdfFormatException($"Page {index + 1} is made so that it would take forever to show.");
         nint page = Pdfium.FPDF_LoadPage(_document, index);
         if (page == 0)
             throw new PdfFormatException($"Page {index + 1} can't be read.");
@@ -237,10 +241,20 @@ public sealed unsafe class PdfView : IDisposable
         }
     }
 
+    /// <summary>The scale, or less for a page that is so large or so long that no picture could hold it.</summary>
+    /// <param name="mostPixels">On the whole page.</param>
+    public static double MostScale(PageShape shape, double scale, double mostPixels = 200e6)
+    {
+        const double longest = 30_000;
+        double width = Math.Max(1e-3, shape.Width), height = Math.Max(1e-3, shape.Height);
+        return Math.Min(Math.Min(scale, Math.Sqrt(mostPixels / width / height)), longest / Math.Max(width, height));
+    }
+
     /// <summary>A whole page as a picture.</summary>
     public PageImage DrawPage(int index, double scale, bool annotations = true, bool forPrinting = false)
     {
         var shape = GetShape(index);
+        scale = MostScale(shape, scale);
         int width = Math.Max(1, (int)Math.Round(shape.Width * scale)), height = Math.Max(1, (int)Math.Round(shape.Height * scale));
         var pixels = new byte[checked(width * height * 4)];
         Draw(index, scale, 0, 0, width, height, pixels, annotations, forPrinting);

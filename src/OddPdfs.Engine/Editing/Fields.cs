@@ -44,38 +44,70 @@ public static class Fields
         {
             foreach (var item in file.Array(file.Dict(pages[page])?.Get("Annots")) ?? [])
             {
-                if (item is not PdfRef reference || file.Dict(item) is not { } widget || !widget.IsName("Subtype", "Widget"))
+                if (item is not PdfRef reference || file.Dict(item) is not { } widget || !widget.IsName("Subtype", "Widget") || ((long)file.Number(widget.Get("F")) & 2) != 0) // hidden
                     continue;
-                var type = (Inherit(file.Resolve, widget, "FT") as PdfName)?.Value;
-                long flags = (long)PdfValues.Number(Inherit(file.Resolve, widget, "Ff"));
-                bool Has(int bit) => (flags >> bit - 1 & 1) != 0;
-                if (type is null || ((long)file.Number(widget.Get("F")) & 2) != 0) // hidden
-                    continue;
-                var kind = type switch
-                {
-                    "Tx" => FieldKind.Text,
-                    "Ch" => Has(18) ? FieldKind.Combo : FieldKind.List,
-                    "Sig" => FieldKind.Signature,
-                    _ => Has(17) ? FieldKind.Button : Has(16) ? FieldKind.Radio : FieldKind.CheckBox
-                };
-                var field = FieldOf(file.Resolve, reference);
-                var value = Inherit(file.Resolve, widget, "V");
-                string on = kind is FieldKind.CheckBox or FieldKind.Radio ? OnState(file.Resolve, widget) : "";
-                string shown = kind is FieldKind.CheckBox or FieldKind.Radio
-                    ? (file.Resolve(widget.Get("AS")) as PdfName)?.Value ?? (value as PdfName)?.Value ?? "Off"
-                    : value switch { PdfArray many => string.Join('\n', many.Select(one => file.Text(one))), _ => file.Text(value) ?? "" };
-                var options = (Inherit(file.Resolve, widget, "Opt") as PdfArray ?? []).Select(option => file.Resolve(option) switch
-                {
-                    PdfArray { Count: >= 2 } pair => (file.Text(pair[0]) ?? "", file.Text(pair[1]) ?? ""),
-                    var one => (file.Text(one) ?? "", file.Text(one) ?? "")
-                }).ToList();
-                places.Add(new FieldPlace(reference, field, kind, FullName(file.Resolve, widget), file.Text(Inherit(file.Resolve, widget, "TU")), page, shapeOf(page).ToView(Rect(file.Array(widget.Get("Rect")))), shown.Replace("\r\n", "\n").Replace('\r', '\n'), on,
-                    Has(1), Has(13), Has(14), Has(19), Has(22), Has(25), (int)PdfValues.Number(Inherit(file.Resolve, widget, "MaxLen")), FontOf(file.Resolve, widget, form).Size, options));
+                if (Describe(file.Resolve, file.Text, reference, widget, form, page, shapeOf(page).ToView(Rect(file.Array(widget.Get("Rect"))))) is { } place)
+                    places.Add(place);
             }
         }
 
         return places;
     }
+
+    private static FieldPlace? Describe(Func<object?, object?> get, Func<object?, string?> text, PdfRef reference, PdfDict widget, PdfDict form, int page, RectD area)
+    {
+        if (Inherit(get, widget, "FT") is not PdfName { Value: var type })
+            return null;
+        long flags = (long)PdfValues.Number(Inherit(get, widget, "Ff"));
+        bool Has(int bit) => (flags >> bit - 1 & 1) != 0;
+        var kind = type switch
+        {
+            "Tx" => FieldKind.Text,
+            "Ch" => Has(18) ? FieldKind.Combo : FieldKind.List,
+            "Sig" => FieldKind.Signature,
+            _ => Has(17) ? FieldKind.Button : Has(16) ? FieldKind.Radio : FieldKind.CheckBox
+        };
+        var value = Inherit(get, widget, "V");
+        string on = kind is FieldKind.CheckBox or FieldKind.Radio ? OnState(get, widget) : "";
+        string shown = kind is FieldKind.CheckBox or FieldKind.Radio
+            ? (get(widget.Get("AS")) as PdfName)?.Value ?? (value as PdfName)?.Value ?? "Off"
+            : value switch { PdfArray many => string.Join('\n', many.Select(text)), _ => text(value) ?? "" };
+        var options = (Inherit(get, widget, "Opt") as PdfArray ?? []).Select(option => get(option) switch
+        {
+            PdfArray { Count: >= 2 } pair => (text(pair[0]) ?? "", text(pair[1]) ?? ""),
+            var one => (text(one) ?? "", text(one) ?? "")
+        }).ToList();
+        return new FieldPlace(reference, FieldOf(get, reference), kind, FullName(get, widget), text(Inherit(get, widget, "TU")), page, area, shown.Replace("\r\n", "\n").Replace('\r', '\n'), on,
+            Has(1), Has(13), Has(14), Has(19), Has(22), Has(25), (int)PdfValues.Number(Inherit(get, widget, "MaxLen")), FontOf(get, widget, form).Size, options);
+    }
+
+    /// <summary>Gives a place the picture of what is written in it, when the program that filled it in did not.</summary>
+    /// <returns>Whether it has something to show.</returns>
+    internal static bool Draw(PdfFile.Edit edit, PdfRef reference)
+    {
+        if (edit.Dict(edit.Catalog.Get("AcroForm")) is null || edit.Dict(reference) is not { } widget)
+            return false;
+        var form = edit.ChangeIn<PdfDict>(edit.Catalog, "AcroForm");
+        if (Describe(edit.Get, edit.Text, reference, widget, form, 0, default) is not { Value.Length: > 0 } place)
+            return false;
+        switch (place.Kind)
+        {
+            case FieldKind.CheckBox or FieldKind.Radio:
+                if (place.Value == "Off")
+                    return false;
+                DrawCheck(edit, edit.ChangeDict(reference), place.Value, place.Kind == FieldKind.Radio);
+                edit.ChangeDict(reference)["AS"] = new PdfName(place.Value);
+                return true;
+            case FieldKind.Text or FieldKind.List or FieldKind.Combo:
+                DrawText(edit, edit.ChangeDict(reference), form, place, Shown(place, place.Value));
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static string Shown(FieldPlace place, string value) =>
+        string.Join('\n', value.Split('\n').Select(one => place.Options.FirstOrDefault(option => option.Value == one) is { Shown: { Length: > 0 } text } ? text : one));
 
     internal static RectD Rect(PdfArray? rect)
     {
@@ -142,15 +174,18 @@ public static class Fields
             field["V"] = PdfString.Text(value);
         field.Remove("RV");
         field.Remove("I");
-        string shown = string.Join('\n', value.Split('\n').Select(one => place.Options.FirstOrDefault(option => option.Value == one) is { Shown: { Length: > 0 } text } ? text : one));
         foreach (var reference in widgets)
-            DrawText(edit, edit.ChangeDict(reference), form, place, shown);
+            DrawText(edit, edit.ChangeDict(reference), form, place, Shown(place, value));
     }
 
     /// <summary>The font, size and color that the form wants for its text.</summary>
     private static (string Name, double Size, string Color) FontOf(Func<object?, object?> get, PdfDict widget, PdfDict form)
     {
-        string look = (Inherit(get, widget, "DA") ?? get(form.Get("DA"))) is PdfString text ? Encoding.Latin1.GetString(text.Bytes) : "";
+        return LookOf((Inherit(get, widget, "DA") ?? get(form.Get("DA"))) is PdfString text ? Encoding.Latin1.GetString(text.Bytes) : "");
+    }
+
+    internal static (string Name, double Size, string Color) LookOf(string look)
+    {
         var lexer = new Lexer(Encoding.Latin1.GetBytes(look));
         var values = new List<object?>();
         var (name, size, color) = ("Helv", 0d, "0 g");
@@ -337,23 +372,29 @@ public static class Fields
     }
 
     /// <summary>Takes the places on these pages out of the form, and fields that have none left, with what was written in them.</summary>
-    internal static void Forget(PdfFile.Edit edit, IReadOnlySet<int> pages)
+    /// <param name="keep">Places that stay all the same.</param>
+    internal static void Forget(PdfFile.Edit edit, IReadOnlySet<int> pages, IReadOnlySet<int>? keep = null)
     {
-        if (edit.Dict(edit.Catalog.Get("AcroForm")) is not { } form)
-            return;
         var gone = new HashSet<int>();
         foreach (int page in pages)
             foreach (var note in edit.Array(edit.Dict(new PdfRef(page))?.Get("Annots")) ?? [])
-                if (note is PdfRef reference && edit.Dict(note)?.IsName("Subtype", "Widget") == true)
+                if (note is PdfRef reference && edit.Dict(note)?.IsName("Subtype", "Widget") == true && keep?.Contains(reference.Number) != true)
                     gone.Add(reference.Number);
-        if (gone.Count == 0)
+        if (gone.Count > 0)
+            ForgetPlaces(edit, node => gone.Contains(node.Number));
+    }
+
+    /// <summary>Takes places and fields out of the form, and what is above them when nothing is left there.</summary>
+    internal static void ForgetPlaces(PdfFile.Edit edit, Func<PdfRef, bool> isGone)
+    {
+        if (edit.Dict(edit.Catalog.Get("AcroForm")) is not { } form)
             return;
 
         bool Prune(object? node, int depth)
         {
             if (node is not PdfRef reference || edit.Dict(node) is not { } dict || depth > 32)
                 return true;
-            if (gone.Contains(reference.Number))
+            if (isGone(reference))
                 return true;
             if (edit.Array(dict.Get("Kids")) is not { } kids)
                 return false;

@@ -125,6 +125,16 @@ public partial class App : Application
         _ = StartAsync(isNewHere);
     }
 
+    private async Task RememberAgainAsync()
+    {
+        await Task.Delay(3000);
+        var settings = SettingsStore.Now;
+        if (settings.OpenFiles.Count > 0 || _window is not { IsVisible: true } window)
+            return;
+        settings.OpenFiles = [.. window.Views.Select(view => view.File.Document.Path).OfType<string>()];
+        SettingsStore.Save();
+    }
+
     private async Task StartAsync(bool isNewHere)
     {
         var window = _window!;
@@ -133,9 +143,13 @@ public partial class App : Application
         int current = settings.CurrentFile;
         if (before.Count > 0)
         {
+            // If one of them stops the app, it does not come again the next time.
+            settings.OpenFiles = [];
+            SettingsStore.Save();
             await window.OpenAsync(before, isReopening: true);
             if (_arguments.Length == 0)
                 window.Select(Math.Clamp(current, 0, window.Views.Count - 1));
+            _ = RememberAgainAsync();
         }
 
         if (_arguments.Length > 0)

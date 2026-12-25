@@ -134,7 +134,7 @@ internal sealed partial class FileView
                 Pages.Set(edit, all);
             }, Rights.Arrange);
             if (isDone)
-                Say(Ui.Count(count, "1 page added", "{0} pages added"));
+                Say(Ui.Count(count, "1 page added", "{0} pages added") + (sources.HasLocked && File.Document.Lock is null ? ". " + T("The password of the added file does not come along.") : ""));
         }
     }
 
@@ -146,7 +146,7 @@ internal sealed partial class FileView
         try
         {
             var from = File.Document.Copy();
-            var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, chosen)));
+            var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, chosen)), lockedLike: File.Document);
             DocumentMade?.Invoke(made, Path.GetFileNameWithoutExtension(File.Title) + " " + PageRanges.Write(chosen) + ".pdf");
         }
         catch (Exception ex) when (ex is PdfFormatException or IOException)
@@ -208,7 +208,7 @@ internal sealed partial class FileView
                 bool replace = overwrite;
                 bool isDone = await Busy(T("Saving..."), (_, _) => { document.Save(to, replace); return (object)true; }) is not null;
                 if (isDone)
-                    Say(T("Saved"));
+                    Say(T(document.KeepsOnlyOnePassword ? "Saved. From now on only the password that you typed opens it." : "Saved"));
                 return isDone;
             }
             catch (FileChangedException)
@@ -246,13 +246,15 @@ internal sealed partial class FileView
             return false;
         var marks = File.CollectMarks();
         File.Prepare();
+        IReadOnlyList<int>? left;
         try
         {
             string name = T("Black out");
-            if (await Busy(T("Blacking out..."), (progress, _) => { File.Document.BlackOut(name, marks, progress); return (object)true; }) is null)
+            left = await Busy(T("Blacking out..."), (progress, _) => File.Document.BlackOut(name, marks, progress));
+            if (left is null)
                 return false;
         }
-        catch (Exception ex) when (ex is PdfFormatException or IOException or OutOfMemoryException)
+        catch (Exception ex) when (ex is PdfFormatException or IOException or OutOfMemoryException or InvalidOperationException or ArgumentException or ArithmeticException)
         {
             AppDiagnostics.LogError("black-out", ex);
             Question.Tell(Owner, "That did not work", Ui.Explain(ex));
@@ -262,6 +264,8 @@ internal sealed partial class FileView
         File.ClearMarks();
         Reader.Tool = Tool.Select;
         Say(Ui.Count(count, "1 place blacked out. Save to keep it.", "{0} places blacked out. Save to keep it."));
+        if (left.Count > 0)
+            Question.Tell(Owner, "The same text is still in the file", left.Count == 1 ? Ui.T("It is also on page {0}, where you did not mark it.", left[0] + 1) : Ui.T("It is also on these pages, where you did not mark it: {0}.", PageRanges.Write(left)));
         return true;
     }
 
@@ -274,7 +278,7 @@ internal sealed partial class FileView
             foreach (var page in pages)
                 Notes.Flatten(edit, page);
         }))
-            Say(T("Notes and forms are part of the pages now."));
+            Say(T(File.Document.HasNotes ? "Done. Notes with text to open and attached files stay as they are." : "Notes and forms are part of the pages now."));
     }
 
     // Something that takes a while
@@ -494,6 +498,9 @@ internal sealed class Sources : IDisposable
     /// <summary>For the name of what is made of them.</summary>
     public string FirstName => Path.GetFileNameWithoutExtension(_files[0].Path);
     public int Count => _files.Count;
+
+    /// <summary>Whether one of them has a password, which the pages do not take along.</summary>
+    public bool HasLocked => _files.Any(file => file.Document?.Lock is not null);
 
     public void Dispose()
     {

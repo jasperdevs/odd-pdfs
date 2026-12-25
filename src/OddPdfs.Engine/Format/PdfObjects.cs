@@ -64,7 +64,7 @@ public sealed class PdfArray : List<object?>
     public PdfArray() { }
     public PdfArray(IEnumerable<object?> items) : base(items) { }
     public static PdfArray Of(params object?[] items) => new(items);
-    public static PdfArray Numbers(params double[] numbers) => new(numbers.Select(number => (object?)number));
+    public static PdfArray Numbers(params double[] numbers) => new(numbers.Select(number => (object?)Math.Round(number, 5)));
 }
 
 public sealed class PdfDict : Dictionary<string, object?>
@@ -77,7 +77,8 @@ public sealed class PdfDict : Dictionary<string, object?>
 }
 
 /// <summary>Its bytes stay where they are, in the file or in memory, until somebody asks for them.</summary>
-public sealed class PdfStream(PdfDict dict, IByteSource source, long offset, long length)
+/// <param name="open">Takes a lock off, when the file has one.</param>
+public sealed class PdfStream(PdfDict dict, IByteSource source, long offset, long length, Func<byte[], byte[]>? open = null)
 {
     public PdfStream(PdfDict dict, byte[] data) : this(dict, new MemorySource(data), 0, data.Length) { }
 
@@ -89,11 +90,13 @@ public sealed class PdfStream(PdfDict dict, IByteSource source, long offset, lon
     {
         var data = new byte[Length];
         source.ReadExactly(offset, data);
-        return data;
+        return open is null ? data : open(data);
     }
 
     /// <summary>The same bytes with other words about them.</summary>
-    public PdfStream With(PdfDict other) => new(other, source, offset, Length);
+    public PdfStream With(PdfDict other) => new(other, source, offset, Length, open);
+
+    internal PdfStream Opened(PdfDict about, Func<byte[], byte[]> with) => new(about, source, offset, Length, with);
 
     /// <summary>A new one with this content, packed.</summary>
     public static PdfStream Packed(byte[] content, PdfDict? about = null)
@@ -170,9 +173,10 @@ public sealed class FileSource : IByteSource
     private FileStream? _stream;
 
     /// <summary>Others may still rename, replace or delete the file while it is open here.</summary>
-    public FileSource(string path)
+    /// <param name="keepAsItIs">Nobody may write into it meanwhile, which only Windows can promise.</param>
+    public FileSource(string path, bool keepAsItIs = false)
     {
-        _file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
+        _file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, (keepAsItIs ? FileShare.Read : FileShare.ReadWrite) | FileShare.Delete, FileOptions.RandomAccess);
         Length = RandomAccess.GetLength(_file);
     }
 

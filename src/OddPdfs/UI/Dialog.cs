@@ -115,8 +115,9 @@ internal class Dialog : Window
     protected static System.Windows.Controls.CheckBox Check(string text)
     {
         var box = new System.Windows.Controls.CheckBox { Content = T(text), FontSize = Sizes.Text, Margin = new Thickness(0, 12, 0, 0) };
-        if (OperatingSystem.IsWindows())
-            box.Padding = new Thickness(0, box.Padding.Top, 0, box.Padding.Bottom);
+#if WINDOWS
+        box.Padding = new Thickness(0, box.Padding.Top, 0, box.Padding.Bottom);
+#endif
         return box;
     }
 

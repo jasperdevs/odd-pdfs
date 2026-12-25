@@ -132,7 +132,7 @@ internal sealed class SplitDialog : Dialog
                 var from = document.Copy();
                 for (int i = 0; i < parts.Count; i++)
                 {
-                    using var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, parts[i].Pages)));
+                    using var made = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, from, parts[i].Pages)), lockedLike: document);
                     made.Save(SafeFile.FreeName(Path.Combine(folder, $"{name} {parts[i].Name}.pdf")));
                     ((IProgress<int>)progress).Report(i + 1);
                 }

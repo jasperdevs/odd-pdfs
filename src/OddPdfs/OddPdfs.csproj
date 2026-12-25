@@ -20,7 +20,7 @@
     <AssemblyName>OddPDFs</AssemblyName>
     <RootNamespace>OddPdfs</RootNamespace>
     <Title>OddPDFs</Title>
-    <Description>Read, sign, organize, shrink and black out PDFs on your own computer</Description>
+    <Description>Read, sign, organize, shrink, and black out PDFs on your own computer</Description>
     <StartupObject>OddSnap.App</StartupObject>
     <SelfContained>false</SelfContained>
     <RollForward>Major</RollForward>
