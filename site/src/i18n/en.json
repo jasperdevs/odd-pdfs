@@ -142,7 +142,7 @@
   "f.insert.t": "Add pages",
   "f.insert.d": "Drop in pages from another PDF, or a photo, wherever you want them.",
   "f.extract.t": "Take pages out",
-  "f.extract.d": "Pick a few pages and put copies of them in a new file.",
+  "f.extract.d": "Put copies of a few pages in a new file. Or drag them onto the tab of another one.",
   "f.crop.t": "Crop",
   "f.crop.d": "Drag around what should stay, or cut off the white edges of all pages.",
   "f.page-numbers.t": "Page numbers and watermarks",

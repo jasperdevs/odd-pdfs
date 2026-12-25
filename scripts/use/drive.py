@@ -154,7 +154,8 @@ def find(name, depth=14, in_menu=False):
     # "Pages" is a button beside the pages too.
     for kind in (ui.MenuItemControl,) if in_menu else (ui.ButtonControl, ui.MenuItemControl, ui.TabItemControl, ui.CheckBoxControl, ui.EditControl, ui.ComboBoxControl):
         for root in (window(), ui.GetRootControl()):
-            found = kind(searchFromControl=root, searchDepth=depth, Name=name)
+            # What is hidden is listed too, without a place.
+            found = kind(searchFromControl=root, searchDepth=depth, Name=name, Compare=lambda control, _: control.BoundingRectangle.width() > 0)
             if found.Exists(0.3, 0.1):
                 return found
     raise LookupError(name)
@@ -301,7 +302,7 @@ def windows():
         if name in ("Sign", "More"):
             press(ESC)
     for way in (("More", "Make smaller..."), ("More", "Password..."), ("More", "Pages", "Split..."), ("More", "Merge with other files..."), ("More", "Pages", "Several pages on a sheet..."),
-                ("More", "Export", "Save pages as pictures..."), ("More", "Export", "Word document..."), ("More", "Print..."), ("More", "About this file"), ("More", "Settings"),
+                ("More", "Export", "Save pages as pictures..."), ("More", "Export", "Word document..."), ("More", "Print..."), ("More", "About this file"), ("More", "Keyboard shortcuts"), ("More", "Settings"),
                 ("Add", "Stamp..."), ("Add", "Page numbers..."), ("Add", "Header and footer..."), ("Add", "Watermark..."), ("Add", "Chapter...")):
         name = way[-1].strip(".").lower().replace(" ", "-")
         for at, step in enumerate(way[:-1]):
@@ -324,6 +325,12 @@ def tools():
             film("tool-" + name.lower().replace(" ", "-") + "-typed", lambda: write("Hello there"), 0.5)
             press(ESC)
         press(ESC)
+    # What was drawn is chosen, and gets another look.
+    hit("Shapes")
+    drag(x - 220, y + 20, x + 60, y + 90)
+    hit("Select")
+    film("shape-chosen", lambda: click(x - 220, y + 50), 0.6)
+    film("shape-larger", lambda: drag(x + 60, y + 90, x + 160, y + 160), 0.6)
     film("undo", lambda: [press(CTRL, 0x5A, wait=0.2) for _ in range(5)], 0.4)
     end()
 
@@ -487,3 +494,5 @@ for name, act in SCENES.items():
         end()
 (OUT / "times.json").write_text(json.dumps(times, indent=1))
 print(json.dumps(times, indent=1))
+# With a scene that broke off, somebody would think that everything was tried.
+sys.exit(any(OUT.glob("*-problem.txt")))
