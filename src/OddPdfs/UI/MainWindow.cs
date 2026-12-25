@@ -123,8 +123,17 @@ internal sealed partial class MainWindow : Window
         _head.SizeChanged += (_, _) => PlaceBelowHead();
         Theme.Changed += LookChanged;
         SettingsStore.Changed += LookChanged;
+        void Resize(double scale)
+        {
+            UiScale.ApplyToWindow(this, _layout, scaleWindowBounds: false);
+            FitHead();
+            FitBar();
+        }
+
+        UiScale.Changed += Resize;
         Closed += (_, _) =>
         {
+            UiScale.Changed -= Resize;
             Theme.Changed -= LookChanged;
             SettingsStore.Changed -= LookChanged;
         };
@@ -192,6 +201,12 @@ internal sealed partial class MainWindow : Window
             }
 
             view.SeenOnDisk = (time, true);
+            if (IsWorthSaving(view) && document.IsOvertaken())
+            {
+                view.Say(T("Another program changed this file just before. Copy what you typed, because it can't be saved here."));
+                return;
+            }
+
             if (IsWorthSaving(view) || document.IsUnsaved)
             {
                 view.Say(T("Another program changed this file. Your changes are still here, and saving asks first."));
@@ -445,7 +460,8 @@ internal sealed partial class MainWindow : Window
 
     /// <summary>Makes one new PDF of several files.</summary>
     /// <param name="open">One of them that is open and not saved as it is now. It is closed at the end.</param>
-    public async Task JoinAsync(IReadOnlyList<string> paths, (string Name, PdfDocument Document, bool IsLocked)? open = null)
+    /// <param name="named">Whether each file becomes a chapter.</param>
+    public async Task JoinAsync(IReadOnlyList<string> paths, (string Name, PdfDocument Document, bool IsLocked)? open = null, bool named = true)
     {
         _opening++;
         Update();
@@ -456,7 +472,7 @@ internal sealed partial class MainWindow : Window
                 return;
             var document = await Task.Run(() =>
             {
-                var made = PdfDocument.Create((edit, pages) => pages.AddRange(sources.AddTo(edit, staysOpen: true)));
+                var made = PdfDocument.Create((edit, pages) => pages.AddRange(sources.AddTo(edit, staysOpen: true, named)));
                 if (!sources.IsOvertaken)
                     return made;
                 made.Dispose();
@@ -775,6 +791,8 @@ internal sealed partial class MainWindow : Window
             (Key.Tab, true, _) when _views.Count > 1 => () => Select((_views.IndexOf(Current!) + (shift ? _views.Count - 1 : 1)) % _views.Count),
             (Key.F1, false, false) => () => ShortcutsDialog.Open(this),
             _ when view is null => null,
+            // Typing goes on in a moment, and the letters are kept for that.
+            (_, false, _) when view.Reader.IsComingBack => null,
             (Key.W or Key.F4, true, false) => () => _ = CloseAsync(view),
             (Key.S, true, false) => () => _ = view.SaveAsync(),
             (Key.S, true, true) => () => _ = view.SaveAsync(asNew: true),

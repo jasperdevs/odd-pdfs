@@ -127,6 +127,21 @@ public static class Chapters
         }
     }
 
+    /// <summary>How many chapters there are that are in no other.</summary>
+    public static int Count(PdfFile.Edit edit) => edit.Catalog.Get("Outlines") is null ? 0 : Read(edit).Children.Count;
+
+    /// <summary>Makes a chapter around the last ones, for a file whose pages were added with them.</summary>
+    /// <param name="from">The first of them, or their number when there are none.</param>
+    public static void Surround(PdfFile.Edit edit, int from, string title, PdfRef page)
+    {
+        var root = Read(edit);
+        var made = new Node(edit.Add(new PdfDict { ["Title"] = PdfString.Text(title), ["Dest"] = PdfArray.Of(page, new PdfName("XYZ"), null, null, null) })) { IsOpen = false };
+        made.Children.AddRange(root.Children.Skip(from));
+        root.Children.RemoveRange(from, root.Children.Count - from);
+        root.Children.Add(made);
+        Write(edit, root);
+    }
+
     /// <summary>Adds a chapter behind this one, or as the first one in it. Without a path it is the last one.</summary>
     /// <param name="y">Where on the page as it is shown.</param>
     /// <returns>Its path.</returns>

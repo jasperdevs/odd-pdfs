@@ -106,6 +106,7 @@ internal sealed class MergeDialog : Dialog
     private readonly (FileView View, string Name)? _unsaved;
     private readonly StackPanel _list = new() { Background = System.Windows.Media.Brushes.Transparent };
     private readonly Wpf.Ui.Controls.Button _merge;
+    private readonly System.Windows.Controls.CheckBox _named = Check("A chapter for each file");
     private const double RowHeight = 36;
     private int _carried = -1;
 
@@ -122,9 +123,11 @@ internal sealed class MergeDialog : Dialog
         Body.Children.Add(new ScrollViewer { MaxHeight = 320, Margin = new Thickness(0, 12, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = _list });
         var add = new ToolButton(Icons.Add, "Add files", null, () => Add(FilePicking.Open(this, "Add files", many: true)), showText: true) { HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
         Body.Children.Add(add);
+        _named.IsChecked = true;
+        Body.Children.Add(_named);
         _merge = WindowParts.Answer("Merge", Merge, does: true);
         _merge.IsDefault = true;
-        Build(CopyAsCommand(() => Copied.Merge(_files)), WindowParts.Answer("Cancel", Close, cancels: true), _merge);
+        Build(CopyAsCommand(() => Copied.Merge(_files, _named.IsChecked == true)), WindowParts.Answer("Cancel", Close, cancels: true), _merge);
         _list.MouseLeftButtonDown += (_, e) =>
         {
             // A button of the row took it. The rows are made anew while one is carried, and the button would be gone.
@@ -232,9 +235,9 @@ internal sealed class MergeDialog : Dialog
     private async Task MergeAsync()
     {
         if (_unsaved is not { } unsaved || !_files.Contains(unsaved.Name))
-            await _window.JoinAsync([.. _files]);
+            await _window.JoinAsync([.. _files], named: _named.IsChecked == true);
         else if (await unsaved.View.TakePagesAsync([.. Enumerable.Range(0, unsaved.View.File.PageCount)]) is { } pages)
-            await _window.JoinAsync([.. _files], (unsaved.Name, pages, unsaved.View.File.Document.Lock is not null));
+            await _window.JoinAsync([.. _files], (unsaved.Name, pages, unsaved.View.File.Document.Lock is not null), _named.IsChecked == true);
     }
 }
 

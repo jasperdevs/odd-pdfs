@@ -28,6 +28,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Copy address | `oddpdfs links` prints the addresses |
 | Remove link | `oddpdfs delete-links` |
 | Form fields, Choices | `oddpdfs add-field` and `oddpdfs change-field` |
+| Copy field, Paste field here | `oddpdfs add-field`, once for each |
 | Delete field | `oddpdfs delete-fields` |
 | Show what is in this chapter | `oddpdfs contents`, and `oddpdfs links` for the links on the pages |
 | Merge files, Merge with other files, Pictures to PDF | `oddpdfs merge` |

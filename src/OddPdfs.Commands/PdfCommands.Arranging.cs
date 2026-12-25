@@ -18,7 +18,7 @@ public static partial class PdfCommands
     [
         new("merge FILE...", "Makes one PDF of PDFs and pictures, in this order.", InApp(host, "This kind of picture", (run, _) => Merge(run, host), run => host.Files(run).Any(NeedsSystem)))
         {
-            Options = Work.Makes,
+            Options = [new("--no-chapters", "no chapter for each file. The chapters inside of them stay"), .. Work.Makes],
             Examples = ["merge a.pdf b.pdf -o all.pdf", "merge scan*.jpg -o scans.pdf", "merge --files-from list.txt -o all.pdf"],
         },
         new("split FILE", "Makes several files of one. Each page becomes a file if you don't say more.", run => Split(run, host))
@@ -141,18 +141,27 @@ public static partial class PdfCommands
         private static bool HasPdf(byte[] data) => data.AsSpan(0, Math.Min(1024, data.Length)).IndexOf("%PDF"u8) >= 0;
 
         /// <param name="staysOpen">These files are open for as long as the new one is needed, so nothing is copied into memory.</param>
-        public List<PdfRef> AddTo(PdfFile.Edit edit, bool staysOpen = false)
+        /// <param name="named">Each file becomes a chapter. Those that they have come along in any case.</param>
+        public List<PdfRef> AddTo(PdfFile.Edit edit, bool staysOpen = false, bool named = false)
         {
             var pages = new List<PdfRef>();
-            foreach (var (_, document, picture) in _files)
+            foreach (var (file, document, picture) in _files)
+            {
+                int before = pages.Count, chapters = named ? Chapters.Count(edit) : 0;
+                AddPages(document, picture);
+                if (named && pages.Count > before)
+                    Chapters.Surround(edit, chapters, Path.GetFileNameWithoutExtension(file), pages[before]);
+            }
+
+            return pages;
+
+            void AddPages(PdfDocument? document, byte[]? picture)
             {
                 if (document is not null)
                     pages.AddRange(Pages.Import(edit, staysOpen ? document.File : document.Copy(), Enumerable.Range(0, document.View.PageCount), staysOpen));
                 else if (Pictures.AddPage(edit, picture!) is { } page)
                     pages.Add(page);
             }
-
-            return pages;
         }
 
         /// <summary>After writing: these files were read until then, and another program may have written into one meanwhile.</summary>
@@ -176,7 +185,7 @@ public static partial class PdfCommands
         string output = work.OutputOption();
         var files = host.Files(run);
         using var sources = Sources.Open(work, files);
-        var (made, count) = PdfDocument.Compose((edit, pages) => pages.AddRange(sources.AddTo(edit, staysOpen: true)));
+        var (made, count) = PdfDocument.Compose((edit, pages) => pages.AddRange(sources.AddTo(edit, staysOpen: true, named: !run.Has("--no-chapters"))));
         work.Save(stream =>
         {
             PdfWriter.WriteAll(made, stream);

@@ -563,8 +563,8 @@ internal sealed class ToolOptions : Border
             words.Margin = new Thickness(12, 0, 8, 0);
             var box = new TextBox { Text = text, Width = width, FontSize = Sizes.Text, ClearButtonEnabled = false };
             AutomationProperties.SetName(box, T(label));
-            row.Children.Add(words);
-            row.Children.Add(box);
+            // They go into the next row together.
+            row.Children.Add(new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Children = { words, box } });
             return box;
         }
 
@@ -597,6 +597,7 @@ internal sealed class ToolOptions : Border
             };
         }
 
+        row.Children.Add(new ToolButton(Icons.Copy, "Copy field", "Ctrl+C", reader.CopyField, showText: true) { Margin = new Thickness(12, 0, 0, 0) });
         row.Children.Add(new ToolButton(Icons.Delete, "Delete field", null, reader.DeletePiece, showText: true) { Margin = new Thickness(12, 0, 0, 0) });
     }
 

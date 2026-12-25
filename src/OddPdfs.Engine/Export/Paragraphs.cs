@@ -53,7 +53,8 @@ internal sealed class Line
 /// <summary>Makes paragraphs of lines.</summary>
 internal static partial class Paragraphs
 {
-    [GeneratedRegex(@"\s*(?:[.\u2026\u00B7_] ?){4,}\s*(?=\S{1,12}$)")]
+    // What comes after them is a page number or a price. A line to write on has nothing after it.
+    [GeneratedRegex(@"\s*(?:[.\u2026\u00B7_] ?){4,}\s*(?=[^\s.\u2026\u00B7_]\S{0,11}$)")]
     private static partial Regex Dots();
 
     /// <param name="bounds">From where to where a line can go here: a column, or the whole page between its margins.</param>
@@ -73,6 +74,8 @@ internal static partial class Paragraphs
             bool isCentered = IsCentered(block, bounds);
             // Lines that end long before the paper does were ended by somebody, as in an address.
             bool isBroken = block.Count > 1 && widest < bounds.Width * (isCentered ? 0.6 : 0.35);
+            // Lines far from each other that all end with a sentence are paragraphs of one line. With so few of them, how far that is says nothing.
+            isBroken |= block.Count > 1 && Enumerable.Range(1, block.Count - 1).All(i => block[i].Baseline - block[i - 1].Baseline > block[i].Size * 1.7 && EndsSentence(block[i - 1].Text));
             int start = 0;
             for (int i = 1; i <= block.Count; i++)
                 if (i == block.Count || isBroken || IsNew(block, i, start, left, right, widest, isCentered))
@@ -158,6 +161,8 @@ internal static partial class Paragraphs
             return at + 1 >= block.Count || In(block[at + 1]) < In(now) - least;
         return step < -least && at - 1 > start;
     }
+
+    private static bool EndsSentence(string text) => text.TrimEnd().TrimEnd('"', '\u201D', '\u2019', ')') is [.., '.' or '!' or '?' or ':'];
 
     private static bool HasDots(Line line) => Dots().IsMatch(line.Text);
 

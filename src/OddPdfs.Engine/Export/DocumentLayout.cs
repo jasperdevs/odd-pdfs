@@ -66,6 +66,12 @@ internal sealed partial class DocumentLayout
     [GeneratedRegex(@"\d+")]
     private static partial Regex Digits();
 
+    [GeneratedRegex(@"^(?:https?|file)://\S+\s+\d+\s?/\s?\d+$")]
+    private static partial Regex PrintedBelow();
+
+    [GeneratedRegex(@"^\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4},? \d{1,2}[:.]\d\d")]
+    private static partial Regex PrintedAbove();
+
     [GeneratedRegex(@"^[ivxlc]+$")]
     private static partial Regex Roman();
 
@@ -87,9 +93,20 @@ internal sealed partial class DocumentLayout
         // Left and right pages can have two different ones, and each chapter its own.
         int needed = edges.Count <= 2 ? 2 : Math.Min(3, edges.Count);
         foreach (var page in pages)
-            foreach (var line in Edges(page))
+        {
+            // What a browser prints around a page is known by its look, also when there is only one page.
+            var around = Edges(page);
+            if (around.Find(line => PrintedBelow().IsMatch(line.Text)) is { } below)
+            {
+                page.Pieces.RemoveAll(below.Pieces.Contains);
+                if (around.Find(line => PrintedAbove().IsMatch(line.Text)) is { } above)
+                    page.Pieces.RemoveAll(above.Pieces.Contains);
+            }
+
+            foreach (var line in around)
                 if (seen[(Key(line), (int)Math.Round(line.Baseline / 4))].Count >= needed)
                     page.Pieces.RemoveAll(line.Pieces.Contains);
+        }
     }
 
     private static string Key(Line line)

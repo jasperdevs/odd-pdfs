@@ -70,6 +70,8 @@ internal sealed partial class Reader
             FinishStrokes();
             EndTyping();
             _tool = value;
+            if (value is not (Tool.Select or Tool.Hand or Tool.Snap))
+                _file.KeepAsItIs();
             Choose(null);
             _crop = null;
             if (value != Tool.Select)
@@ -459,6 +461,8 @@ internal sealed partial class Reader
     private void Begin(Drag drag)
     {
         _drag = drag;
+        if (drag is not (Drag.Pan or Drag.SelectText))
+            _file.KeepAsItIs();
         _surface.CaptureMouse();
         if (drag is Drag.SelectText or Drag.MarkText or Drag.Box or Drag.MoveNote or Drag.MovePiece)
             _autoScroll.Start();
@@ -616,22 +620,30 @@ internal sealed partial class Reader
     /// <summary>The note that the mouse rests on, and where the mouse is. Null when it left.</summary>
     public event Action<Note?, Point>? NoteTold;
 
+    private PageLink? _underLink;
+
+    /// <summary>Somebody waits over a link, and wants to know where it leads.</summary>
+    public event Action<PageLink, Point>? LinkTold;
+
     private void LookForNote(Point? p)
     {
         Note? under = null;
+        PageLink? link = null;
         if (p is { } at && _drag == Drag.None && _typing is null && _tool is Tool.Select or Tool.Hand && _sizes.Length > 0 && PageAt(at) is var (page, on) && IsOnPage(page, on))
         {
             _file.AskForNotes(page, () => LookForNote(_pointer));
             if (_file.NotesIfRead(page) is not null && NoteAt(page, on) is { Kind: not NoteKind.Text, Text.Length: > 0 } note)
                 under = note;
+            else
+                link = LinksOf(page).LastOrDefault(one => one.Area.Contains(on));
         }
 
-        if (under?.Reference == _under?.Reference && under?.Page == _under?.Page)
+        if (under?.Reference == _under?.Reference && under?.Page == _under?.Page && link == _underLink)
             return;
-        _under = under;
+        (_under, _underLink) = (under, link);
         NoteTold?.Invoke(null, default);
         _rest?.Stop();
-        if (under is null)
+        if (under is null && link is null)
             return;
         if (_rest is null)
         {
@@ -641,6 +653,8 @@ internal sealed partial class Reader
                 _rest.Stop();
                 if (_under is { } told && _pointer is { } now && _drag == Drag.None)
                     NoteTold?.Invoke(told, now);
+                else if (_underLink is { } leads && _pointer is { } here && _drag == Drag.None)
+                    LinkTold?.Invoke(leads, here);
             };
         }
 
@@ -1047,6 +1061,12 @@ internal sealed partial class Reader
                 break;
             case Key.A when control:
                 SelectAll();
+                break;
+            case Key.C or Key.Insert when control && Chosen is { What: FieldPlace }:
+                CopyField();
+                break;
+            case Key.V when control && _tool == Tool.Field && HasCopiedField:
+                PasteField();
                 break;
             case Key.C or Key.Insert when control && HasSelection:
                 _ = CopyAsync();

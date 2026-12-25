@@ -882,6 +882,15 @@ public sealed partial class UseTests
                     Press(window, PhysicalKey.End, CommandKey);
                     Wait(400);
                     Assert.Equal(view.File.PageCount - 1, view.Reader.CurrentPage);
+
+                    // A window that is open changes at once.
+                    var button = Button(window, "Open");
+                    double Seen() => button.TransformToAncestor(window).TransformBounds(new Rect(button.RenderSize)).Height;
+                    double before = Seen();
+                    OddSnap.UI.UiScale.Set(1);
+                    Wait(200);
+                    Assert.Equal(before / scale, Seen(), 1.0);
+                    Assert.InRange(view.Reader.CurrentPage, view.File.PageCount - 2, view.File.PageCount - 1);
                 });
             }
         }

@@ -425,6 +425,30 @@ public sealed class PdfDocument : IDisposable
         _isHeld = true;
     }
 
+    /// <summary>Whether nobody else can change what this one is read from.</summary>
+    public bool IsKept => _isHeld || Path is null || _source is not FileSource { IsOurs: false };
+
+    /// <summary>
+    /// Somebody begins to change something. From now on, another program that writes into the file can't take away what it
+    /// is changed in.
+    /// </summary>
+    /// <returns>False when it is too late for that.</returns>
+    public bool KeepAsItIs()
+    {
+        lock (_gate)
+        {
+            try
+            {
+                HoldOn();
+                return true;
+            }
+            catch (Exception ex) when (ex is FileChangedException or IOException or UnauthorizedAccessException or ObjectDisposedException)
+            {
+                return false;
+            }
+        }
+    }
+
     /// <param name="name">For the undo button.</param>
     /// <param name="onlyNotes">It adds notes or fills in a form, which a digital signature allows.</param>
     /// <param name="isFinal">Once it is saved, there is no way back, not even with undo.</param>

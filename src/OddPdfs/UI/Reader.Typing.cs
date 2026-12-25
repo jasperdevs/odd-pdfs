@@ -43,7 +43,7 @@ internal sealed partial class Reader
     private bool _isEnding, _hasTyped;
 
     /// <summary>Whether something was typed that is not in the file yet. It gets there when the box is left, and before the file is saved.</summary>
-    public bool HasTyped => _typing is { } typing && (typing.Look is null ? typing.Box.Text != typing.Before : typing.Box.Text.TrimEnd() != typing.Before.TrimEnd());
+    public bool HasTyped => _typing is { } typing && (typing is { Look: null, Line: null } ? typing.Box.Text != typing.Before : typing.Box.Text.TrimEnd() != typing.Before.TrimEnd());
 
     public event Action? TypedChanged;
 
@@ -81,6 +81,7 @@ internal sealed partial class Reader
     private void Open(Typing typing, string text, double size, Color color, string? family = null, bool isItalic = false, bool isBold = false)
     {
         EndTyping();
+        _file.KeepAsItIs();
         typing = typing with { Before = typing.Field?.Value ?? typing.Line?.Text ?? text, Look = typing.Look };
         // The box comes between the pointer and the page, which hears that the pointer is gone.
         var pointer = _pointer;
@@ -284,7 +285,7 @@ internal sealed partial class Reader
             if (typing.Line is { } line)
             {
                 // What was typed is not lost when it can't be there. The box comes back with it.
-                if (text != line.Text && !_file.ChangeText([(typing.Page, line, text)], isTyped: true))
+                if (text.TrimEnd() != line.Text.TrimEnd() && !_file.ChangeText([(typing.Page, line, text)], isTyped: true))
                     Dispatcher.BeginInvoke(() => ChangeLine(typing.Page, line, text));
                 return;
             }
@@ -296,6 +297,127 @@ internal sealed partial class Reader
             _isEnding = false;
             TellTyped();
         }
+    }
+
+    // Saving in the middle of a sentence
+
+    private Action? _comesBack;
+    private (int Page, Action GoOn)? _wantsToGoOn;
+
+    /// <summary>The box is closed for a moment, because the file is saved. Letters that are typed meanwhile are kept for it.</summary>
+    public bool IsComingBack => _comesBack is not null;
+
+    /// <summary>Saving puts what is typed into the file, and closes the box. Somebody who saves in the middle of a sentence wants to go on.</summary>
+    /// <returns>What opens the box again at the same letter.</returns>
+    public Action LeaveTypingOpen()
+    {
+        if (_typing is not { } typing || Window.GetWindow(this) is not { } window || !typing.Box.IsKeyboardFocused || typing.Box.Text.Trim().Length == 0)
+            return () => { };
+        var (text, caret, tool, step) = (typing.Box.Text, typing.Box.CaretIndex, _tool, new System.Text.StringBuilder());
+        void Take(object sender, TextCompositionEventArgs e)
+        {
+            if (_typing is not null || e.Text.Length == 0 || char.IsControl(e.Text[0]))
+                return;
+            step.Append(e.Text);
+            e.Handled = true;
+        }
+
+        void Finish()
+        {
+            if (_comesBack != (Action)Finish)
+                return;
+            (_comesBack, _wantsToGoOn) = (null, null);
+            window.PreviewTextInput -= Take;
+            if (_typing is { } again && step.Length > 0)
+                again.Box.SelectedText = step.ToString();
+            if (_typing is { } open && step.Length > 0)
+                open.Box.CaretIndex = open.Box.SelectionStart + open.Box.SelectionLength;
+        }
+
+        _comesBack = Finish;
+        window.PreviewTextInput += Take;
+        return () =>
+        {
+            // Somebody went elsewhere meanwhile, or it could not be put into the file and the box is there again.
+            if (_typing is not null || !_isActive)
+            {
+                Finish();
+                return;
+            }
+
+            if (typing.Field is { } field)
+            {
+                if (FieldsToUse().Find(one => one.Reference == field.Reference) is { } now)
+                    Use(now, null);
+                _typing?.Box.Select(Math.Min(caret, _typing.Box.Text.Length), 0);
+                Finish();
+            }
+            else if (typing.Line is { } line)
+            {
+                Tool = tool;
+                _wantsToGoOn = (typing.Page, () =>
+                {
+                    GoOnIn(typing.Page, line.Area, text, caret);
+                    Finish();
+                });
+                GoOnWhenKnown(typing.Page);
+                // The lines of the page are read again. When that never ends, the keys have to work anyway.
+                var most = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+                most.Tick += (_, _) => { most.Stop(); Finish(); };
+                most.Start();
+            }
+            else
+            {
+                // What was new a moment ago is found by its words.
+                if (_file.NotesOf(typing.Page).LastOrDefault(note => note.Kind == NoteKind.Text && (typing.Note is { } old ? note.Reference == old.Reference : note.Text == text.TrimEnd())) is { } own)
+                {
+                    TypeInto(own);
+                    var box = _typing!.Box;
+                    // A space at the end is not put into the file, and the next word needs it.
+                    if (text.Length > box.Text.Length && text.StartsWith(box.Text, StringComparison.Ordinal))
+                        box.Text = text;
+                    box.Select(Math.Min(caret, box.Text.Length), 0);
+                }
+
+                Finish();
+            }
+        };
+    }
+
+    /// <summary>The lines of a page are known again.</summary>
+    private void GoOnWhenKnown(int page)
+    {
+        if (_wantsToGoOn is { } wanted && wanted.Page == page && EditableOf(page) is not null)
+            wanted.GoOn();
+    }
+
+    /// <summary>Opens the line where the caret was. What was typed may have become several lines meanwhile.</summary>
+    private void GoOnIn(int page, RectD area, string text, int caret)
+    {
+        static string FirstWord(string words) => words.TrimStart().Split(' ', 2)[0];
+        var lines = EditableOf(page)!.Lines.Where(line => line.Problem == TextProblem.None).ToList();
+        bool IsUnder(TextLine line, RectD other) => line.Area.Left < other.Right && line.Area.Right > other.Left;
+        if (lines.Where(line => IsUnder(line, area) && line.Area.Top < area.Bottom && line.Area.Bottom > area.Top && FirstWord(line.Text) == FirstWord(text)).MinBy(line => Math.Abs(line.Area.Left - area.Left) + Math.Abs(line.Area.Top - area.Top)) is not { } at)
+            return;
+        int begin = 0;
+        while (true)
+        {
+            int next = begin + at.Text.TrimEnd().Length;
+            if (caret <= next || next >= text.Length)
+                break;
+            while (next < text.Length && char.IsWhiteSpace(text[next]))
+                next++;
+            if (caret < next || next >= text.Length || lines.Where(line => line.Area.Middle.Y > at.Area.Middle.Y + 0.3 * at.Area.Height && IsUnder(line, at.Area)).MinBy(line => line.Area.Middle.Y) is not { } below || FirstWord(below.Text) != FirstWord(text[next..]))
+                break;
+            (at, begin) = (below, next);
+        }
+
+        string shown = at.Text;
+        int place = Math.Max(0, caret - begin), whole = shown.TrimEnd().Length;
+        // A space at the end is not a part of the line, and the next word needs it.
+        if (place > shown.Length && begin + place <= text.Length && text[(begin + whole)..(begin + place)] is var spaces && string.IsNullOrWhiteSpace(spaces))
+            shown = shown.TrimEnd() + spaces;
+        ChangeLine(page, at, shown == at.Text ? null : shown, (Math.Min(place, shown.Length), 0));
     }
 
     // Text of one's own

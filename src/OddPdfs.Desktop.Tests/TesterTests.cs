@@ -942,6 +942,28 @@ public sealed partial class UseTests
         Assert.Empty(grid.Selected);
         Press(window, PhysicalKey.ArrowRight);
         Assert.Equal([121], grid.Selected);
+
+        // Another size of the window or of the pictures keeps the pages that somebody scrolled to.
+        var target = (FrameworkElement)grid.KeyTarget;
+        for (int i = 0; i < 6; i++)
+            Turn(target, 1);
+        Wait(500);
+        int middle = (grid.Shown.First + grid.Shown.Last) / 2;
+        Assert.True(middle < 118);
+        foreach (double width in (double[])[800, 1500, 1000])
+        {
+            window.Width = width;
+            Wait(150);
+            Assert.InRange((grid.Shown.First + grid.Shown.Last) / 2, middle - 12, middle + 12);
+        }
+
+        for (int i = 0; i < 3; i++)
+        {
+            grid.PictureWidth /= 1.25;
+            Wait(100);
+            Assert.InRange(middle, grid.Shown.First, grid.Shown.Last);
+        }
+
         view.Organize(false);
         Assert.Equal(120, view.Reader.CurrentPage);
     }));
@@ -1142,6 +1164,27 @@ public sealed partial class UseTests
         view.File.Undo();
         view.Reader.Tool = Tool.Select;
 
+        // A line that is open, as the first change of all. The file is written over in its place, as some programs do.
+        CloseWithoutSaving(window);
+        path = Write("Typed.pdf", Samples.Pages(["One line", "Two"]));
+        window = OpenWindow(path);
+        view = window.Current!;
+        view.Reader.Tool = Tool.Edit;
+        Until(() => view.Reader.KnowsLinesOf(0), "the lines");
+        ClickPage(view, 0, 60, 95);
+        Type(window, "Mine ");
+        Until(() => view.File.Document.IsKept, "the copy");
+        using (var over = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+            over.Write(Samples.Pages(["Something else", "that is longer", "than before"]));
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(2));
+        Look();
+        Assert.Same(view, window.Current);
+        view.Reader.EndTyping();
+        Wait(200);
+        Assert.Contains("Mine", view.File.Document.TextOf(0));
+        Assert.Contains("One", view.File.Document.TextOf(0).Replace("Mine ", ""));
+        view.File.Undo();
+
         // What somebody changed is never given up for it.
         view.File.Edit("Turn", (edit, pages) => Pages.Rotate(edit, pages[0], 90));
         File.WriteAllBytes(path, Samples.Pages(["Another one"]));
@@ -1151,6 +1194,68 @@ public sealed partial class UseTests
         Assert.True(view.File.Document.IsUnsaved);
         CloseWithoutSaving(window);
     });
+
+    [Fact]
+    public void Typing_goes_on_after_saving() => Use(() =>
+    {
+        string path = Write("Letter.pdf", new Sheet().Text(12, 60, 100, "The rent is due on the first day.").Text(12, 60, 116, "A second line of words.").Pdf());
+        With(path, (window, view) =>
+        {
+            view.Reader.Tool = Tool.Edit;
+            Until(() => view.Reader.KnowsLinesOf(0), "the lines");
+            ClickPage(view, 0, 100, 97);
+            Wait(100);
+            Press(window, PhysicalKey.End);
+            Type(window, " It is ");
+            Finish(view.SaveAsync());
+            Type(window, "paid ");
+            Until(() => !view.Reader.IsComingBack, "the box");
+            Assert.True(view.Reader.TypesWithLook);
+            Type(window, "at once.");
+            view.Reader.EndTyping();
+            Wait(300);
+            Assert.Contains("It is paid at once.", view.File.Document.TextOf(0).Replace("\r\n", " "));
+            Assert.Equal(Tool.Edit, view.Reader.Tool);
+
+            // Also words of one's own.
+            view.Reader.Tool = Tool.Text;
+            ClickPage(view, 0, 100, 300);
+            Type(window, "My own ");
+            Press(window, PhysicalKey.S, RawInputModifiers.Control);
+            Until(() => !view.Reader.IsComingBack && !view.IsBusy && view.Reader.TypesWithLook, "the box");
+            Type(window, "words");
+            view.Reader.EndTyping();
+            Wait(200);
+            Assert.Equal("My own words", Assert.Single(NotesIn(view.File.Document, 0)).Text);
+            Finish(view.SaveAsync());
+        });
+    });
+
+    [Fact]
+    public void Fields_are_copied() => Use(() => With(Write("Form.pdf", Samples.Pages(["One", "Two"])), (window, view) =>
+    {
+        view.Reader.Tool = Tool.Field;
+        view.Reader.NewField = FieldType.CheckBox;
+        ClickPage(view, 0, 100, 60);
+        Until(() => view.Reader.Chosen is not null, "the field");
+        Press(window, PhysicalKey.C, RawInputModifiers.Control);
+        for (int i = 0; i < 3; i++)
+        {
+            Press(window, PhysicalKey.V, RawInputModifiers.Control);
+            Wait(150);
+        }
+
+        var fields = view.File.Document.GetFields();
+        Assert.Equal(4, fields.Count);
+        Assert.Equal(4, fields.Select(field => field.Name).Distinct().Count());
+        Assert.All(fields, field => Assert.Equal(fields[0].Area.Left, field.Area.Left, 0.1));
+        Assert.All(fields.Zip(fields.Skip(1)), two => Assert.True(two.Second.Area.Top > two.First.Area.Bottom));
+        Click((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(0, fields[1].Area.Middle.X, fields[1].Area.Middle.Y), MouseButton.Right);
+        Wait(100);
+        Assert.Equal(["Copy field", "Paste field here", "Delete field"], view.PageMenu!.Items.OfType<System.Windows.Controls.MenuItem>().Select(item => (string)item.Header));
+        Save(window, "use-fields-copied");
+        view.PageMenu.IsOpen = false;
+    }));
 
     [Fact]
     public void A_wide_page_does_not_push_the_others_aside() => Use(() => With(Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 5).Select(i => "Page " + i)])), (window, view) =>

@@ -296,10 +296,19 @@ internal sealed class OpenFile : IDisposable
 
     private bool _isTurning;
 
+    /// <summary>Somebody begins to change something, which must have its file until it is done. See <see cref="PdfDocument.KeepAsItIs"/>.</summary>
+    public void KeepAsItIs()
+    {
+        var document = Document;
+        if (!document.IsKept)
+            _ = Task.Run(document.KeepAsItIs);
+    }
+
     public bool MayStart(Rights needs, bool onlyNotes = false)
     {
         if (!May(needs))
             return false;
+        KeepAsItIs();
         if (Document.SignatureCount == 0 || _allowsBreakingSignature || !Document.KeepsSignatures)
             return true;
         var allowed = SignedFor.FillingInAndNotes;

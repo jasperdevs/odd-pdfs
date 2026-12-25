@@ -79,9 +79,18 @@ public sealed class Playground
                 string orders = Path.Combine(Room, "do.txt");
                 if (!File.Exists(orders))
                     return;
-                foreach (string order in File.ReadAllLines(orders).Where(order => order.Trim().Length > 0))
-                    waiting.Enqueue(order.Trim());
-                File.Delete(orders);
+                try
+                {
+                    var all = File.ReadAllLines(orders);
+                    File.Delete(orders);
+                    foreach (string order in all.Where(order => order.Trim().Length > 0))
+                        waiting.Enqueue(order.Trim());
+                }
+                catch (IOException)
+                {
+                    return; // Another program looks at it right now. Without this, the clock would stop for good.
+                }
+
                 isAsked = true;
             };
             clock.Start();

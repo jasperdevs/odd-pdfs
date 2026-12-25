@@ -429,6 +429,16 @@ public sealed class ExportTests : IDisposable
     }
 
     [Fact]
+    public void Lines_to_sign_on_and_single_sentences_stay_as_they_are()
+    {
+        byte[] pdf = new Sheet().Text(9, 60, 30, "12/25/26, 2:12 AM").Text(9, 250, 30, "Agreement").Text(12, 60, 100, "Both sides can end this with a notice of two months, in writing.").Text(12, 60, 124, "The owner may visit after asking.")
+            .Text(12, 60, 148, "Noise is to be avoided.").Text(12, 60, 200, "Signature: ______________________").Text(9, 60, 770, "file:///C:/papers/agreement.html").Text(9, 520, 770, "1/1").Pdf();
+        Assert.Equal(["Both sides can end this with a notice of two months, in writing.", "The owner may visit after asking.", "Noise is to be avoided.", "Signature: ______________________"],
+            Body(Word(pdf)).Elements(W + "p").Select(TextOf).Where(text => text.Length > 0));
+        Assert.Contains("1/1", Read(pdf, ExportKind.Text, new ExportOptions { KeepHeaders = true }));
+    }
+
+    [Fact]
     public void A_hundred_pages_are_quick()
     {
         byte[] pdf = Sheet.Pdf([.. Enumerable.Range(0, 100).Select(page =>

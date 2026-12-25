@@ -67,6 +67,7 @@ internal sealed partial class Reader
                 _editable[page] = found;
                 if (_wantsLine is { } wanted && wanted.Page == page)
                     OpenWanted(wanted.At);
+                GoOnWhenKnown(page);
                 ShowCursor();
                 Redraw();
             });
@@ -401,6 +402,49 @@ internal sealed partial class Reader
     private PdfRef? _madeField;
 
     public Piece? Chosen { get; private set; }
+
+    /// <summary>A field that was copied, and where the last one of it was put. It also goes into other files.</summary>
+    private static (FieldPlace Field, int Page, RectD Last)? _copiedField;
+    public static bool HasCopiedField => _copiedField is not null;
+
+    public void CopyField()
+    {
+        if (Chosen is not { What: FieldPlace field } piece)
+            return;
+        _copiedField = (field, piece.Page, piece.Area);
+        _file.Say(Ui.T("Copied. Every time you paste, another one is put below the last."));
+    }
+
+    /// <summary>Chooses the field or picture that is there.</summary>
+    public bool ChooseAt(int page, PointD at)
+    {
+        Choose(PieceAt(page, at));
+        return Chosen is not null;
+    }
+
+    /// <summary>Makes another field like the copied one, below the last one, or where somebody asked for it.</summary>
+    public void PasteField((int Page, PointD At)? where = null)
+    {
+        if (_copiedField is not { } copied)
+            return;
+        var (field, page, last) = copied;
+        int to = where?.Page ?? (page == _current || page >= _sizes.Length ? Math.Min(page, _sizes.Length - 1) : _current);
+        var (width, height) = _sizes[to];
+        double wide = Math.Min(field.Area.Width, width), high = Math.Min(field.Area.Height, height);
+        // On another page the first one is at the same place.
+        double left = where?.At.X ?? last.Left, top = where?.At.Y ?? (to == page ? last.Bottom + Math.Max(4, 0.4 * high) : last.Top);
+        if (top + high > height)
+            (left, top) = where is null && left + 2 * wide + 8 <= width ? (left + wide + 8, field.Area.Top) : (left, height - high);
+        left = Math.Clamp(left, 0, width - wide);
+        var area = new RectD(left, top, left + wide, top + high);
+        var shape = _file.Document.View.GetShape(to);
+        PdfRef? made = null;
+        if (!_file.Edit("Paste field", (edit, pages) => made = Fields.Create(edit, pages[to], shape, field.Kind, area, field.Name, field.IsMultiline, field.Options.Count > 0 ? [.. field.Options.Select(option => option.Shown)] : null).Field) || made is null)
+            return;
+        _copiedField = (field, to, area);
+        Reveal(to, area);
+        ChooseField(made.Value);
+    }
 
     /// <summary>Something else is chosen, so the line with the choices has to show others.</summary>
     public event Action? ChoiceChanged;

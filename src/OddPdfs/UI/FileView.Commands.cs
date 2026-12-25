@@ -246,6 +246,19 @@ internal sealed partial class FileView
     /// <returns>Whether it is saved now.</returns>
     public async Task<bool> SaveAsync(bool asNew = false)
     {
+        var goOn = Reader.LeaveTypingOpen();
+        try
+        {
+            return await SaveNowAsync(asNew);
+        }
+        finally
+        {
+            goOn();
+        }
+    }
+
+    private async Task<bool> SaveNowAsync(bool asNew)
+    {
         Reader.EndTyping();
         Reader.FinishStrokes();
         // Marking all places of a word takes a moment. Without waiting, it would be saved as if nothing was marked.
@@ -556,18 +569,27 @@ internal sealed class Sources : IDisposable
     }
 
     /// <param name="staysOpen">These files are open for as long as the new one is made, so nothing is copied into memory.</param>
-    public List<PdfRef> AddTo(PdfFile.Edit edit, bool staysOpen = false)
+    /// <param name="named">Each file becomes a chapter. Those that they have come along in any case.</param>
+    public List<PdfRef> AddTo(PdfFile.Edit edit, bool staysOpen = false, bool named = false)
     {
         var pages = new List<PdfRef>();
         foreach (var file in _files)
+        {
+            int before = pages.Count, chapters = named ? Chapters.Count(edit) : 0;
+            AddPages(file);
+            if (named && pages.Count > before)
+                Chapters.Surround(edit, chapters, Path.GetFileNameWithoutExtension(file.Path), pages[before]);
+        }
+
+        return pages;
+
+        void AddPages(Source file)
         {
             if (file.Document is { } document)
                 pages.AddRange(Pages.Import(edit, staysOpen ? document.File : document.Copy(), Enumerable.Range(0, document.View.PageCount), staysOpen));
             else if (file.Picture is { } picture && Pictures.AddPage(edit, picture) is { } page)
                 pages.Add(page);
         }
-
-        return pages;
     }
 
     /// <summary>For the name of what is made of them.</summary>

@@ -78,14 +78,13 @@ internal sealed class PageGrid : Grid
                     Reveal(_current);
                 ShowBegin();
             }
+            else if (!_isPlacing && Math.Abs(_scroller.VerticalOffset - _placedAt) > 1)
+                FindBegin();
 
             _extent.InvalidateArrange();
             _sheet.InvalidateVisual();
             Ask();
         };
-        PreviewMouseWheel += (_, _) => _begin = null;
-        PreviewMouseDown += (_, _) => _begin = null;
-        PreviewKeyDown += (_, _) => _begin = null;
         _autoScroll.Tick += (_, _) => ScrollWhileDragging();
         file.Renderer.Drawn += _ => { if (_isActive && IsVisible) _sheet.InvalidateVisual(); };
         file.Changed += FileChanged;
@@ -143,6 +142,7 @@ internal sealed class PageGrid : Grid
         {
             _pictureWidth = Math.Clamp(value, 80, 420);
             Arrange();
+            ShowBegin();
             Ask();
         }
     }
@@ -299,6 +299,7 @@ internal sealed class PageGrid : Grid
         ReadSizes();
         ShowSelection();
         _extent.UpdateLayout();
+        FindBegin();
         Ask();
     }
 
@@ -310,21 +311,49 @@ internal sealed class PageGrid : Grid
     {
         if (page < 0 || page >= _sizes.Length)
             return;
-        (_cursor, _from, _current, _begin) = (page, page, page, page);
+        (_cursor, _from, _current) = (page, page, page);
+        _begin = (page, 0);
         ShowBegin();
         _sheet.InvalidateVisual();
     }
 
-    private int? _begin;
+    /// <summary>A page that stays where it is when the window or the pictures get another size, and how far it is from the middle, in rows.</summary>
+    private (int Page, double Off)? _begin;
+    private double _placedAt = -1;
+    private bool _isPlacing;
 
-    /// <summary>How many pages are in a row is only known once there is room for them. Until somebody scrolls, that page stays in the middle.</summary>
+    private void FindBegin()
+    {
+        if (_isPanel || _sizes.Length == 0 || _room.Height <= 0)
+            return;
+        double middle = _scroller.VerticalOffset + _scroller.ViewportHeight / 2;
+        double Off(int page) => ((CellOf(page).Top + CellOf(page).Bottom) / 2 - middle) / CellHeight;
+        // The page that somebody works with, when it is seen, and otherwise the row in the middle.
+        int seen = _cursor >= FirstVisible && _cursor <= LastVisible && Math.Abs(Off(_cursor)) * CellHeight < _scroller.ViewportHeight / 2 ? _cursor : Math.Clamp((int)((middle - Gap / 2) / CellHeight) * _columns, 0, _sizes.Length - 1);
+        _begin = (seen, Off(seen));
+        _placedAt = _scroller.VerticalOffset;
+    }
+
+    /// <summary>How many pages are in a row is only known once there is room for them, and changes with it.</summary>
     private void ShowBegin()
     {
-        if (_begin is not { } page || page >= _sizes.Length || _room.Height <= 0)
+        if (_isPanel || _begin is not var (page, off) || page >= _sizes.Length || _room.Height <= 0)
             return;
-        _extent.UpdateLayout();
-        var cell = CellOf(page);
-        _scroller.ScrollToVerticalOffset(Math.Max(0, (cell.Top + cell.Bottom - _scroller.ViewportHeight) / 2));
+        // With more or less room for rows, one that was at the edge would be out of sight.
+        double most = Math.Max(0, (_scroller.ViewportHeight / CellHeight - 1) / 2);
+        _isPlacing = true;
+        try
+        {
+            _extent.UpdateLayout();
+            var cell = CellOf(page);
+            _scroller.ScrollToVerticalOffset(Math.Max(0, (cell.Top + cell.Bottom - _scroller.ViewportHeight) / 2 - Math.Clamp(off, -most, most) * CellHeight));
+            _scroller.UpdateLayout();
+            _placedAt = _scroller.VerticalOffset;
+        }
+        finally
+        {
+            _isPlacing = false;
+        }
     }
 
     /// <summary>Chooses only this page, and shows it.</summary>

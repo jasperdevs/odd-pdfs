@@ -81,13 +81,28 @@ internal sealed class LinkDialog : Dialog
         Body.Children.Add(_pagePart = Labeled("Page", _page));
         _save = WindowParts.Answer("Save", () => { _isDone = true; Close(); }, does: true);
         _save.IsDefault = true;
-        _kind.SelectionChanged += (_, _) => Update();
+        _kind.SelectionChanged += (_, _) =>
+        {
+            Update();
+            // Now it is clear what comes next.
+            Dispatcher.BeginInvoke(() =>
+            {
+                var next = _kind.SelectedIndex == 0 ? _address : _page;
+                next.Focus();
+                next.SelectAll();
+            });
+        };
         _address.TextChanged += (_, _) => Update();
         _page.TextChanged += (_, _) => Update();
         var remove = link is null ? null : new ToolButton(Icons.Delete, "Remove link", null, () => { _isRemoved = true; Close(); }, showText: true);
         Build(remove, WindowParts.Answer("Cancel", Close, cancels: true), _save);
         Update();
-        Loaded += (_, _) => (_kind.SelectedIndex == 0 ? _address : _page).Focus();
+        Loaded += (_, _) =>
+        {
+            var first = _kind.SelectedIndex == 0 ? _address : _page;
+            first.Focus();
+            first.SelectAll();
+        };
     }
 
     private void Update()

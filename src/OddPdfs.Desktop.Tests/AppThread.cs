@@ -166,6 +166,13 @@ internal static class AppThread
     }
 
     /// <summary>Presses, moves through all of these places, and lets go at the last.</summary>
+    public static void Turn(FrameworkElement element, double by, Point? where = null)
+    {
+        var (top, at) = Place(element, where);
+        top.MouseWheel(at, new Avalonia.Vector(0, by));
+        Settle();
+    }
+
     public static void Drag(FrameworkElement element, params Point[] places) => Drag(element, 0, places);
 
     /// <summary>With a rest at each place, as somebody does who looks where to go.</summary>

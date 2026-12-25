@@ -83,6 +83,20 @@ public sealed class CommandTests : IDisposable
         var said = await _desk.Works("merge", a, b, picture, "-o", In("all.pdf"));
         Assert.Equal([In("all.pdf")], said.Lines);
         Assert.Equal(["one", "two", "three", ""], _desk.Texts("all.pdf"));
+
+        // Each file is a chapter, and the chapters that it had are in it.
+        await _desk.Works("add-chapter", b, "Inside", "--page", "2", "-o", In("chapters.pdf"));
+        await _desk.Works("merge", a, In("chapters.pdf"), picture, "-o", In("named.pdf"));
+        using (var made = PdfDocument.Open(In("named.pdf")))
+        {
+            var chapters = made.View.GetOutline();
+            Assert.Equal([("a", 0), ("chapters", 1), ("c", 3)], chapters.Select(chapter => (chapter.Title, chapter.Page)));
+            Assert.Equal(("Inside", 2), (Assert.Single(chapters[1].Children).Title, chapters[1].Children[0].Page));
+        }
+
+        await _desk.Works("merge", a, In("chapters.pdf"), "--no-chapters", "-o", In("plain.pdf"));
+        using (var made = PdfDocument.Open(In("plain.pdf")))
+            Assert.Equal(("Inside", 2), (Assert.Single(made.View.GetOutline()).Title, made.View.GetOutline()[0].Page));
     }
 
     /// <summary>They are read until the new one is complete, which can be long after they were opened.</summary>

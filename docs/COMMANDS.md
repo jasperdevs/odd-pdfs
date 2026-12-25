@@ -85,6 +85,7 @@ oddpdfs merge FILE...
 
 | Option | |
 |---|---|
+| `--no-chapters` | no chapter for each file. The chapters inside of them stay |
 | `-o, --output PATH` | where the result goes. - writes to a pipe |
 | `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
 | `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |

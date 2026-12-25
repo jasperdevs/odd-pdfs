@@ -42,15 +42,23 @@ internal sealed partial class FileView : Grid
     /// <summary>What a note says, beside the mouse. A click opens it.</summary>
     private void Tell(Note? note, System.Windows.Point at)
     {
-        _told.Visibility = note is null ? Visibility.Collapsed : Visibility.Visible;
         if (note is null)
+            _told.Visibility = Visibility.Collapsed;
+        else
+            Tell(note.Author, note.Text, at);
+    }
+
+    private void Tell(string who, string what, System.Windows.Point at)
+    {
+        if (what.Length == 0)
             return;
+        _told.Visibility = Visibility.Visible;
         _told.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
         _told.BorderBrush = Theme.Brush(System.Windows.Media.Color.FromArgb(90, 128, 128, 128));
         var words = new StackPanel();
-        if (note.Author.Length > 0)
-            words.Children.Add(Ui.Text(note.Author, Sizes.SmallText, quiet: true));
-        words.Children.Add(Ui.Text(note.Text));
+        if (who.Length > 0)
+            words.Children.Add(Ui.Text(who, Sizes.SmallText, quiet: true));
+        words.Children.Add(Ui.Text(what));
         _told.Child = words;
         _told.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
         double x = Math.Max(4, Math.Min(at.X + 14, Reader.ActualWidth - _told.DesiredSize.Width - 24)), y = at.Y + 18;
@@ -150,6 +158,7 @@ internal sealed partial class FileView : Grid
         Reader.Scrolls += _look.PlaceBesideSelection;
         Reader.TypedLookChanged += ShowOptions;
         Reader.NoteTold += Tell;
+        Reader.LinkTold += (link, at) => Tell("", link.Page >= 0 ? Ui.T("Page {0}", link.Page + 1) : link.Address ?? "", at);
         HookEditing();
         Reader.LinkFollowed += Follow;
         Reader.NoteWanted += WriteNote;
@@ -470,6 +479,24 @@ internal sealed partial class FileView : Grid
     {
         var menu = PageMenu = new ContextMenu { PlacementTarget = Reader.KeyTarget };
         void Add(string name, Action act, string? key = null) => menu.Items.Add(Entry(name, act, key));
+        if (Reader.Tool == Tool.Field)
+        {
+            // Here the menu is about fields, and nothing else.
+            bool isOn = Reader.ChooseAt(page, at);
+            if (isOn)
+                Add("Copy field", Reader.CopyField, "Ctrl+C");
+            if (Reader.HasCopiedField)
+                Add("Paste field here", () => Reader.PasteField((page, at)), "Ctrl+V");
+            if (isOn)
+                Add("Delete field", Reader.DeletePiece, "Del");
+            if (menu.Items.Count > 0)
+            {
+                LocalizationService.ApplyTo(menu);
+                menu.IsOpen = true;
+                return;
+            }
+        }
+
         if (Reader.HasSelection)
         {
             Add("Copy", () => _ = Reader.CopyAsync(), "Ctrl+C");
@@ -567,6 +594,7 @@ internal sealed partial class FileView : Grid
         if (_isWriting)
             return;
         _isWriting = true;
+        File.KeepAsItIs();
         var (text, isGone) = NoteDialog.Ask(Owner, note);
         _isWriting = false;
         if (isGone && note is not null)

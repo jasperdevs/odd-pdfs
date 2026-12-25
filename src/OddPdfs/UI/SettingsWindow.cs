@@ -235,6 +235,10 @@ internal sealed class SettingsWindow : Window
         LocalizationService.ApplyTo(this);
         WindowReveal.ShowWhenDrawn(this);
         UiScale.ApplyToWindow(this, layout, scaleWindowBounds: true);
+        // The list with the sizes closes first.
+        void Resize(double scale) => Dispatcher.BeginInvoke(() => UiScale.ApplyToWindow(this, layout, scaleWindowBounds: true));
+        UiScale.Changed += Resize;
+        Closed += (_, _) => UiScale.Changed -= Resize;
         OddSnapWindowChrome.BlendTitleBar(this);
         PreviewKeyDown += (_, e) =>
         {

@@ -9,7 +9,7 @@ internal static class Copied
     private static string Line(params IEnumerable<string> words) => Quoting.Line(PdfCommands.Name, words);
     private static string NameOf(string file) => Path.GetFileNameWithoutExtension(file);
 
-    public static string Merge(IEnumerable<string> files) => Line(["merge", .. files, "-o", "merged.pdf"]);
+    public static string Merge(IEnumerable<string> files, bool named = true) => Line(["merge", .. files, .. named ? (string[])[] : ["--no-chapters"], "-o", "merged.pdf"]);
 
     /// <param name="way">As in the dialog: every page, every few pages, ranges, or chapters.</param>
     public static string Split(string file, int way, string number, string ranges) => Line(["split", file, .. way switch
