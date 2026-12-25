@@ -48,8 +48,9 @@ public sealed class Playground
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 if (UI.MainWindow.All.Count == 0)
                 {
-                    File.WriteAllText(Path.Combine(Room, "done.txt"), "The app was closed.");
-                    frame.Continue = false;
+                    // As when somebody starts it again.
+                    Said.Add("[The app was closed, and started again.]");
+                    new UI.MainWindow { Width = 1180, Height = 780 }.Show();
                     return;
                 }
 
@@ -171,6 +172,9 @@ public sealed class Playground
                     break;
                 case "size":
                     (Windows[0].Width, Windows[0].Height) = (numbers[0], numbers[1]);
+                    break;
+                case "close":
+                    Windows[0].Close();
                     break;
                 case "look":
                     break;

@@ -169,6 +169,20 @@ public sealed class ExportTests : IDisposable
         }
     }
 
+    /// <summary>The bullet of the last line before two columns is not the first thing in the left one.</summary>
+    [Fact]
+    public void A_list_above_two_columns_keeps_its_bullets()
+    {
+        var sheet = new Sheet();
+        for (int i = 0; i < 3; i++)
+            sheet.Text(10, 78, 100 + i * 15, "\\225").Text(10, 86, 100 + i * 15, $"Item {(char)('a' + i)} has enough words in it to go over the middle of the page, and on.");
+        for (int i = 0; i < 8; i++)
+            sheet.Text(10, 60, 180 + i * 13, $"left {(char)('a' + i)} with words that fill the column").Text(10, 320, 180 + i * 13, $"right {(char)('a' + i)} with words that fill the column");
+        string text = Read(sheet.Pdf(), ExportKind.Markdown);
+        Assert.Equal(3, text.Split('\n').Count(line => line.StartsWith("- Item", StringComparison.Ordinal)));
+        Assert.DoesNotContain("\u2022", text);
+    }
+
     private static byte[] Book(int pages = 6) => Sheet.Pdf([.. Enumerable.Range(1, pages).Select(page => new Sheet()
         .Text(8, 60, 30, "The big book of flats").Text(8, 290, 815, $"{page}")
         .Text(11, 60, 100, $"This is what stands on page number {(char)('A' + page - 1)}, and it ends here."))]);

@@ -168,17 +168,19 @@ internal static class Columns
         {
             double x = place * 3;
             var (left, right) = (new List<Item>(), new List<Item>());
-            double top = double.NaN;
+            double full = double.MinValue;
             foreach (var item in ordered)
             {
                 if (item.Area.Left < x && item.Area.Right > x)
                 {
                     End(item.Area.Top);
+                    full = item.Area.Bottom;
                     continue;
                 }
 
-                if (left.Count + right.Count == 0)
-                    top = item.Area.Top;
+                // The bullet of a line that goes over both columns, for one, belongs to that line.
+                if (item.Area.Middle.Y < full)
+                    continue;
                 (item.Area.Middle.X < x ? left : right).Add(item);
             }
 
