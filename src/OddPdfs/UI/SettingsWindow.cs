@@ -274,6 +274,7 @@ internal sealed class SettingsWindow : Window
     {
         Add(SettingRows.Card(Icons.Globe, "Website", "", Link("Open", AppIdentity.Website)));
         Add(SettingRows.Card(Icons.Bug, "Report a bug or ask for something", "On GitHub. Don't attach files with anything private in them.", Link("Open", AppIdentity.Issues)));
+        Add(SettingRows.Card(Icons.Chat, "Discord", "Ask, or say what you think. One server for all Odd apps.", Link("Open", AppIdentity.Discord)));
         Add(SettingRows.Card(Icons.Heart, "Support it", "OddPDFs is free and stays free.", Link("Open", AppIdentity.Website + "donate/")));
         Add(SettingRows.Card(Icons.Folder, "Log of problems", "What went wrong, without names or contents of your files.", Do("Show", () =>
         {
