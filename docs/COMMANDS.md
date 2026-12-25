@@ -1147,3 +1147,5 @@ One object on each line. These names stay as they are. New ones may come.
 | an area | `left`, `top`, `width`, `height` |
 
 Pages and numbers count from 1. Places are in points from the top left of the page, and 72 points are an inch. Sizes of files are in bytes.
+
+Windows PowerShell 5.1 changes a file on its way through a pipe. PowerShell 7.4 and newer, the Command Prompt, and every other shell leave it as it is.

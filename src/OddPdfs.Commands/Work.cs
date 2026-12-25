@@ -191,7 +191,11 @@ internal sealed class Work(Run run, Host host)
         if (output == "-")
             return many ? throw new Mistake("Only one file can go into the pipe.") : "-";
         if (!many && !IsFolder(output))
-            return Path.GetFullPath(output);
+        {
+            string one = Path.GetFullPath(output);
+            return Directory.Exists(Path.GetDirectoryName(one)) ? one : throw new Mistake($"There is no folder {Path.GetDirectoryName(one)}.");
+        }
+
         if (File.Exists(output))
             throw new Mistake($"Several files need a folder, and {output} is a file.");
         if (!run.Has(Option.DryRun))

@@ -140,8 +140,9 @@ public static partial class PdfCommands
     private static Task ChangeSettings(Run run, Host host)
     {
         var settings = SettingsFile.Load(host.SettingsPath);
-        settings.UseInTerminal ??= !host.IsPortable;
-        SettingResult About(SettingName setting) => new(setting.Name, setting.Get(settings), setting.Title, setting.Choices);
+        // Until somebody decides this, it depends on the copy. That stays so: only a decision is written down.
+        string ValueOf(SettingName setting) => setting.Name == SettingNames.InTerminal && settings.UseInTerminal is null ? host.IsInTerminal() ? "on" : "off" : setting.Get(settings);
+        SettingResult About(SettingName setting) => new(setting.Name, ValueOf(setting), setting.Title, setting.Choices);
         if (run.Words.Count == 0)
         {
             foreach (var each in SettingNames.All)

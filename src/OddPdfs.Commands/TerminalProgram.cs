@@ -41,6 +41,7 @@ public static partial class TerminalProgram
             AskApp = app is not null && OperatingSystem.IsWindows() ? words => Task.Run(() => StartApp(app, words)) : null,
             OpenWindow = app is null ? null : files => OpenApp(app, files),
             TellWindow = what => RunningWindow.IsOpen(data) && RunningWindow.Tell(data, what),
+            IsInTerminal = () => app is not null && !isPortable && !isTest,
             IsWindowOpen = () => RunningWindow.IsOpen(data),
             UseInTerminal = app is null || isTest ? null : on =>
             {

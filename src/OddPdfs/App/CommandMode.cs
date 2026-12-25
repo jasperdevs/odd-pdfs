@@ -18,6 +18,9 @@ internal static partial class CommandMode
     /// <summary>For tests and scripts: everything behind it is a command.</summary>
     private const string Switch = "--terminal";
 
+    /// <summary>Says to the app that it is started for its window, even when somebody gave it the name of the command.</summary>
+    private const string Window = "ODDPDFS_WINDOW";
+
     /// <returns>What was typed, or null when the window is wanted.</returns>
     public static string[]? WordsOf(string[] args)
     {
@@ -58,6 +61,7 @@ internal static partial class CommandMode
             IsPortable = AppStoragePaths.IsPortable,
             OpenWindow = OpenWindow,
             TellWindow = what => RunningWindow.IsOpen(data) && RunningWindow.Tell(data, what),
+            IsInTerminal = () => InTerminal.IsOn,
             IsWindowOpen = () => RunningWindow.IsOpen(data),
             UseInTerminal = InTerminal.IsPossible ? InTerminal.Set : null,
         }).GetAwaiter().GetResult();
@@ -66,7 +70,7 @@ internal static partial class CommandMode
     /// <summary>Whether it was started by the name of the command. Never on Windows, where that is a program of its own.</summary>
     private static bool IsCalledSo()
     {
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable(Window) is not null)
             return false;
         // An AppImage starts what is in it with another name, and says here how it was called itself.
         string? name = Environment.GetEnvironmentVariable("APPIMAGE") is { Length: > 0 } ? Environment.GetEnvironmentVariable("ARGV0") : FirstWord();
@@ -103,6 +107,8 @@ internal static partial class CommandMode
             : new ProcessStartInfo("/bin/sh") { ArgumentList = { "-c", "nohup \"$0\" \"$@\" < /dev/null > /dev/null 2>&1 &", program } };
         foreach (string file in files)
             start.ArgumentList.Add(file);
+        if (!start.UseShellExecute)
+            start.Environment[Window] = "1";
         using var process = Process.Start(start);
         if (!OperatingSystem.IsWindows())
             process?.WaitForExit(10_000);
@@ -129,7 +135,10 @@ internal static class InTerminal
         }
     }
 
-    public static bool IsPossible => Program is not null;
+    /// <summary>For tests: takes the place of the path of this computer, which no test may change.</summary>
+    internal static Func<bool, string?>? Instead { get; set; }
+
+    public static bool IsPossible => Instead is not null || Program is not null;
 
     /// <summary>What Settings shows. Until somebody decides, an installed copy does it and a portable one doesn't.</summary>
     public static bool IsOn => IsPossible && (SettingsStore.Now.UseInTerminal ?? !AppStoragePaths.IsPortable && !NeedsProfile);
@@ -156,6 +165,8 @@ internal static class InTerminal
     /// <returns>What to know about it.</returns>
     public static string? Set(bool on)
     {
+        if (Instead is { } instead)
+            return instead(on);
         if (Program is not { } program)
             return null;
         if (!on)
@@ -178,7 +189,7 @@ internal static class InTerminal
     public static void Refresh()
     {
         // On a Mac somebody is asked first, because a file of theirs changes.
-        if (OperatingSystem.IsWindows() || !IsOn || NeedsProfile)
+        if (OperatingSystem.IsWindows() || Program is null || !IsOn || NeedsProfile)
             return;
         try
         {

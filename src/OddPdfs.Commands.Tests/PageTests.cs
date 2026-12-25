@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Odd.Commands;
 using OddPdfs.Commands;
@@ -32,7 +33,7 @@ public sealed partial class PageTests
         var text = new System.Text.StringBuilder("## Passwords\n\nA password is never a part of the command, because others on the same computer could read it there. It comes from a file with `--password-file`, from the pipe with `--password-file -`, or from the variable `ODDPDFS_PASSWORD`. For a new password it is `--new-password-file` and `ODDPDFS_NEW_PASSWORD`. In a terminal, `oddpdfs` asks for it.\n\n## What --json writes\n\nOne object on each line. These names stay as they are. New ones may come.\n\n| Command | Names |\n| --- | --- |\n");
         foreach (var (commands, type) in results)
             text.Append($"| {commands} | {string.Join(", ", type.GetProperties().Select(property => $"`{char.ToLowerInvariant(property.Name[0])}{property.Name[1..]}`"))} |\n");
-        return text + "\nPages and numbers count from 1. Places are in points from the top left of the page, and 72 points are an inch. Sizes of files are in bytes.\n";
+        return text + "\nPages and numbers count from 1. Places are in points from the top left of the page, and 72 points are an inch. Sizes of files are in bytes.\n\nWindows PowerShell 5.1 changes a file on its way through a pipe. PowerShell 7.4 and newer, the Command Prompt, and every other shell leave it as it is.\n";
     }
 
     [Fact]
@@ -53,6 +54,25 @@ public sealed partial class PageTests
     {
         string tests = File.ReadAllText(Path.Combine(Root, "src", "OddPdfs.Commands.Tests", "CommandTests.cs"));
         Assert.Empty(Program.Commands.Where(command => !tests.Contains($"\"{command.Name}\"")).Select(command => command.Name));
+    }
+
+    /// <summary>The commands on the website and in the README, tried with files of these names.</summary>
+    [Fact]
+    public async Task The_website_and_the_readme_show_commands_that_work()
+    {
+        string readme = File.ReadAllText(Path.Combine(Root, "README.md"));
+        foreach (var command in JsonDocument.Parse(File.ReadAllText(Path.Combine(Root, "site", "src", "data", "commands.json"))).RootElement.EnumerateArray())
+        {
+            using var desk = new Desk();
+            foreach (string name in new[] { "contract.pdf", "annex.pdf", "letter.pdf" })
+                desk.Pages(name, "The invoice of Jane Doe");
+            desk.Environment["ODDPDFS_NEW_PASSWORD"] = "open sesame";
+            string line = command.GetProperty("line").GetString()!;
+            Assert.Contains($"\n{line}\n", readme.ReplaceLineEndings("\n"));
+            var typed = Word().Matches(line).Select(match => match.Value.Trim('"')).ToList();
+            Assert.Equal("oddpdfs", typed[0]);
+            await desk.Works([.. typed.Skip(1).Select(word => word.Contains(".pdf") || word.EndsWith('/') ? desk.In(word) : word)]);
+        }
     }
 
     /// <summary>
@@ -87,6 +107,9 @@ public sealed partial class PageTests
 
     [GeneratedRegex("""(?:\bEntry|\bAdd|ToolButton|\bCard)\((?:(?:Icons\.\w+|null), )?(?:Ui\.)?(?:T\()?"([A-Z][^"]+)"|\bAddTool\(Tool\.\w+, Icons\.\w+, "([^"]+)"|\(Tool\.\w+, Icons\.\w+, "([^"]+)"\)""")]
     private static partial Regex Label();
+
+    [GeneratedRegex("\"[^\"]+\"|\\S+")]
+    private static partial Regex Word();
 
     [GeneratedRegex("`oddpdfs ([a-z-]+)")]
     private static partial Regex Typed();

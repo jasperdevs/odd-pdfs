@@ -219,7 +219,7 @@ public partial class App : Application
     }
 
     /// <summary>The command changed a setting. This window would write its own over it, so it takes it instead.</summary>
-    private static void TakeSetting(string name, string value)
+    internal static void TakeSetting(string name, string value)
     {
         var settings = SettingsStore.Now;
         if (SettingNames.Find(name) is not { } setting || !SettingNames.Set(settings, setting, value))

@@ -379,6 +379,10 @@ public sealed class CommandTests : IDisposable
         Assert.Equal(["one", "two"], _desk.Texts("a.pdf"));
         Assert.Equal(0, (await _desk.Do(["delete", a, "--pages", "1", "-o", a], answers: "y\n")).Code);
         Assert.Equal(["two"], _desk.Texts("a.pdf"));
+        // The file is there, and only the folder for the result isn't.
+        var said = await _desk.Do(["turn", a, "-o", In(Path.Combine("none", "b.pdf"))]);
+        Assert.Equal(2, said.Code);
+        Assert.Contains("There is no folder", said.Error);
     }
 
     [Fact]

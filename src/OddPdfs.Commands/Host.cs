@@ -69,6 +69,9 @@ public sealed class Host
     /// <summary>Puts the command on the path of this person, or takes it off. Gives something to say, or null. Null when this copy can't.</summary>
     public Func<bool, string?>? UseInTerminal { get; init; }
 
+    /// <summary>Whether the command is on the path as long as nobody decided that.</summary>
+    public Func<bool> IsInTerminal { get; init; } = () => false;
+
     /// <summary>Asks for a password without showing it. Null when nobody could answer.</summary>
     public Func<string, string?>? AskPassword { get; set; }
     public Func<string, string?> Environment { get; init; } = System.Environment.GetEnvironmentVariable;
