@@ -61,7 +61,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Page numbers | `oddpdfs page-numbers`, with `{page}`, `{pages}`, `{date}`, and `{file}` in the text |
 | Header and footer | `oddpdfs header-footer` |
 | Watermark, A picture, Draft | `oddpdfs watermark` |
-| Take it off again | `--remove` in the three commands above |
+| Take it off again | `--remove`, such as in `oddpdfs watermark --remove`. The other two have it as well. |
 | Several pages on a sheet | `oddpdfs sheets`, with `--booklet` for one to fold |
 | Word document, Tables for a spreadsheet, Text, Markdown | `oddpdfs export`, which knows the kind from the name you give with `-o` |
 | Copy as a table | `oddpdfs export` with a name that ends with `.csv` |

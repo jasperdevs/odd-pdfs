@@ -18,7 +18,7 @@ internal sealed partial class MainWindow
         var others = All.SelectMany(window => window.Views).Where(other => other != view && !other.IsBusy).ToList();
         if (others.Count == 0)
             return FileView.Entry("Compare with another file...", () => _ = CompareAsync(view));
-        var entries = others.Take(12).Select(other => (MenuItem?)FileView.Entry(other.File.Title, () => _ = CompareAsync(view, other))).ToList();
+        var entries = others.Take(12).Select(other => (MenuItem?)NamedLike(other.File.Title, () => _ = CompareAsync(view, other))).ToList();
         return Submenu("Compare with", [.. entries, null, FileView.Entry("Another file...", () => _ = CompareAsync(view))]);
     }
 

@@ -46,7 +46,7 @@ internal static class AppThread
         };
     }
 
-    public static void Run(Action test)
+    public static void Run(Action test, double minutes = 3)
     {
         Exception? problem = null;
         using var done = new ManualResetEventSlim();
@@ -69,7 +69,7 @@ internal static class AppThread
                 done.Set();
             }
         });
-        if (!done.Wait(TimeSpan.FromMinutes(3)))
+        if (!done.Wait(TimeSpan.FromMinutes(minutes)))
             throw new TimeoutException("The window did not finish.");
         if (problem is not null)
             ExceptionDispatchInfo.Throw(problem);

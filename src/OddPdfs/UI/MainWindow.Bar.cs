@@ -264,6 +264,17 @@ internal sealed partial class MainWindow
         Open(menu);
     }
 
+    /// <summary>The name of a file in a menu, where Windows takes an underline for the sign of a key.</summary>
+    private static MenuItem NamedLike(string file, Action act)
+    {
+        var item = FileView.Entry("", act);
+#if WINDOWS
+        file = file.Replace("_", "__");
+#endif
+        item.Header = file;
+        return item;
+    }
+
     /// <summary>Entries of a menu, with a line where there is null.</summary>
     private static MenuItem Submenu(string name, IEnumerable<MenuItem?> entries)
     {
@@ -302,6 +313,9 @@ internal sealed partial class MainWindow
             return;
         var menu = Menu(_more);
         void Add(string name, Action act, string? key = null) => menu.Items.Add(FileView.Entry(name, act, key));
+        var recent = SettingsStore.Now.Recent.Where(file => !All.Any(window => window.Views.Any(open => open.File.Document.Path is { } path && SettingsStore.IsSame(path, file.Path)))).Take(10).ToList();
+        if (recent.Count > 0)
+            menu.Items.Add(Submenu("Open recent", recent.Select(file => (MenuItem?)NamedLike(Path.GetFileName(file.Path), () => _ = OpenAsync([file.Path])))));
         Add("Save as...", () => _ = view.SaveAsync(asNew: true), "Ctrl+Shift+S");
         menu.Items.Add(Submenu("Export",
         [
