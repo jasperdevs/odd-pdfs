@@ -1,0 +1,175 @@
+using System.Text;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+
+namespace OddPdfs.Engine.Tests;
+
+public class ReadingTests
+{
+    [Fact]
+    public void ReadsTextAndSize()
+    {
+        using var document = Samples.Open(Samples.Pages("Hello there", "Second"));
+        Assert.Equal(["Hello there", "Second"], document.Texts());
+        Assert.Equal((400, 300), document.View.GetSize(0));
+        // The text stands 100 below the upper edge.
+        var area = document.View.GetText(0).Areas[0];
+        Assert.InRange(area.Bottom, 98, 108);
+        Assert.InRange(area.Left, 38, 42);
+    }
+
+    [Theory]
+    [InlineData(0, 400, 300)]
+    [InlineData(90, 300, 400)]
+    [InlineData(180, 400, 300)]
+    [InlineData(270, 300, 400)]
+    public void KnowsWhereThingsAreOnTurnedPages(int degrees, double width, double height)
+    {
+        using var document = Samples.Open(Samples.Turned(degrees));
+        var shape = document.View.GetShape(0);
+        Assert.Equal((width, height, degrees), (shape.Width, shape.Height, shape.Rotation));
+        foreach (var point in (PointD[])[new(0, 0), new(100, 50), new(width, height)])
+        {
+            var back = shape.ToView(shape.ToFile(point));
+            Assert.Equal((point.X, point.Y), (Math.Round(back.X, 6), Math.Round(back.Y, 6)));
+        }
+
+        // Where the letters are said to be is where the ink is.
+        var text = document.View.GetText(0);
+        Assert.Equal("Turned", text.Text.Trim());
+        var area = text.Areas[0].Union(text.Areas[5]);
+        int inside = document.InkIn(0, area.Grow(1)), all = document.InkIn(0, new RectD(0, 0, width, height));
+        Assert.True(all > 200);
+        Assert.Equal(all, inside);
+    }
+
+    [Fact]
+    public void FindsTextWhateverItsCaseAndAccents()
+    {
+        var text = new PageText("Das Caf\u00E9 ist na-\r\nt\u00FCrlich ge\u00F6ffnet", new RectD[36]);
+        Assert.Equal((4, 4), Assert.Single(text.Find("cafe")));
+        Assert.Single(text.Find("nat\u00FCrlich"));
+        Assert.Single(text.Find("IST  NATURLICH"));
+        Assert.Empty(text.Find("caf", wholeWords: true));
+        Assert.Empty(text.Find(" "));
+    }
+
+    [Fact]
+    public void FollowsLinksAndOutline()
+    {
+        using var document = Samples.Open(Samples.Pdf(
+        [
+            "<</Type/Catalog/Pages 2 0 R/Outlines 6 0 R>>",
+            "<</Type/Pages/Count 2/Kids[3 0 R 4 0 R]/MediaBox[0 0 400 300]>>",
+            "<</Type/Page/Parent 2 0 R/Annots[<</Type/Annot/Subtype/Link/Rect[10 10 60 30]/Dest[4 0 R/XYZ 0 200 0]>><</Type/Annot/Subtype/Link/Rect[100 10 160 30]/A<</S/URI/URI(https://example.com/a)>>>><</Type/Annot/Subtype/Link/Rect[200 10 260 30]/A<</S/Launch/F(calc.exe)>>>>]>>",
+            "<</Type/Page/Parent 2 0 R>>",
+            "null",
+            "<</Type/Outlines/First 7 0 R/Last 7 0 R/Count 1>>",
+            // It says that it comes after itself.
+            "<</Title(Chapter)/Parent 6 0 R/Dest[4 0 R/Fit]/Next 7 0 R/First 8 0 R/Last 8 0 R>>",
+            "<</Title<FEFF6F225B57>/Parent 7 0 R/Dest[3 0 R/Fit]>>"
+        ]));
+        var links = document.View.GetLinks(0);
+        Assert.Equal(2, links.Count);
+        Assert.Equal((1, 100), (links[0].Page, links[0].Y));
+        Assert.Equal("https://example.com/a", links[1].Address);
+        Assert.Equal(new RectD(10, 270, 60, 290), links[0].Area);
+        var chapter = Assert.Single(document.View.GetOutline());
+        Assert.Equal(("Chapter", 1), (chapter.Title, chapter.Page));
+        Assert.Equal("\u6F22\u5B57", Assert.Single(chapter.Children).Title);
+    }
+
+    [Fact]
+    public void RepairsAFileWithoutATable()
+    {
+        var broken = Samples.Pdf(["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>"], withTable: false);
+        Assert.Throws<PdfFormatException>(() => PdfFile.Load(new MemorySource(broken)));
+        using var document = Samples.Open(broken);
+        document.Change("Turn", edit => Editing.Pages.Rotate(edit, document.PageList[0], 90));
+        Assert.Equal((100, 200), document.View.GetSize(0));
+        using var again = Samples.Open(document.Bytes());
+        Assert.Equal((100, 200), again.View.GetSize(0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RescuesWhatIsLeftOfHalfAFile(bool packed)
+    {
+        var data = Samples.Pages("One", "Two", "Three");
+        if (packed)
+            data = PdfWriter.ToBytes(PdfFile.Load(new MemorySource(data)));
+        // In the middle of the last page's text, or of the table.
+        int end = packed ? data.AsSpan().LastIndexOf("/XRef"u8) : data.AsSpan().IndexOf("(Three)"u8);
+        using var document = Samples.Open(data[..end]);
+        Assert.Equal(["One", "Two"], document.Texts()[..2]);
+        document.Change("Turn", edit => Editing.Pages.Rotate(edit, document.PageList[0], 90));
+        using var again = Samples.Open(document.Bytes());
+        Assert.Equal(3, again.View.PageCount);
+    }
+
+    [Fact]
+    public void RepairsAWrongTable()
+    {
+        // As after a mail program that changed the ends of the lines.
+        var text = Encoding.Latin1.GetString(Samples.Pages("One", "Two")).Replace("%PDF-1.6\n", "%PDF-1.6\r\n\r\n");
+        using var document = Samples.Open(Encoding.Latin1.GetBytes(text));
+        document.Change("Delete", edit => Editing.Pages.Set(edit, [document.PageList[1]]));
+        Assert.Equal(["Two"], document.Texts());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("This is no PDF at all.")]
+    [InlineData("%PDF-1.7\n%%EOF")]
+    public void SaysWhenAFileIsNoPdf(string content) =>
+        Assert.Throws<PdfFormatException>(() => Samples.Open(Encoding.ASCII.GetBytes(content)));
+
+    [Fact]
+    public void NeverCrashesOnBrokenFiles()
+    {
+        var random = new Random(7);
+        byte[][] files = [Samples.Pages("One", "Two"), Samples.Form(), Samples.Secrets(), PdfWriter.ToBytes(PdfFile.Load(new MemorySource(Samples.Form())))];
+        for (int i = 0; i < 400; i++)
+        {
+            var data = (byte[])files[i % files.Length].Clone();
+            for (int k = random.Next(1, 12); k > 0; k--)
+                data[random.Next(data.Length)] = (byte)random.Next(256);
+            if (i % 5 == 0)
+                data = data[..random.Next(1, data.Length)];
+            try
+            {
+                using var document = Samples.Open(data);
+                document.View.GetText(0);
+                document.View.DrawPage(0, 0.5);
+                document.GetFields();
+                document.Change("Turn", edit => Editing.Pages.Rotate(edit, document.PageList[0], 90));
+                document.Bytes();
+            }
+            catch (Exception ex) when (ex is PdfFormatException or PasswordNeededException)
+            {
+                // Saying that it can't be read is fine.
+            }
+        }
+    }
+
+    [Fact]
+    public void StopsDrawingWhenAsked()
+    {
+        using var document = Samples.Open(Samples.Pages("One"));
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        Assert.False(document.View.Draw(0, 1, 0, 0, 400, 300, new byte[400 * 300 * 4], stop: stop));
+    }
+
+    [Fact]
+    public void DrawsAPartLikeTheWhole()
+    {
+        using var document = Samples.Open(Samples.Pages("Hello there"));
+        var whole = document.View.DrawPage(0, 2);
+        var part = new byte[200 * 100 * 4];
+        Assert.True(document.View.Draw(0, 2, 60, 150, 200, 100, part));
+        for (int y = 0; y < 100; y++)
+            Assert.True(whole.Pixels.AsSpan(((y + 150) * whole.Width + 60) * 4, 800).SequenceEqual(part.AsSpan(y * 800, 800)), $"Line {y}");
+    }
+}

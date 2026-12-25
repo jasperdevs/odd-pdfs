@@ -1,0 +1,414 @@
+using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+
+namespace OddPdfs.Engine;
+
+/// <summary>Somebody else changed the file since it was opened here.</summary>
+public sealed class FileChangedException() : IOException("The file was changed by another program.");
+
+/// <param name="Open">Needed to open the file. Empty when it only says what may not be done with it.</param>
+/// <param name="Owner">Needed for everything else, or null when it is the same.</param>
+public sealed record PasswordLock(string Open, string? Owner, int Permissions = -4);
+
+/// <summary>
+/// A PDF that is open: how it looks, and everything that can be done with it. The file itself stays as it is until it is saved.
+/// </summary>
+public sealed class PdfDocument : IDisposable
+{
+    private sealed record Moment(string Name, PdfFile.State State, PasswordLock? Lock, bool OnlyNotes, bool IsFinal);
+
+    private readonly System.Threading.Lock _gate = new();
+    private IByteSource _source;
+    private PdfFile? _file;
+    private readonly List<Moment> _moments = [];
+    private int _now, _saved;
+    private (long Length, DateTime Written)? _onDisk;
+    private bool _isRepaired;
+
+    /// <summary>Where it is, or null when it was never saved.</summary>
+    public string? Path { get; private set; }
+    public PdfView View { get; private set; }
+
+    /// <summary>What may be done with it. A password for everything gives all of them.</summary>
+    public Rights Rights { get; private set; }
+
+    /// <summary>How many digital signatures it has. Every change but notes and filling in makes them worthless.</summary>
+    public int SignatureCount { get; private set; }
+
+    /// <summary>The way it will be locked when it is saved, or null.</summary>
+    public PasswordLock? Lock { get; private set; }
+
+    /// <summary>After every change, on the thread that made it. The old <see cref="View"/> is closed.</summary>
+    public event Action? Changed;
+
+    private PdfDocument(IByteSource source, string? path, PdfView view)
+    {
+        (_source, Path, View) = (source, path, view);
+        Rights = view.Rights;
+        SignatureCount = view.SignatureCount;
+    }
+
+    /// <exception cref="PasswordNeededException" />
+    /// <exception cref="PdfFormatException" />
+    /// <exception cref="IOException" />
+    public static PdfDocument Open(string path, string? password = null)
+    {
+        path = System.IO.Path.GetFullPath(path);
+        var info = new FileInfo(path);
+        var source = new FileSource(path);
+        try
+        {
+            var document = Open(source, path, password);
+            document._onDisk = (info.Length, info.LastWriteTimeUtc);
+            return document;
+        }
+        catch
+        {
+            source.Dispose();
+            throw;
+        }
+    }
+
+    public static PdfDocument Open(IByteSource source, string? path = null, string? password = null)
+    {
+        PdfView view;
+        bool isRescued = false;
+        try
+        {
+            view = new PdfView(source, password);
+        }
+        catch (PdfFormatException)
+        {
+            if (Rescue.Repair(source) is not { } rescued)
+                throw;
+            view = new PdfView(rescued);
+            source.Dispose();
+            (source, isRescued) = (rescued, true);
+        }
+
+        var document = new PdfDocument(source, path, view) { _isRepaired = isRescued };
+        if (view.IsLocked)
+            document.Lock = new PasswordLock(password ?? "", null, view.Rights == Rights.All ? -4 : ToBits(view.Rights));
+        return document;
+    }
+
+    /// <summary>A new file made of pictures and other PDFs, in this order.</summary>
+    public static PdfDocument Create(Action<PdfFile.Edit, List<PdfRef>> fill)
+    {
+        var file = PdfFile.Create();
+        var edit = file.Begin();
+        var pages = new List<PdfRef>();
+        fill(edit, pages);
+        if (pages.Count == 0)
+            throw new PdfFormatException("The file has no pages.");
+        Pages.Set(edit, pages);
+        edit.Commit();
+        var document = Open(new MemorySource(PdfWriter.ToBytes(file)));
+        document._saved = -1;
+        return document;
+    }
+
+    private static int ToBits(Rights rights)
+    {
+        int bits = -4 & ~(1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 8 | 1 << 10 | 1 << 11);
+        void If(Rights right, params int[] places) => bits |= rights.HasFlag(right) ? places.Sum(place => 1 << place - 1) : 0;
+        If(Rights.Print, 3, 12);
+        If(Rights.Change, 4);
+        If(Rights.Copy, 5);
+        If(Rights.Annotate, 6);
+        If(Rights.FillForms, 9);
+        If(Rights.Arrange, 11);
+        return bits;
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            View.Dispose();
+            _source.Dispose();
+        }
+    }
+
+    // What is in it
+
+    /// <summary>What it consists of. The first time this takes a moment, for a large file.</summary>
+    public PdfFile File
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_file is not null)
+                    return _file;
+                try
+                {
+                    _file = PdfFile.Load(_source);
+                    if (Pages.List(_file).Count != View.PageCount)
+                        throw new PdfFormatException("The pages are not in order.");
+                }
+                catch (PdfFormatException)
+                {
+                    // Locked, or broken in a way that PDFium can live with.
+                    var clean = Clean(View, _source.Length);
+                    var file = PdfFile.Load(clean);
+                    var view = new PdfView(clean);
+                    if (Pages.List(file).Count != view.PageCount)
+                    {
+                        view.Dispose();
+                        throw new PdfFormatException("The file is too broken to change.");
+                    }
+
+                    _file = file;
+                    View.Dispose();
+                    _source.Dispose();
+                    (_source, View, _isRepaired) = (clean, view, true);
+                }
+
+                _moments.Add(new Moment("", _file.Current, Lock, true, false));
+                return _file;
+            }
+        }
+    }
+
+    private static IByteSource Clean(PdfView view, long length)
+    {
+        if (length < 200_000_000)
+        {
+            using var output = new MemoryStream();
+            view.WriteClean(output);
+            return new MemorySource(output.ToArray());
+        }
+
+        return TemporaryFile.Write(view.WriteClean);
+    }
+
+    public IReadOnlyList<PdfRef> PageList => Pages.List(File);
+    public IReadOnlyList<FieldPlace> GetFields() => View.HasForm ? Fields.List(File, PageList, View.GetShape) : [];
+    public IReadOnlyList<Note> GetNotes(int page) => Notes.List(File, PageList, page, View.GetShape(page));
+
+    /// <summary>The file as it is now, on its own, for working on it elsewhere.</summary>
+    public PdfFile Copy()
+    {
+        lock (_gate)
+            return PdfFile.Load(File.IsChanged ? new JoinedSource(_source, PdfWriter.WriteChanges(File)) : _source);
+    }
+
+    // Changing it
+
+    public bool CanUndo => _now > 0;
+    public bool CanRedo => _now < _moments.Count - 1;
+    public string UndoName => CanUndo ? _moments[_now].Name : "";
+    public string RedoName => CanRedo ? _moments[_now + 1].Name : "";
+    public bool IsUnsaved => _now != _saved;
+
+    /// <summary>Whether a digital signature in it is still good after what was done so far.</summary>
+    public bool KeepsSignatures => !_isRepaired && Lock == (_moments.Count > 0 ? _moments[0].Lock : Lock) && _moments.Take(_now + 1).All(moment => moment.OnlyNotes);
+
+    /// <param name="name">For the undo button.</param>
+    /// <param name="onlyNotes">It adds notes or fills in a form, which a digital signature allows.</param>
+    /// <param name="isFinal">Once it is saved, there is no way back, not even with undo.</param>
+    public void Change(string name, Action<PdfFile.Edit> change, bool onlyNotes = false, bool isFinal = false)
+    {
+        lock (_gate)
+        {
+            var file = File;
+            var before = file.Current;
+            var edit = file.Begin();
+            change(edit);
+            edit.Commit();
+            try
+            {
+                Show();
+            }
+            catch
+            {
+                file.GoTo(before);
+                throw;
+            }
+
+            Remember(new Moment(name, file.Current, Lock, onlyNotes, isFinal));
+        }
+
+        Changed?.Invoke();
+    }
+
+    private void Remember(Moment moment)
+    {
+        _moments.RemoveRange(_now + 1, _moments.Count - _now - 1);
+        if (_saved > _now)
+            _saved = -1;
+        _moments.Add(moment);
+        _now++;
+    }
+
+    /// <summary>Makes the view that of the file as it is now.</summary>
+    private void Show()
+    {
+        var view = new PdfView(_file!.IsChanged ? new JoinedSource(_source, PdfWriter.WriteChanges(_file)) : _source, null);
+        View.Dispose();
+        View = view;
+    }
+
+    /// <summary>Changes the password, or takes it away. It counts from when the file is saved.</summary>
+    public void SetLock(string name, PasswordLock? wanted)
+    {
+        lock (_gate)
+        {
+            _ = File;
+            Lock = wanted;
+            Remember(new Moment(name, _file!.Current, wanted, false, false));
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>With the password of the owner, everything may be done.</summary>
+    public bool Unlock(string password)
+    {
+        if (Path is null || Lock is null)
+            return false;
+        try
+        {
+            using var source = new FileSource(Path);
+            using var view = new PdfView(source, password);
+            if (view.Rights != Rights.All)
+                return false;
+            Rights = Rights.All;
+            Lock = Lock with { Owner = password };
+            return true;
+        }
+        catch (PasswordNeededException)
+        {
+            return false;
+        }
+    }
+
+    public void Undo() => GoTo(_now - 1);
+    public void Redo() => GoTo(_now + 1);
+
+    private void GoTo(int moment)
+    {
+        lock (_gate)
+        {
+            if (moment < 0 || moment >= _moments.Count)
+                return;
+            _now = moment;
+            _file!.GoTo(_moments[moment].State);
+            Lock = _moments[moment].Lock;
+            Show();
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>Blacks out these areas for good.</summary>
+    public void BlackOut(string name, IReadOnlyDictionary<int, IReadOnlyList<RectD>> areas, IProgress<double>? progress = null)
+    {
+        var pages = PageList;
+        var view = View;
+        var texts = new List<string>();
+        var (gone, left) = (new HashSet<string>(StringComparer.CurrentCultureIgnoreCase), new HashSet<string>(StringComparer.CurrentCultureIgnoreCase));
+        for (int page = 0; page < pages.Count; page++)
+        {
+            var places = areas.GetValueOrDefault(page) ?? [];
+            var words = view.GetText(page).Words().ToList();
+            foreach (var place in places)
+                texts.Add(string.Join(' ', words.Where(word => place.Contains(word.Area.Middle)).Select(word => word.Text)));
+            foreach (var (text, area) in words)
+                foreach (var part in Editing.BlackOut.Split(text))
+                    (Editing.BlackOut.IsCovered(area, places) ? gone : left).Add(part);
+        }
+
+        // What can still be read somewhere is no secret. Everything else may not be repeated by a bookmark.
+        gone.ExceptWith(left);
+        Change(name, edit =>
+        {
+            int done = 0;
+            foreach (var (page, places) in areas)
+            {
+                Editing.BlackOut.Page(edit, view, page, pages[page], places);
+                progress?.Report((double)++done / areas.Count);
+            }
+
+            Editing.BlackOut.Everywhere(edit, texts, gone);
+        }, isFinal: true);
+    }
+
+    // Saving it
+
+    private Encryption? MakeLock() => Lock is not { } wanted ? null
+        // Without the password of the owner nobody has more rights than the file gives. So it gets one that nobody knows.
+        : new Encryption(wanted.Open, wanted.Owner ?? (wanted.Permissions == -4 ? wanted.Open : Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24))), wanted.Permissions);
+
+    public void Write(Stream output)
+    {
+        lock (_gate)
+        {
+            if (!File.IsChanged && _now == 0 && !_isRepaired)
+                _source.CopyTo(output);
+            else if (SignatureCount > 0 && KeepsSignatures)
+            {
+                _source.CopyTo(output);
+                output.Write(PdfWriter.WriteChanges(File));
+            }
+            else
+                PdfWriter.WriteAll(File, output, MakeLock(), Pages.Removed(File));
+        }
+    }
+
+    /// <summary>Whether the file is not as it was when it was opened, because of another program.</summary>
+    public bool IsChangedOnDisk()
+    {
+        if (Path is null || _onDisk is not { } before)
+            return false;
+        var now = new FileInfo(Path);
+        return now.Exists && (now.Length, now.LastWriteTimeUtc) != before;
+    }
+
+    /// <summary>Saves it here, or somewhere else. The old file is only replaced once the new one is complete.</summary>
+    /// <param name="overwrite">Also when another program changed it, or another file is there.</param>
+    /// <exception cref="FileChangedException" />
+    /// <exception cref="IOException" />
+    /// <exception cref="UnauthorizedAccessException" />
+    public void Save(string? path = null, bool overwrite = false)
+    {
+        path = System.IO.Path.GetFullPath(path ?? Path ?? throw new InvalidOperationException("It has no place yet."));
+        lock (_gate)
+        {
+            bool isOwn = path == Path;
+            if (isOwn && !overwrite && IsChangedOnDisk())
+                throw new FileChangedException();
+            bool isFinal = _moments.Take(_now + 1).Any(moment => moment.IsFinal);
+            SafeFile.Write(path, Write, isOwn || overwrite, beforeReplacing: () =>
+            {
+                // Some places don't let a file be replaced while it is open.
+                // Everything that was read from it by its place finds the same in the copy.
+                if (_source is FileSource file)
+                    file.MoveTo(TemporaryFile.Write(stream => file.CopyTo(stream)));
+            });
+            Path = path;
+            var info = new FileInfo(path);
+            _onDisk = (info.Length, info.LastWriteTimeUtc);
+            _saved = _now;
+            if (isFinal)
+                StartOver();
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>Forgets everything that was before, and goes on with what was saved.</summary>
+    private void StartOver()
+    {
+        View.Dispose();
+        _source.Dispose();
+        _source = new FileSource(Path!);
+        View = new PdfView(_source, Lock?.Owner ?? Lock?.Open);
+        SignatureCount = View.SignatureCount;
+        _file = null;
+        _moments.Clear();
+        (_now, _saved, _isRepaired) = (0, 0, false);
+    }
+}

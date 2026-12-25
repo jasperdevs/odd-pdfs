@@ -1,0 +1,394 @@
+using System.Globalization;
+using System.Text;
+using OddPdfs.Engine.Format;
+
+namespace OddPdfs.Engine.Editing;
+
+public enum NoteKind { Highlight, Underline, StrikeOut, Ink, Text, Note, Rectangle, Oval, Line, Arrow, Picture, Other }
+
+public readonly record struct Ink(byte R, byte G, byte B)
+{
+    internal string Fill => $"{N(R)} {N(G)} {N(B)} rg";
+    internal string Stroke => $"{N(R)} {N(G)} {N(B)} RG";
+    internal PdfArray Array => PdfArray.Numbers(R / 255d, G / 255d, B / 255d);
+    private static string N(byte value) => PdfWriter.Format(value / 255d);
+}
+
+/// <summary>Something that was put on a page: a highlight, a drawing, text, a signature.</summary>
+/// <param name="Area">On the page as it is shown.</param>
+/// <param name="IsOurs">Whether OddPDFs knows how to draw it again in another color or size.</param>
+public sealed record Note(PdfRef Reference, int Page, NoteKind Kind, RectD Area, string Text, string Author, Ink Color, double Size, bool IsOurs, DateTimeOffset? Changed, IReadOnlyList<RectD> Lines);
+
+/// <summary>
+/// Notes as the PDF standard has them, each with the picture of how it looks. So every other reader shows them, and shows
+/// them the same.
+/// </summary>
+public static class Notes
+{
+    private const string Ours = "OddPDFs";
+    private static string N(double value) => PdfWriter.Format(value);
+
+    // Reading
+
+    public static IReadOnlyList<Note> List(PdfFile file, IReadOnlyList<PdfRef> pages, int page, PageShape shape)
+    {
+        var notes = new List<Note>();
+        foreach (var item in file.Array(file.Dict(pages[page])?.Get("Annots")) ?? [])
+        {
+            if (item is not PdfRef reference || file.Dict(item) is not { } dict)
+                continue;
+            var kind = file.Name(dict.Get("Subtype")) switch
+            {
+                "Highlight" => NoteKind.Highlight,
+                "Underline" or "Squiggly" => NoteKind.Underline,
+                "StrikeOut" => NoteKind.StrikeOut,
+                "Ink" => NoteKind.Ink,
+                "FreeText" => NoteKind.Text,
+                "Text" => NoteKind.Note,
+                "Square" => NoteKind.Rectangle,
+                "Circle" => NoteKind.Oval,
+                "Line" => file.Array(dict.Get("LE")) is { } ends && ends.Any(end => file.Name(end) is { } name && name != "None") ? NoteKind.Arrow : NoteKind.Line,
+                "Stamp" => NoteKind.Picture,
+                "Link" or "Widget" or "Popup" or "Movie" or "Screen" or "Sound" or "3D" or "RichMedia" or null => (NoteKind?)null,
+                _ => NoteKind.Other
+            };
+            if (kind is not { } found || ((long)file.Number(dict.Get("F")) & 2) != 0)
+                continue;
+            var color = file.Array(dict.Get("C"));
+            byte Part(int i) => (byte)Math.Clamp(Math.Round(255 * PdfValues.Number(file.Resolve(color![color.Count == 3 ? i : 0]))), 0, 255);
+            notes.Add(new Note(reference, page, found, shape.ToView(Fields.Rect(file.Array(dict.Get("Rect")))), file.Text(dict.Get("Contents")) ?? "", file.Text(dict.Get("T")) ?? "",
+                color is { Count: 1 or 3 } ? new Ink(Part(0), Part(1), Part(2)) : default, file.Number(dict.Get("OddSize"), file.Number(file.Dict(dict.Get("BS"))?.Get("W"), 1)), dict.ContainsKey("OddSize"), ReadDate(file.Text(dict.Get("M"))),
+                found is NoteKind.Highlight or NoteKind.Underline or NoteKind.StrikeOut ? Quads(file.Array(dict.Get("QuadPoints")), shape) : []));
+        }
+
+        return notes;
+    }
+
+    private static List<RectD> Quads(PdfArray? points, PageShape shape)
+    {
+        var lines = new List<RectD>();
+        for (int i = 0; points is not null && i + 7 < points.Count; i += 8)
+        {
+            var corners = Enumerable.Range(0, 4).Select(k => shape.ToView(new PointD(PdfValues.Number(points[i + k * 2]), PdfValues.Number(points[i + k * 2 + 1])))).ToList();
+            lines.Add(new RectD(corners.Min(c => c.X), corners.Min(c => c.Y), corners.Max(c => c.X), corners.Max(c => c.Y)));
+        }
+
+        return lines;
+    }
+
+    internal static DateTimeOffset? ReadDate(string? text)
+    {
+        var digits = new string((text ?? "").Where(char.IsAsciiDigit).Take(14).ToArray());
+        if (digits.Length < 8 || !DateTime.TryParseExact(digits.PadRight(14, '0'), "yyyyMMddHHmmss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+            return null;
+        var zone = System.Text.RegularExpressions.Regex.Match(text!, @"([+-])(\d\d)'?(\d\d)?'?$");
+        var offset = zone.Success ? new TimeSpan(int.Parse(zone.Groups[2].Value, CultureInfo.InvariantCulture), zone.Groups[3].Success ? int.Parse(zone.Groups[3].Value, CultureInfo.InvariantCulture) : 0, 0) * (zone.Groups[1].Value == "-" ? -1 : 1) : TimeSpan.Zero;
+        return Math.Abs(offset.TotalHours) <= 14 ? new DateTimeOffset(time, offset) : null;
+    }
+
+    // Making
+
+    private static PdfRef Add(PdfFile.Edit edit, PdfRef page, string subtype, RectD fileArea, Ink color, double size, string text, string author, PdfDict more, string look, PdfDict? resources = null, PdfArray? box = null, PdfArray? matrix = null)
+    {
+        var form = new PdfDict
+        {
+            ["Type"] = new PdfName("XObject"),
+            ["Subtype"] = new PdfName("Form"),
+            ["BBox"] = box ?? PdfArray.Numbers(fileArea.Left, fileArea.Top, fileArea.Right, fileArea.Bottom),
+            ["Resources"] = resources ?? new PdfDict()
+        };
+        if (matrix is not null)
+            form["Matrix"] = matrix;
+        var now = DateTimeOffset.Now;
+        var dict = new PdfDict
+        {
+            ["Type"] = new PdfName("Annot"),
+            ["Subtype"] = new PdfName(subtype),
+            ["Rect"] = PdfArray.Numbers(fileArea.Left, fileArea.Top, fileArea.Right, fileArea.Bottom),
+            ["P"] = page,
+            ["F"] = 4L, // also on paper
+            ["C"] = color.Array,
+            ["M"] = PdfString.Date(now),
+            ["CreationDate"] = PdfString.Date(now),
+            ["NM"] = PdfString.Text(Ours + "-" + Guid.NewGuid().ToString("N")),
+            ["AP"] = new PdfDict { ["N"] = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes(look), form)) },
+            ["OddSize"] = size
+        };
+        if (text.Length > 0)
+            dict["Contents"] = PdfString.Text(text);
+        if (author.Length > 0)
+            dict["T"] = PdfString.Text(author);
+        foreach (var (key, value) in more)
+            dict[key] = value;
+        var made = edit.Add(dict);
+        AddTo(edit, page, made);
+        return made;
+    }
+
+    internal static void AddTo(PdfFile.Edit edit, PdfRef page, PdfRef note)
+    {
+        var owner = edit.ChangeDict(page);
+        // A copy, because pages may share their list.
+        owner["Annots"] = new PdfArray((edit.Array(owner.Get("Annots")) ?? []).Append(note));
+    }
+
+    /// <summary>Marks text.</summary>
+    /// <param name="lines">One area for each line, on the page as it is shown.</param>
+    public static PdfRef Mark(PdfFile.Edit edit, PdfRef page, PageShape shape, NoteKind kind, IReadOnlyList<RectD> lines, Ink color, string text = "", string author = "")
+    {
+        var points = new PdfArray();
+        var look = new StringBuilder();
+        look.Append(kind == NoteKind.Highlight ? $"/Multiply gs {color.Fill}\n" : $"{color.Stroke}\n");
+        foreach (var line in lines)
+        {
+            // Upper left, upper right, lower left, lower right: not what the standard says, but what every reader expects.
+            PointD a = shape.ToFile(new PointD(line.Left, line.Top)), b = shape.ToFile(new PointD(line.Right, line.Top)), c = shape.ToFile(new PointD(line.Left, line.Bottom)), d = shape.ToFile(new PointD(line.Right, line.Bottom));
+            foreach (var corner in (PointD[])[a, b, c, d])
+                points.AddRange([corner.X, corner.Y]);
+            if (kind == NoteKind.Highlight)
+                look.Append($"{N(a.X)} {N(a.Y)} m {N(b.X)} {N(b.Y)} l {N(d.X)} {N(d.Y)} l {N(c.X)} {N(c.Y)} l h f\n");
+            else
+            {
+                double y = kind == NoteKind.Underline ? line.Bottom - line.Height * 0.12 : line.Top + line.Height * 0.55;
+                PointD from = shape.ToFile(new PointD(line.Left, y)), to = shape.ToFile(new PointD(line.Right, y));
+                look.Append($"{N(Math.Max(0.7, line.Height / 14))} w {N(from.X)} {N(from.Y)} m {N(to.X)} {N(to.Y)} l S\n");
+            }
+        }
+
+        var area = shape.ToFile(lines.Aggregate((one, other) => one.Union(other)));
+        var resources = new PdfDict { ["ExtGState"] = new PdfDict { ["Multiply"] = new PdfDict { ["BM"] = new PdfName("Multiply") } } };
+        return Add(edit, page, kind switch { NoteKind.Highlight => "Highlight", NoteKind.Underline => "Underline", _ => "StrikeOut" }, area, color, 1, text, author, new PdfDict { ["QuadPoints"] = points }, look.ToString(), resources);
+    }
+
+    /// <summary>Lines drawn by hand.</summary>
+    public static PdfRef Draw(PdfFile.Edit edit, PdfRef page, PageShape shape, IReadOnlyList<IReadOnlyList<PointD>> strokes, Ink color, double width, double strength = 1, string author = "")
+    {
+        var inFile = strokes.Where(stroke => stroke.Count > 0).Select(stroke => stroke.Select(shape.ToFile).ToList()).ToList();
+        var look = $"/Look gs {color.Stroke} {N(width)} w 1 J 1 j\n" + string.Join('\n', inFile.Select(stroke => Shapes.Curve(stroke) + " S"));
+        var all = inFile.SelectMany(stroke => stroke).ToList();
+        var area = new RectD(all.Min(p => p.X), all.Min(p => p.Y), all.Max(p => p.X), all.Max(p => p.Y)).Grow(width);
+        var list = new PdfArray(inFile.Select(stroke => (object?)new PdfArray(stroke.SelectMany(point => (object?[])[point.X, point.Y]))));
+        return Add(edit, page, "Ink", area, color, width, "", author, new PdfDict { ["InkList"] = list, ["BS"] = new PdfDict { ["W"] = width }, ["CA"] = strength }, look, Strength(strength));
+    }
+
+    private static PdfDict Strength(double strength) => new()
+    {
+        ["ExtGState"] = new PdfDict { ["Look"] = new PdfDict { ["CA"] = strength, ["ca"] = strength, ["BM"] = new PdfName(strength < 1 ? "Multiply" : "Normal") } }
+    };
+
+    /// <summary>A rectangle, an oval, a line or an arrow, from one corner or end to the other.</summary>
+    public static PdfRef Shape(PdfFile.Edit edit, PdfRef page, PageShape shape, NoteKind kind, PointD from, PointD to, Ink color, double width, string author = "")
+    {
+        PointD a = shape.ToFile(from), b = shape.ToFile(to);
+        var area = RectD.Around(a, b);
+        string start = $"{color.Stroke} {color.Fill} {N(width)} w 1 J 1 j\n";
+        var more = new PdfDict { ["BS"] = new PdfDict { ["W"] = width } };
+        if (kind is NoteKind.Rectangle or NoteKind.Oval)
+        {
+            var outside = area.Grow(width / 2);
+            string path = kind == NoteKind.Rectangle ? $"{N(area.Left)} {N(area.Top)} {N(area.Width)} {N(area.Height)} re" : Shapes.Oval(area.Left, area.Top, area.Width, area.Height);
+            return Add(edit, page, kind == NoteKind.Rectangle ? "Square" : "Circle", outside, color, width, "", author, more, start + path + " S");
+        }
+
+        more["L"] = PdfArray.Numbers(a.X, a.Y, b.X, b.Y);
+        var look = new StringBuilder(start);
+        double length = Math.Max(0.01, Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y))), head = 0;
+        if (kind == NoteKind.Arrow)
+        {
+            more["LE"] = PdfArray.Of(new PdfName("None"), new PdfName("ClosedArrow"));
+            more["IC"] = color.Array;
+            head = Math.Min(length, width * 4 + 4);
+            double ux = (b.X - a.X) / length, uy = (b.Y - a.Y) / length, half = head * 0.45;
+            var foot = new PointD(b.X - ux * head, b.Y - uy * head);
+            look.Append($"{N(b.X)} {N(b.Y)} m {N(foot.X - uy * half)} {N(foot.Y + ux * half)} l {N(foot.X + uy * half)} {N(foot.Y - ux * half)} l h B\n");
+            look.Append($"{N(a.X)} {N(a.Y)} m {N(foot.X)} {N(foot.Y)} l S");
+        }
+        else
+            look.Append($"{N(a.X)} {N(a.Y)} m {N(b.X)} {N(b.Y)} l S");
+        return Add(edit, page, "Line", area.Grow(width + head / 2), color, width, "", author, more, look.ToString());
+    }
+
+    /// <summary>Text on the page, upright as the page is shown.</summary>
+    /// <param name="place">Its upper left corner and how wide it may be. The height follows from the text.</param>
+    public static PdfRef Write(PdfFile.Edit edit, PdfRef page, PageShape shape, RectD place, string text, Ink color, double size, string author = "")
+    {
+        bool simple = Fields.Shaper is null;
+        double Measure(string piece, double at) => Fields.Shaper?.Measure(piece, at) ?? StandardFont.Width(piece) * at;
+        const double lineHeight = 1.3, margin = 2;
+        var lines = Fields.Wrap(text.Replace("\r", ""), Math.Max(size, place.Width - margin * 2), size, Measure);
+        double width = place.Width, height = lines.Count * size * lineHeight + margin * 2;
+        var look = new StringBuilder(color.Fill + "\n");
+        var resources = new PdfDict();
+        if (simple)
+            resources["Font"] = new PdfDict { ["Helv"] = StandardFont.Helvetica() };
+        for (int i = 0; i < lines.Count; i++)
+        {
+            double y = height - margin - size * (i * lineHeight + 1.0);
+            double x = IsRightToLeft(lines[i]) ? width - margin - Measure(lines[i], size) : margin;
+            if (lines[i].Length == 0)
+                continue;
+            if (simple)
+                look.Append(CultureInfo.InvariantCulture, $"BT /Helv {N(size)} Tf {N(x)} {N(y)} Td {Fields.Literal(StandardFont.Encode(lines[i]))} Tj ET\n");
+            else if (Fields.Shaper!.Outline(lines[i], size) is { } path)
+                look.Append(CultureInfo.InvariantCulture, $"q 1 0 0 1 {N(x)} {N(y)} cm {path} f Q\n");
+        }
+
+        var area = shape.ToFile(new RectD(place.Left, place.Top, place.Left + width, place.Top + height));
+        var more = new PdfDict
+        {
+            ["DA"] = PdfString.Text($"/Helv {N(size)} Tf {color.Fill}"),
+            ["IT"] = new PdfName("FreeTextTypeWriter"),
+            ["Border"] = PdfArray.Of(0L, 0L, 0L)
+        };
+        var made = Add(edit, page, "FreeText", area, color, size, text, author, more, look.ToString(), resources, PdfArray.Numbers(0, 0, width, height), Upright(shape, width, height));
+        // For this kind the color is what is behind the text.
+        var dict = edit.ChangeDict(made);
+        dict["OddColor"] = color.Array;
+        dict.Remove("C");
+        return made;
+    }
+
+    internal static bool IsRightToLeft(string text)
+    {
+        foreach (char c in text)
+        {
+            if (c is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFE')
+                return true;
+            if (char.IsLetter(c))
+                return false;
+        }
+
+        return false;
+    }
+
+    private static PdfArray? Upright(PageShape shape, double width, double height) => shape.Rotation == 0 ? null : Fields.Turned(shape.Rotation, width, height);
+
+    /// <summary>A note that opens: a small sign on the page, and the text beside it.</summary>
+    public static PdfRef Comment(PdfFile.Edit edit, PdfRef page, PageShape shape, PointD at, string text, Ink color, string author = "")
+    {
+        const double size = 20;
+        var area = shape.ToFile(new RectD(at.X, at.Y, at.X + size, at.Y + size));
+        string look = $"{color.Fill} 0 0 0 RG 0.8 w 1 j\n2 6 m 2 18 l 18 18 l 18 6 l 10 6 l 6 2 l 6 6 l h B\n5 14.5 m 15 14.5 l S 5 11.8 m 15 11.8 l S 5 9.1 m 11 9.1 l S";
+        return Add(edit, page, "Text", area, color, 1, text, author, new PdfDict { ["Name"] = new PdfName("Comment"), ["Open"] = false }, look, null, PdfArray.Numbers(0, 0, size, size), Upright(shape, size, size));
+    }
+
+    /// <summary>A signature or another picture.</summary>
+    /// <param name="picture">What <see cref="Pictures"/> made of it, or a drawing.</param>
+    public static PdfRef Stamp(PdfFile.Edit edit, PdfRef page, PageShape shape, RectD place, PdfRef picture, string name, string author = "")
+    {
+        var area = shape.ToFile(place);
+        double width = place.Width, height = place.Height;
+        return Add(edit, page, "Stamp", area, default, 1, "", author, new PdfDict { ["Subj"] = PdfString.Text(name) }, $"q {N(width)} 0 0 {N(height)} 0 0 cm /Picture Do Q",
+            new PdfDict { ["XObject"] = new PdfDict { ["Picture"] = picture } }, PdfArray.Numbers(0, 0, width, height), Upright(shape, width, height));
+    }
+
+    /// <summary>A signature drawn by hand, as lines and not as a picture, so it is sharp at every size.</summary>
+    /// <param name="strokes">In a space from 0,0 to 1,1 where down is larger.</param>
+    /// <param name="width">Of the pen, for a height of 1.</param>
+    public static PdfRef StampDrawing(PdfFile.Edit edit, PdfRef page, PageShape shape, RectD place, IReadOnlyList<IReadOnlyList<PointD>> strokes, Ink color, double width, string name, string author = "")
+    {
+        double w = place.Width, h = place.Height;
+        var look = $"{color.Stroke} {N(width * h)} w 1 J 1 j\n" + string.Join('\n', strokes.Where(stroke => stroke.Count > 0).Select(stroke => Shapes.Curve([.. stroke.Select(point => new PointD(point.X * w, (1 - point.Y) * h))]) + " S"));
+        return Add(edit, page, "Stamp", shape.ToFile(place), color, 1, "", author, new PdfDict { ["Subj"] = PdfString.Text(name) }, look, null, PdfArray.Numbers(0, 0, w, h), Upright(shape, w, h));
+    }
+
+    /// <summary>The same for letters, as in a typed signature.</summary>
+    /// <param name="path">In the words of PDF, in a space that is <paramref name="pathWidth"/> wide and <paramref name="pathHeight"/> tall.</param>
+    public static PdfRef StampPath(PdfFile.Edit edit, PdfRef page, PageShape shape, RectD place, string path, double pathWidth, double pathHeight, Ink color, string name, string author = "")
+    {
+        var look = $"{color.Fill}\n{path} f";
+        return Add(edit, page, "Stamp", shape.ToFile(place), color, 1, "", author, new PdfDict { ["Subj"] = PdfString.Text(name) }, look, null, PdfArray.Numbers(0, 0, pathWidth, pathHeight), Upright(shape, pathWidth, pathHeight));
+    }
+
+    // Changing
+
+    public static void Delete(PdfFile.Edit edit, PdfRef page, PdfRef note)
+    {
+        var owner = edit.ChangeDict(page);
+        var popup = edit.Dict(note)?.Get("Popup") as PdfRef?;
+        // With what belongs to it: its window, and the answers to it.
+        owner["Annots"] = new PdfArray((edit.Array(owner.Get("Annots")) ?? []).Where(item =>
+            item is not PdfRef reference || reference != note && reference != popup && !(edit.Dict(reference)?.Get("IRT") is PdfRef about && about == note) && !(edit.Dict(reference)?.Get("Parent") is PdfRef parent && parent == note)));
+        edit.Set(note, null);
+    }
+
+    public static void SetText(PdfFile.Edit edit, PdfRef note, string text)
+    {
+        var dict = edit.ChangeDict(note);
+        dict["Contents"] = PdfString.Text(text);
+        dict.Remove("RC");
+        dict["M"] = PdfString.Date(DateTimeOffset.Now);
+    }
+
+    /// <summary>Moves it, and makes it as large as this area. Its picture goes along, which is what the standard says.</summary>
+    public static void Place(PdfFile.Edit edit, PdfRef note, PageShape shape, RectD area)
+    {
+        var dict = edit.ChangeDict(note);
+        RectD before = Fields.Rect(edit.Array(dict.Get("Rect"))), after = shape.ToFile(area);
+        double scaleX = before.Width > 0 ? after.Width / before.Width : 1, scaleY = before.Height > 0 ? after.Height / before.Height : 1;
+        object? Move(object? value, bool isX) => PdfValues.TryNumber(edit.Get(value), out double number)
+            ? isX ? after.Left + (number - before.Left) * scaleX : after.Top + (number - before.Top) * scaleY
+            : value;
+        PdfArray MoveAll(PdfArray points) => new(points.Select((value, i) => edit.Get(value) is PdfArray inner ? MoveAll(inner) : Move(value, i % 2 == 0)));
+        dict["Rect"] = PdfArray.Numbers(after.Left, after.Top, after.Right, after.Bottom);
+        foreach (var key in (string[])["QuadPoints", "InkList", "L", "Vertices", "CL"])
+            if (edit.Array(dict.Get(key)) is { } points)
+                dict[key] = MoveAll(points);
+        dict["M"] = PdfString.Date(DateTimeOffset.Now);
+    }
+
+    /// <summary>
+    /// Makes everything that was put on a page a part of it, so that nobody can take it off again by accident.
+    /// </summary>
+    /// <param name="which">Only these, or everything but links when it is null.</param>
+    public static void Flatten(PdfFile.Edit edit, PdfRef page, IReadOnlySet<PdfRef>? which = null)
+    {
+        var owner = edit.ChangeDict(page);
+        var left = new PdfArray();
+        var look = new StringBuilder();
+        var pictures = new PdfDict();
+        foreach (var item in edit.Array(owner.Get("Annots")) ?? [])
+        {
+            if (item is not PdfRef reference || edit.Dict(item) is not { } dict || dict.IsName("Subtype", "Link") || dict.IsName("Subtype", "Popup") || which?.Contains(reference) == false)
+            {
+                left.Add(item);
+                continue;
+            }
+
+            long flags = (long)PdfValues.Number(edit.Get(dict.Get("F")));
+            var normal = edit.Dict(dict.Get("AP"))?.Get("N");
+            if (edit.Get(normal) is PdfDict states)
+                normal = states.Get((edit.Get(dict.Get("AS")) as PdfName)?.Value ?? "Off");
+            if ((flags & 2) != 0 || (flags & 32) != 0 || edit.Get(normal) is not PdfStream form)
+                continue;
+            var picture = normal is PdfRef known ? known : edit.Add(form);
+            if (!form.Dict.IsName("Subtype", "Form"))
+                edit.ChangeDict(picture)["Subtype"] = new PdfName("Form");
+            string name = "Odd" + picture.Number.ToString(CultureInfo.InvariantCulture);
+            pictures[name] = picture;
+            look.Append(CultureInfo.InvariantCulture, $"q {Placement(edit.Get, dict, form.Dict)} cm /{name} Do Q\n");
+        }
+
+        // First the form, which finds its places by what is still on the page.
+        if (which is null)
+            Fields.Forget(edit, new HashSet<int> { page.Number });
+        if (left.Count == 0)
+            owner.Remove("Annots");
+        else
+            owner["Annots"] = left;
+        if (pictures.Count > 0)
+            PageContent.Append(edit, page, look.ToString(), "XObject", pictures);
+    }
+
+    /// <summary>How the picture of a note gets to its place: section 12.5.5 of the standard.</summary>
+    private static string Placement(Func<object?, object?> get, PdfDict note, PdfDict form)
+    {
+        RectD rect = Fields.Rect(get(note.Get("Rect")) as PdfArray), box = Fields.Rect(get(form.Get("BBox")) as PdfArray);
+        var m = (get(form.Get("Matrix")) as PdfArray)?.Select(value => PdfValues.Number(get(value))).ToArray() is { Length: 6 } own ? own : [1, 0, 0, 1, 0, 0];
+        PointD Turn(double x, double y) => new(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+        PointD[] corners = [Turn(box.Left, box.Top), Turn(box.Right, box.Top), Turn(box.Left, box.Bottom), Turn(box.Right, box.Bottom)];
+        double left = corners.Min(c => c.X), bottom = corners.Min(c => c.Y), width = corners.Max(c => c.X) - left, height = corners.Max(c => c.Y) - bottom;
+        double sx = width > 0 ? rect.Width / width : 1, sy = height > 0 ? rect.Height / height : 1;
+        return $"{N(sx)} 0 0 {N(sy)} {N(rect.Left - left * sx)} {N(rect.Top - bottom * sy)}";
+    }
+}
