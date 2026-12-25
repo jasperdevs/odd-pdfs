@@ -14,11 +14,12 @@ internal static partial class Letters
 
     private sealed class Shaper : ITextShaper
     {
-        public double Measure(string line, double size) => Letters.Measure(line, null, size);
+        public double Measure(string line, double size, TextLook look = default) => Letters.Measure(line, null, size, look);
+        public (double Above, double Line) LineOf(TextLook look) => Letters.LineOf(look);
 
-        public string? Outline(string line, double size)
+        public string? Outline(string line, double size, TextLook look = default)
         {
-            string path = OutlineOf(line, null, size);
+            string path = OutlineOf(line, null, size, look);
             return path.Length == 0 ? null : LetterPath.ToPdf(path, 0);
         }
     }

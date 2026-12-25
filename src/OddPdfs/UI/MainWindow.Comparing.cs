@@ -77,6 +77,7 @@ internal sealed partial class MainWindow
             }
 
             var shown = Add(made, T("Changes") + ".pdf");
+            shown.IsOnlyToLookAt = true;
             shown.Panel.Show(PanelPart.Notes);
             shown.Say(Ui.Count(result.Item1, "1 change. It is marked, and in the list at the side.", "{0} changes. They are marked, and in the list at the side."));
         }

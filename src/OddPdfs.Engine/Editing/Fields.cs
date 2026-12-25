@@ -322,6 +322,27 @@ public static class Fields
         _ => PdfArray.Numbers(1, 0, 0, 1, 0, 0)
     };
 
+    /// <summary>How large the letters of a text field will be, and whether all of the text can be seen in it.</summary>
+    public static (double Size, bool IsWhole) LookOf(FieldPlace place, string text)
+    {
+        const double margin = 2;
+        double room = Math.Max(1, place.Area.Width - margin * 2), height = place.Area.Height;
+        bool simple = StandardFont.CanWrite(text);
+        double Measure(string piece, double at) => simple ? StandardFont.Width(piece) * at : Shaper?.Measure(piece, at) ?? piece.Length * at * 0.6;
+        double size = place.TextSize;
+        if (place.IsMultiline)
+        {
+            if (size <= 0)
+                for (size = 12; size > 4 && Wrap(text, room, size, Measure).Count * size * 1.15 > height - margin; size -= 0.5) { }
+            return (size, Wrap(text, room, size, Measure).Count * size * 1.15 <= height + size * 0.3);
+        }
+
+        double wide = Measure(text, 1);
+        if (size <= 0)
+            size = Math.Clamp(Math.Min((height - margin) * 0.75, wide > 0 ? room / wide : 1000), 4, place.IsComb ? height : 24);
+        return (size, place.IsComb || wide * size <= room + 0.5);
+    }
+
     /// <summary>The font of the form when it is one of the standard ones, or Helvetica.</summary>
     private static object? FontFor(PdfFile.Edit edit, PdfDict form, ref string name)
     {
@@ -336,7 +357,7 @@ public static class Fields
         return made;
     }
 
-    internal static List<string> Wrap(string text, double room, double size, Func<string, double, double> measure)
+    public static List<string> Wrap(string text, double room, double size, Func<string, double, double> measure)
     {
         var lines = new List<string>();
         foreach (var paragraph in text.Split('\n'))
@@ -596,7 +617,10 @@ public static class Fields
 /// <summary>Text in any script as it has to be drawn, with the fonts of the system.</summary>
 public interface ITextShaper
 {
-    double Measure(string line, double size);
+    double Measure(string line, double size, TextLook look = default);
+
+    /// <summary>For letters of size 1: from the top of a line to where the letters stand, and from one line to the next.</summary>
+    (double Above, double Line) LineOf(TextLook look) => (1.0, 1.3);
     /// <summary>The path of the letters in the words of PDF, standing on the line from 0, 0, where up is larger. Not yet filled.</summary>
-    string? Outline(string line, double size);
+    string? Outline(string line, double size, TextLook look = default);
 }

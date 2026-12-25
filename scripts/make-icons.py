@@ -21,6 +21,7 @@ ICONS = {
     'Warning': 'warning', 'Outline': 'text_bullet_list_tree', 'Pages': 'grid', 'Hand': 'hand_draw', 'Form': 'form', 'Folder': 'folder', 'Heart': 'heart',
     'New': 'sparkle', 'Bug': 'bug', 'Chat': 'chat', 'Layer': 'layer', 'Refresh': 'arrow_sync', 'Eraser': 'eraser', 'Globe': 'globe', 'Keyboard': 'keyboard', 'Flatten': 'layer_diagonal', 'Terminal': 'window_console',
     'EditText': 'edit', 'Crop': 'crop', 'Link': 'link', 'Play': 'play', 'Pause': 'pause', 'Speaker': 'read_aloud', 'CheckBox': 'checkbox_checked', 'TextBox': 'textbox', 'LongTextBox': 'textbox_align_top', 'Dropdown': 'textbox_more', 'Chapter': 'bookmark_add',
+    'Bold': 'text_bold', 'SideLeft': 'text_align_left', 'SideMiddle': 'text_align_center', 'SideRight': 'text_align_right', 'Fill': 'paint_bucket',
 }
 
 data = open(sys.argv[1], 'rb').read()

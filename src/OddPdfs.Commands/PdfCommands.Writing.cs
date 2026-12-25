@@ -14,6 +14,15 @@ public static partial class PdfCommands
     private static readonly Option At = new("--at X,Y", "where, from the top left: 72,100 in points, 20mm,30mm, 1in,2in, or 50%,90%"), Width = new("--width LENGTH", "how wide, such as 150, 50mm, or 30%"),
         Color = new("--color COLOR", "a color of the window such as red, or a number such as #1F3FA8"), Author = new("--author NAME", "who it is from. The name in the settings if you don't say");
 
+    private static readonly Option[] Letters = [new("--font FONT", "plain, book, or typewriter"), new("--bold", "bold letters"), new("--side SIDE", "where the lines stand: left, middle, or right")];
+
+    private static TextLook LookOf(Run run, TextLook now)
+    {
+        var kind = run.Value("--font")?.ToLowerInvariant() switch { null => now.Kind, "plain" => LetterKind.Plain, "book" => LetterKind.Serif, "typewriter" => LetterKind.Typewriter, var other => throw new Mistake($"--font can be plain, book, or typewriter, not \"{other}\".") };
+        var side = run.Value("--side")?.ToLowerInvariant() switch { null => now.Side, "left" => TextSide.Left, "middle" => TextSide.Middle, "right" => TextSide.Right, var other => throw new Mistake($"--side can be left, middle, or right, not \"{other}\".") };
+        return new TextLook(kind, run.Has("--bold") || now.IsBold && !run.Has("--not-bold"), side);
+    }
+
     private static Command[] Writing(Host host) =>
     [
         new("sign FILE...", "Puts a signature on a page. A digital signature with a certificate is something else.", InApp(host, "Typed letters", (run, parts) => Sign(run, host, parts), run => run.Has("--text") || run.Value("--picture") is { } picture && NeedsSystem(picture)))
@@ -41,12 +50,12 @@ public static partial class PdfCommands
         },
         new("write FILE", "Writes text on a page.", InApp(host, "This writing", (run, _) => Write(run, host), run => host.AskApp is not null || !IsSimple(TextOf(run))))
         {
-            Options = [new("--text TEXT", "what to write. \\n begins a new line"), Work.Page, At, Width, new("--size POINTS", "how large the letters are, from 4 to 144"), Color, Author, .. Work.MakesOne],
-            Examples = ["write form.pdf --text \"Jane Doe\" --at 120,310 -o filled.pdf", "write letter.pdf --text Copy --at 80%,20mm --size 24 --color red -o copy.pdf"],
+            Options = [new("--text TEXT", "what to write. \\n begins a new line"), Work.Page, At, Width, new("--size POINTS", "how large the letters are, from 4 to 144"), .. Letters, Color, Author, .. Work.MakesOne],
+            Examples = ["write form.pdf --text \"Jane Doe\" --at 120,310 -o filled.pdf", "write letter.pdf --text Copy --at 80%,20mm --size 24 --color red -o copy.pdf", "write letter.pdf --text \"Best wishes\" --at 72,600 --font book --bold -o done.pdf"],
         },
         new("draw SHAPE FILE", "Draws a rectangle, an oval, a line, or an arrow, or draws with the pen.", run => Draw(run, host))
         {
-            Options = [new("--from X,Y", "where it begins, from the top left: 72,100, 20mm,30mm, or 50%,90%"), new("--to X,Y", "where it ends"), new("--points POINTS...", "for the pen: the places it goes through, with spaces between them"), Work.Page, Color, new("--thickness POINTS", "how thick the line is, from 1 to 24"), Author, .. Work.MakesOne],
+            Options = [new("--from X,Y", "where it begins, from the top left: 72,100, 20mm,30mm, or 50%,90%"), new("--to X,Y", "where it ends"), new("--points POINTS...", "for the pen: the places it goes through, with spaces between them"), Work.Page, Color, new("--thickness POINTS", "how thick the line is, from 1 to 24"), new("--fill", "fill a rectangle or an oval with its color, so that what is below still shows"), Author, .. Work.MakesOne],
             Examples = ["draw rectangle plan.pdf --from 50,50 --to 200,120 --color red -o marked.pdf", "draw arrow plan.pdf --page 2 --from 20%,20% --to 40%,35% -o marked.pdf", "draw pen plan.pdf --points \"50,50 80,90 120,60\" -o marked.pdf"],
         },
         new("add-picture FILE PICTURE", "Puts a picture on a page.", InApp(host, "This kind of picture", (run, _) => AddPicture(run, host), run => NeedsSystem(run.Words[1])))
@@ -56,8 +65,8 @@ public static partial class PdfCommands
         },
         new("change-note FILE NUMBER", "Changes the text, the look, or the place of a note.", InApp(host, "This writing", (run, _) => ChangeNote(run, host), run => run.Has("--text") && (host.AskApp is not null || !IsSimple(TextOf(run)))))
         {
-            Options = [new("--text TEXT", "the new text"), Color, new("--size POINTS", "how large the letters are, from 4 to 144"), new("--thickness POINTS", "how thick the lines are, from 1 to 24"), At, Width, .. Work.MakesOne],
-            Examples = ["change-note draft.pdf 3 --text \"Done\" -o reviewed.pdf", "change-note draft.pdf 2 --color green -o reviewed.pdf", "change-note draft.pdf 1 --at 72,72 -o reviewed.pdf"],
+            Options = [new("--text TEXT", "the new text"), Color, new("--size POINTS", "how large the letters are, from 4 to 144"), .. Letters, new("--not-bold", "thin letters again"), new("--fill", "fill a rectangle or an oval with its color"), new("--no-fill", "only its line"), new("--from X,Y", "where a line or an arrow begins"), new("--to X,Y", "where it ends"), new("--thickness POINTS", "how thick the lines are, from 1 to 24"), At, Width, .. Work.MakesOne],
+            Examples = ["change-note draft.pdf 3 --text \"Done\" -o reviewed.pdf", "change-note draft.pdf 2 --color green -o reviewed.pdf", "change-note draft.pdf 1 --at 72,72 -o reviewed.pdf", "change-note plan.pdf 4 --to 300,120 -o reviewed.pdf"],
         },
         new("delete-notes FILE [NUMBER...]", "Deletes notes, signatures, and everything else that was put on the pages.", run => DeleteNotes(run, host))
         {
@@ -176,14 +185,15 @@ public static partial class PdfCommands
             var (page, shape) = PageOf(run, document);
             var at = Places.Point("--at", run.Value("--at") ?? throw new Mistake("Where to? Add --at and a place, such as --at 72,100."), shape);
             double size = run.Number("--size", 4, 144) ?? work.Settings.TextSize;
-            double width = RoomFor(text, size, run.Value("--width") is { } typed ? Places.Length("--width", typed, shape.Width) : null, shape.Width - at.X);
-            Notes.Write(edit, pages[page], shape, new RectD(at.X, at.Y, at.X + width, at.Y), text, Colors.Of(run, work.Settings.TextColor), size, AuthorOf(run, work));
+            var look = LookOf(run, default);
+            double width = RoomFor(text, look, size, run.Value("--width") is { } typed ? Places.Length("--width", typed, shape.Width) : null, shape.Width - at.X);
+            Notes.Write(edit, pages[page], shape, new RectD(at.X, at.Y, at.X + width, at.Y), text, Colors.Of(run, work.Settings.TextColor), size, AuthorOf(run, work), look);
         }, onlyNotes: true);
     }
 
     /// <summary>As wide as the text, but not beyond the edge of the page.</summary>
-    private static double RoomFor(string text, double size, double? wanted, double most) =>
-        wanted ?? Math.Max(size, Math.Min(most, 5 + text.Split('\n').Max(line => Fields.Shaper?.Measure(line, size) ?? StandardFont.Width(line) * size)));
+    private static double RoomFor(string text, TextLook look, double size, double? wanted, double most) =>
+        wanted ?? Math.Max(size, Math.Min(most, 5 + text.Split('\n').Max(line => Fields.Shaper?.Measure(line, size, look) ?? StandardFont.Width(line, look) * size)));
 
     private static Task Draw(Run run, Host host)
     {
@@ -204,9 +214,11 @@ public static partial class PdfCommands
                 return;
             }
 
+            if (run.Has("--fill") && kind is not (NoteKind.Rectangle or NoteKind.Oval))
+                throw new Mistake("Only a rectangle or an oval has an inside to --fill.");
             if (run.Value("--from") is not { } from || run.Value("--to") is not { } to)
                 throw new Mistake("From where to where? Add --from and --to, such as --from 50,50 --to 200,120.");
-            Notes.Shape(edit, pages[page], shape, kind, Places.Point("--from", from, shape), Places.Point("--to", to, shape), ink, thickness, AuthorOf(run, work));
+            Notes.Shape(edit, pages[page], shape, kind, Places.Point("--from", from, shape), Places.Point("--to", to, shape), ink, thickness, AuthorOf(run, work), run.Has("--fill"));
         });
     }
 
@@ -235,8 +247,8 @@ public static partial class PdfCommands
 
     private static Task ChangeNote(Run run, Host host)
     {
-        if (!run.Has("--text") && !run.Has("--at") && !run.Has("--width") && !run.Has("--color") && !run.Has("--size") && !run.Has("--thickness"))
-            throw new Mistake("What should change? Add --text, --color, --size, --thickness, --at, or --width.");
+        if (!new[] { "--text", "--at", "--width", "--color", "--size", "--thickness", "--font", "--bold", "--not-bold", "--side", "--fill", "--no-fill", "--from", "--to" }.Any(run.Has))
+            throw new Mistake("What should change? Add --text, --color, --size, --font, --thickness, --at, or --width.");
         return new Work(run, host).OneAsync(run.Words[0], "Change note", Rights.Annotate, (document, edit, pages) =>
         {
             var note = NoteNumber(document, run.Words[1]);
@@ -253,11 +265,46 @@ public static partial class PdfCommands
                 throw new Mistake("Text gets larger with --size or with --width, not with both.");
             if (size is not null && !IsSimple(note.Text) && Fields.Shaper is null)
                 throw new Mistake("The letters of this text need the app. Change their size there.");
+            var look = LookOf(run, note.Look);
+            bool isWritten = look != note.Look;
+            if (isWritten && note.Kind != NoteKind.Text)
+                throw new Mistake("Only text on the page has a font.");
+            if (isWritten && !IsSimple(note.Text) && Fields.Shaper is null)
+                throw new Mistake("The letters of this text need the app. Change their font there.");
+            if (run.Has("--fill") && run.Has("--no-fill"))
+                throw new Mistake("Take one of --fill and --no-fill.");
+            if (run.Has("--fill") || run.Has("--no-fill"))
+            {
+                if (note.Kind is not (NoteKind.Rectangle or NoteKind.Oval) || !Notes.HasThickness(note))
+                    throw new Mistake("Only a rectangle or an oval that OddPDFs made has an inside to --fill.");
+                note = note with { IsFilled = run.Has("--fill") };
+                Notes.Reshape(edit, pages[note.Page], shape, note, note.Area, note.Size);
+            }
+
+            if (run.Has("--from") || run.Has("--to"))
+            {
+                if (note.Ends is not { } ends || !Notes.HasThickness(note))
+                    throw new Mistake("Only a line or an arrow that OddPDFs made has --from and --to.");
+                if (run.Has("--at") || run.Has("--width"))
+                    throw new Mistake("A line gets another place with --at, or other ends with --from and --to, not with both.");
+                ends = (run.Value("--from") is { } from ? Places.Point("--from", from, shape) : ends.From, run.Value("--to") is { } to ? Places.Point("--to", to, shape) : ends.To);
+                Notes.Aim(edit, pages[note.Page], shape, note with { Color = ink, Size = thickness ?? note.Size }, ends.From, ends.To);
+                if (run.Has("--color"))
+                    Notes.Recolor(edit, pages[note.Page], shape, note with { Color = ink }, ink);
+                return;
+            }
+
+            if (isWritten && !run.Has("--text"))
+            {
+                Notes.SetLook(edit, pages[note.Page], shape, note with { Color = ink, Size = size ?? note.Size, Area = note.Area with { Left = at.X, Right = at.X + note.Area.Width, Top = at.Y, Bottom = at.Y + note.Area.Height } }, look);
+                return;
+            }
+
             if (run.Has("--text") && note.Kind == NoteKind.Text)
             {
                 double wanted = size ?? note.Size;
                 // Text on the page is drawn, so it is written anew.
-                Notes.Rewrite(edit, pages[note.Page], shape, note.Reference, new RectD(at.X, at.Y, at.X + RoomFor(TextOf(run), wanted, run.Has("--width") ? note.Area.Width * scale : null, shape.Width - at.X), at.Y), TextOf(run), ink, wanted);
+                Notes.Rewrite(edit, pages[note.Page], shape, note.Reference, new RectD(at.X, at.Y, at.X + RoomFor(TextOf(run), look, wanted, run.Has("--width") ? note.Area.Width * scale : null, shape.Width - at.X), at.Y), TextOf(run), ink, wanted, look);
                 return;
             }
 

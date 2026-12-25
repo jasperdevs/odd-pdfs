@@ -152,7 +152,7 @@ internal class Dialog : Window
 
         await Copying.SetText(text);
         Say(T("Copied. Paste it into a terminal."));
-    });
+    }, showText: true);
 
     protected void Say(string text, bool working = false)
     {

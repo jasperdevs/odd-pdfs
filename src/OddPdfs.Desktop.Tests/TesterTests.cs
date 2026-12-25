@@ -379,4 +379,173 @@ public sealed partial class UseTests
         Assert.NotEmpty(settings.Rows);
         settings.Close();
     });
+
+    [Fact]
+    public void Text_gets_another_font_while_it_is_typed_and_afterwards() => Use(() => With(Write("Empty.pdf", Samples.Pages("A")), (window, view) =>
+    {
+        view.Reader.Tool = Tool.Text;
+        Wait(100);
+        ClickPage(view, 0, 60, 150);
+        Type(window, "First line and");
+        Click(Button(window, "Bold"));
+        Type(window, " bold");
+        var box = Inside<System.Windows.Controls.TextBox>(view.Reader).Single();
+        Assert.Equal("First line and bold", box.Text);
+        Assert.Equal(FontWeights.Bold, box.FontWeight);
+        Press(window, PhysicalKey.Enter);
+        Type(window, "second");
+        Click(Button(window, "Lines in the middle"));
+        Save(window, "written-before");
+        Press(window, PhysicalKey.Enter, CommandKey);
+        Wait(300);
+        Save(window, "written-after");
+        var note = Assert.Single(view.File.NotesOf(0));
+        Assert.Equal(("First line and bold\nsecond", new TextLook(LetterKind.Plain, true, TextSide.Middle)), (note.Text, note.Look));
+        // It is selected now, and the same choices are there for it.
+        view.SetLook(note, note.Look with { Kind = LetterKind.Serif });
+        Wait(100);
+        Assert.Equal(LetterKind.Serif, view.File.NotesOf(0)[0].Look.Kind);
+        // Bigger than the page is wide: its lines break sooner.
+        view.SetTextSize(view.File.NotesOf(0)[0], 48);
+        Wait(200);
+        Save(window, "written-large");
+        Assert.True(view.File.NotesOf(0)[0].Area.Right <= view.File.Document.View.GetShape(0).Width);
+        // With the tool for text, a click on it goes on with it.
+        view.Reader.Tool = Tool.Text;
+        Wait(100);
+        note = view.File.NotesOf(0)[0];
+        ClickPage(view, 0, note.Area.Left + 20, note.Area.Top + 20);
+        Assert.Equal("First line and bold\nsecond", Inside<System.Windows.Controls.TextBox>(view.Reader).Single().Text);
+        SettingsStore.Now.TextLook = default;
+    }));
+
+    [Fact]
+    public void The_end_of_an_arrow_goes_somewhere_else() => Use(() => With(Write("Arrow.pdf", Samples.Pages("A")), (window, view) =>
+    {
+        view.Reader.Tool = Tool.Arrow;
+        DragPage(view, 0, (40, 60), (160, 60));
+        view.Reader.Tool = Tool.Select;
+        Wait(700);
+        ClickPage(view, 0, 100, 60);
+        var arrow = view.Reader.SelectedNote!;
+        Assert.Equal(NoteKind.Arrow, arrow.Kind);
+        Wait(700);
+        DragPage(view, 0, (160, 60), (120, 180));
+        Wait(100);
+        Save(window, "arrow-aimed");
+        var now = Assert.Single(view.File.NotesOf(0)).Ends!.Value;
+        Assert.True(Math.Abs(now.From.X - 40) < 2 && Math.Abs(now.From.Y - 60) < 2 && Math.Abs(now.To.X - 120) < 2 && Math.Abs(now.To.Y - 180) < 2, now.ToString());
+        Assert.NotNull(view.Reader.SelectedNote);
+        view.File.Undo();
+        Assert.True(Math.Abs(view.File.NotesOf(0)[0].Ends!.Value.To.Y - 60) < 2);
+    }));
+
+    [Fact]
+    public void A_shape_is_filled_so_that_the_text_still_shows() => Use(() => With(Write("Filled.pdf", Samples.Pages("A")), (window, view) =>
+    {
+        view.Reader.Tool = Tool.Rectangle;
+        Wait(100);
+        Click(Button(window, "Fill with the color"));
+        DragPage(view, 0, (30, 30), (150, 120));
+        view.Reader.Tool = Tool.Select;
+        Wait(700);
+        ClickPage(view, 0, 100, 60);
+        Assert.True(view.Reader.SelectedNote!.IsFilled);
+        Save(window, "shape-filled");
+        Click(Button(window, "Fill with the color"));
+        Assert.False(Assert.Single(view.File.NotesOf(0)).IsFilled);
+        SettingsStore.Now.FillsShapes = false;
+    }));
+
+    [Fact]
+    public void One_letter_takes_a_tool_and_lets_go_of_it() => Use(() => With(Copy(), (window, view) =>
+    {
+        view.Reader.KeyTarget.Focus();
+        foreach (var (key, tool) in ((PhysicalKey, Tool)[])[(PhysicalKey.M, Tool.Highlight), (PhysicalKey.D, Tool.Pen), (PhysicalKey.T, Tool.Text), (PhysicalKey.R, Tool.Rectangle), (PhysicalKey.B, Tool.BlackOut), (PhysicalKey.V, Tool.Select), (PhysicalKey.H, Tool.Hand), (PhysicalKey.H, Tool.Select)])
+        {
+            Press(window, key);
+            Assert.Equal(tool, view.Reader.Tool);
+        }
+
+        // Where someone types, a letter is a letter.
+        Press(window, PhysicalKey.T);
+        ClickPage(view, 0, 200, 200);
+        Type(window, "m");
+        Assert.Equal("m", Inside<System.Windows.Controls.TextBox>(view.Reader).Single().Text);
+        Assert.Equal(Tool.Text, view.Reader.Tool);
+    }));
+
+    [Fact]
+    public void The_whole_page_is_shown_from_its_top() => Use(() =>
+    {
+        var window = OpenWindow(Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 9).Select(i => "Page " + i)])));
+        var view = window.Current!;
+        view.Reader.Zoom = 300;
+        view.Reader.GoTo(4, 0.6);
+        Wait(100);
+        int page = view.Reader.CurrentPage;
+        Press(window, PhysicalKey.Digit0, CommandKey);
+        Wait(100);
+        Assert.Equal(page, view.Reader.CurrentPage);
+        var shape = view.File.Document.View.GetShape(page);
+        Assert.True(view.Reader.OnScreen(page, 0, 0).Y >= 0);
+        Assert.True(view.Reader.OnScreen(page, 0, shape.Height).Y <= view.Reader.ActualHeight);
+        CloseWithoutSaving(window);
+    });
+
+    [Fact]
+    public void A_note_is_read_by_resting_on_it() => Use(() => With(Write("Noted.pdf", Samples.Pages("A")), (window, view) =>
+    {
+        view.File.Edit("Note", (edit, pages) => Notes.Comment(edit, pages[0], view.File.Document.View.GetShape(0), new PointD(100, 100), "Is this still true?", new Ink(255, 200, 0), "Jane"));
+        Wait(200);
+        Hover((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(0, 110, 110));
+        Wait(700);
+        Save(window, "note-told");
+        Assert.Contains(Inside<System.Windows.Controls.TextBlock>(window), text => text.Text == "Is this still true?" && text.IsVisible && Inside<System.Windows.Controls.TextBlock>(view.Panel).All(other => other != text));
+        Hover((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(0, 20, 180));
+        Wait(100);
+        Assert.DoesNotContain(Inside<System.Windows.Controls.TextBlock>(window), text => text.Text == "Is this still true?" && text.IsVisible && Inside<System.Windows.Controls.TextBlock>(view.Panel).All(other => other != text));
+    }));
+
+    [Fact]
+    public void A_comparison_that_nobody_changed_closes_without_a_question() => Use(() =>
+    {
+        var window = OpenWindow(Write("One.pdf", Samples.Pages("Same", "Old words")));
+        var view = window.Add(PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, window.Current!.File.Document.Copy(), [0], staysOpen: true))), "Changes.pdf");
+        view.IsOnlyToLookAt = true;
+        Question.AnswerInstead = (_, _, _) => throw new InvalidOperationException("It asked.");
+        Finish(window.CloseAsync(view));
+        Question.AnswerInstead = null;
+        Assert.DoesNotContain(view, window.Views);
+        CloseWithoutSaving(window);
+    });
+
+    [Fact]
+    public void Text_in_a_field_is_as_large_as_it_will_be() => Use(() => With(Write("Form.pdf", Samples.Form()), (window, view) =>
+    {
+        var field = view.File.Fields.First(one => one.Kind == FieldKind.Text && !one.IsReadOnly);
+        ClickPage(view, field.Page, field.Area.Middle.X, field.Area.Middle.Y);
+        var box = Inside<System.Windows.Controls.TextBox>(view.Reader).Single();
+        double before = box.FontSize;
+        Type(window, "1234 Old Boulevard of the Long Names, Building Seven, Second Floor");
+        Save(window, "field-typed");
+        double now = box.FontSize, scale = view.Reader.Percent / 100 * 96 / 72;
+        double size = Fields.LookOf(field, box.Text).Size;
+        Assert.InRange(now, size * scale * 0.95, size * scale);
+        Assert.True(now <= before);
+        Press(window, PhysicalKey.Enter);
+        Wait(200);
+        Save(window, "field-filled");
+    }));
+
+    [Fact]
+    public void In_a_low_window_the_menu_has_everything() => Use(() => With(Copy(), (window, view) =>
+    {
+        (window.Width, window.Height) = (700, 500);
+        Wait(200);
+        Click(Button(window, "More"));
+        Wait(300);
+        SaveWithPopup("low-menu");
+        Press(window, PhysicalKey.Escape);
+    }));
 }

@@ -222,7 +222,10 @@ internal sealed partial class Reader
         {
             if (_drag is Drag.MoveNote or Drag.ResizeNote)
                 DrawCarried(drawing, page, place, note.Area, _noteArea);
-            DrawFrame(drawing, ToView(_noteArea, place, _scale), CanResize(note));
+            if (CanAim(note) && _drag != Drag.MoveNote)
+                DrawEnds(drawing, note);
+            else
+                DrawFrame(drawing, ToView(_noteArea, place, _scale), CanResize(note));
         }
     }
 
@@ -249,6 +252,27 @@ internal sealed partial class Reader
         var white = Paint(Colors.White);
         foreach (var corner in Corners(area))
             drawing.DrawEllipse(white, new Pen(accent, 1.5), corner, HandleSize / 2, HandleSize / 2);
+    }
+
+    private Point[] EndsOnScreen(int page)
+    {
+        var place = PlaceInView(page);
+        return [new(place.X + _ends.From.X * _scale, place.Y + _ends.From.Y * _scale), new(place.X + _ends.To.X * _scale, place.Y + _ends.To.Y * _scale)];
+    }
+
+    /// <summary>A line is held at its ends, and has no frame around it.</summary>
+    private void DrawEnds(DrawingContext drawing, Note note)
+    {
+        var ends = EndsOnScreen(note.Page);
+        var pen = new Pen(Paint(AccentColor), 1.5);
+        if (_drag == Drag.AimNote)
+        {
+            var color = Color.FromRgb(note.Color.R, note.Color.G, note.Color.B);
+            drawing.DrawLine(new Pen(Paint(color), Math.Max(1, note.Size * _scale)), ends[0], ends[1]);
+        }
+
+        foreach (var end in ends)
+            drawing.DrawEllipse(Paint(Colors.White), pen, end, HandleSize / 2, HandleSize / 2);
     }
 
     private static Point[] Corners(Rect area) => [new(area.Left - 2, area.Top - 2), new(area.Right + 2, area.Top - 2), new(area.Right + 2, area.Bottom + 2), new(area.Left - 2, area.Bottom + 2)];
@@ -286,10 +310,10 @@ internal sealed partial class Reader
                     drawing.DrawRectangle(Paint(Color.FromArgb(150, 0, 0, 0)), new Pen(Paint(Color.FromRgb(0xE0, 0x3A, 0x40)), 1.5), area);
                     break;
                 case Tool.Rectangle:
-                    drawing.DrawRectangle(null, pen, area);
+                    drawing.DrawRectangle(Inner(), pen, area);
                     break;
                 case Tool.Oval:
-                    drawing.DrawEllipse(null, pen, new Point(area.X + area.Width / 2, area.Y + area.Height / 2), area.Width / 2, area.Height / 2);
+                    drawing.DrawEllipse(Inner(), pen, new Point(area.X + area.Width / 2, area.Y + area.Height / 2), area.Width / 2, area.Height / 2);
                     break;
                 case Tool.Line or Tool.Arrow:
                     drawing.DrawLine(pen, from, to);
@@ -299,6 +323,8 @@ internal sealed partial class Reader
                     break;
             }
         }
+
+        Brush? Inner() => SettingsStore.Now.FillsShapes && Ui.ToColor(SettingsStore.Now.PenColor) is var color ? Paint(Color.FromArgb(64, color.R, color.G, color.B)) : null;
 
         if (_tool == Tool.Place && _placing is { } placing && _pointer is { } pointer)
         {

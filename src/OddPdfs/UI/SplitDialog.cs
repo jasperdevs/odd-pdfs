@@ -64,7 +64,7 @@ internal sealed class SplitDialog : Dialog
         _rangesPart.Visibility = _way.SelectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
         var parts = Parts(_way.SelectedIndex, _view.File.PageCount, _number.Text, _ranges.Text, _chapters);
         _split.IsEnabled = parts is { Count: > 0 };
-        Say(parts is null ? T("These page numbers don't fit this file.") : Ui.Count(parts.Count, "It becomes 1 file.", "It becomes {0} files."));
+        Say(_way.SelectedIndex == 2 && _ranges.Text.Trim().Length == 0 || _way.SelectedIndex == 1 && _number.Text.Trim().Length == 0 ? "" : parts is null ? T("These page numbers don't fit this file.") : Ui.Count(parts.Count, "It becomes 1 file.", "It becomes {0} files."));
     }
 
     /// <summary>The pages of every file, and what its name ends with. Null when what was typed makes no sense.</summary>

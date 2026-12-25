@@ -274,7 +274,7 @@ public sealed class PageMarkShapeTests
     /// <summary>Each letter is a box, as wide as it is tall.</summary>
     private sealed class Boxes : ITextShaper
     {
-        public double Measure(string line, double size) => line.Length * size * 0.8;
-        public string Outline(string line, double size) => string.Join(' ', line.Select((_, i) => FormattableString.Invariant($"{i * size * 0.8} 0 {size * 0.7} {size * 0.7} re")));
+        public double Measure(string line, double size, TextLook look = default) => line.Length * size * 0.8;
+        public string Outline(string line, double size, TextLook look = default) => string.Join(' ', line.Select((_, i) => FormattableString.Invariant($"{i * size * 0.8} 0 {size * 0.7} {size * 0.7} re")));
     }
 }

@@ -44,7 +44,7 @@ Adobe Acrobat has it in its paid plans. PDFgear does it for free on Windows and 
 
 [OddPDFs](/) will change one line at a time. You click a line and type. If the new words are longer, the rest goes on in the next lines, and the app tells you when there is no room left. When a line can't be changed, for example in a scan, it says why.
 
-What comes after the paragraph does not move down. To rewrite a whole page, go back to the document it was made from. It is our own app, and it is not out yet.
+What is below moves down to make room, as long as the page has some. Nothing moves to the next page. To rewrite a whole page, go back to the document it was made from. It is our own app, and it is not out yet.
 
 ## Questions
 

@@ -48,10 +48,34 @@ internal sealed class ToolOptions : Border
         if (floats)
             return;
         view.File.MarksChanged += () => { if (view.Reader.Tool == Tool.BlackOut) Show(Tool.BlackOut); };
+        LostKeyboardFocus += (_, e) =>
+        {
+            if (view.Reader.TypedLook is not null && !Has(e.NewFocus) && !view.Reader.IsTypedIn(e.NewFocus))
+                view.Reader.EndTyping();
+        };
         view.Reader.ChoiceChanged += () => { if (view.Reader.Tool is Tool.Edit or Tool.Field or Tool.Crop) view.ShowOptions(); };
     }
 
     private static string T(string text) => Ui.T(text);
+
+    /// <summary>Whether this is one of the choices here, or in a list that one of them opened.</summary>
+    public static bool Has(object? focused)
+    {
+        for (var at = focused as DependencyObject; at is not null; at = Above(at))
+            if (at is ToolOptions)
+                return true;
+        return false;
+
+        static DependencyObject? Above(DependencyObject at)
+        {
+#if WINDOWS
+            // What an open list shows belongs to a window of its own.
+            if (at is ComboBoxItem)
+                return ItemsControl.ItemsControlFromItemContainer(at);
+#endif
+            return (at is Visual ? VisualTreeHelper.GetParent(at) : null) ?? LogicalTreeHelper.GetParent(at);
+        }
+    }
 
     public void Show(Tool tool)
     {
@@ -83,11 +107,21 @@ internal sealed class ToolOptions : Border
                 AddColors(row, PenColors, now.PenColor, color => now.PenColor = color);
                 row.Children.Add(Space());
                 AddWidths(row, now.PenWidth, width => now.PenWidth = width);
+                if (tool is Tool.Rectangle or Tool.Oval)
+                {
+                    row.Children.Add(Space());
+                    AddFill(row, now.FillsShapes, fills => now.FillsShapes = fills);
+                }
+
                 break;
             case Tool.Text:
-                AddColors(row, PenColors, now.TextColor, color => now.TextColor = color);
-                row.Children.Add(Space());
-                AddSizes(row, now.TextSize, size => now.TextSize = size);
+                if (_view.Reader.TypedLook is { } typed)
+                {
+                    AddTyped(row, typed);
+                    break;
+                }
+
+                AddWritten(row, new Reader.Written(now.TextLook, now.TextSize, now.TextColor), made => (now.TextLook, now.TextSize, now.TextColor) = (made.Look, made.Size, made.Color));
                 row.Children.Add(Hint("Click where the text should go."));
                 break;
             case Tool.Note:
@@ -139,7 +173,9 @@ internal sealed class ToolOptions : Border
     /// </summary>
     public void ShowLook()
     {
-        if (_view.Reader.Tool != Tool.Select || _view.Reader.SelectedNote is not { } note || !Notes.HasColor(note) || note.Kind == NoteKind.Note)
+        var typed = _view.Reader.TypedLook;
+        var note = _view.Reader.SelectedNote;
+        if (_view.Reader.Tool != Tool.Select || typed is null && (note is null || !Notes.HasColor(note) || note.Kind == NoteKind.Note))
         {
             Visibility = Visibility.Collapsed;
             Child = null;
@@ -147,7 +183,11 @@ internal sealed class ToolOptions : Border
         }
 
         var row = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-        AddLookOf(row, note);
+        if (typed is not null)
+            AddTyped(row, typed);
+        else
+            AddLookOf(row, note!);
+        var (page, area) = typed is not null ? _view.Reader.TypedArea : (note!.Page, note.Area);
         Child = row;
         Padding = new Thickness(8, 4, 8, 4);
         CornerRadius = new CornerRadius(8);
@@ -156,11 +196,61 @@ internal sealed class ToolOptions : Border
         HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
         // Never over what is selected.
         const double room = 64;
-        bool isUnderIt = _view.Reader.OnScreen(note.Page, note.Area.Left, note.Area.Top).Y < room && _view.Reader.OnScreen(note.Page, note.Area.Left, note.Area.Bottom).Y > 0;
+        bool isUnderIt = _view.Reader.OnScreen(page, area.Left, area.Top).Y < room && _view.Reader.OnScreen(page, area.Left, area.Bottom).Y > 0;
         VerticalAlignment = isUnderIt ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         Margin = new Thickness(16, 12, 16, 24);
         Visibility = Visibility.Visible;
     }
+
+    /// <summary>For the text that is typed right now. New text is what the next one will look like.</summary>
+    private void AddTyped(WrapPanel row, Reader.Written typed) => AddWritten(row, typed, made =>
+    {
+        if (_view.Reader.TypesNewText)
+            (SettingsStore.Now.TextLook, SettingsStore.Now.TextSize, SettingsStore.Now.TextColor) = (made.Look, made.Size, made.Color);
+        _view.Reader.TypedLook = made;
+    });
+
+    private void AddWritten(WrapPanel row, Reader.Written now, Action<Reader.Written> choose)
+    {
+        AddColors(row, PenColors, now.Color, color => choose(now with { Color = color }));
+        row.Children.Add(Space());
+        AddSizes(row, now.Size, size => choose(now with { Size = size }));
+        AddLetters(row, now.Look, look => choose(now with { Look = look }));
+    }
+
+    public static readonly IReadOnlyList<(LetterKind Kind, string Name)> LetterNames = [(LetterKind.Plain, "Plain letters"), (LetterKind.Serif, "Book letters"), (LetterKind.Typewriter, "Typewriter")];
+
+    private void AddLetters(WrapPanel row, TextLook now, Action<TextLook> choose)
+    {
+        void Choose(TextLook look)
+        {
+            choose(look);
+            SettingsStore.Save();
+            Again();
+        }
+
+        var box = new ComboBox { Width = 140, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, Margin = new Thickness(8, 0, 8, 0) };
+        foreach (var (_, name) in LetterNames)
+            box.Items.Add(T(name));
+        box.SelectedIndex = (int)now.Kind;
+        box.SelectionChanged += (_, _) =>
+        {
+            if (box.SelectedIndex >= 0)
+                Choose(now with { Kind = LetterNames[box.SelectedIndex].Kind });
+        };
+        AutomationProperties.SetName(box, T("Font"));
+        row.Children.Add(box);
+        row.Children.Add(new ToolButton(Icons.Bold, "Bold", clicked: () => Choose(now with { IsBold = !now.IsBold })) { IsOn = now.IsBold, Margin = new Thickness(0, 0, 8, 0) });
+        foreach (var (side, icon, name) in ((TextSide, string, string)[])[(TextSide.Left, Icons.SideLeft, "Lines at the left"), (TextSide.Middle, Icons.SideMiddle, "Lines in the middle"), (TextSide.Right, Icons.SideRight, "Lines at the right")])
+            row.Children.Add(new ToolButton(icon, name, clicked: () => Choose(now with { Side = side })) { IsOn = now.Side == side, Margin = new Thickness(0, 0, 4, 0) });
+    }
+
+    private void AddFill(WrapPanel row, bool now, Action<bool> choose) => row.Children.Add(new ToolButton(Icons.Fill, "Fill with the color", clicked: () =>
+    {
+        choose(!now);
+        SettingsStore.Save();
+        Again();
+    }) { IsOn = now });
 
     private void AddLookOf(WrapPanel row, Note note)
     {
@@ -169,12 +259,18 @@ internal sealed class ToolOptions : Border
         {
             row.Children.Add(Space());
             AddSizes(row, note.Size, size => _view.SetTextSize(note, size));
+            AddLetters(row, note.Look, look => _view.SetLook(note, look));
         }
 
         if (Notes.HasThickness(note))
         {
             row.Children.Add(Space());
             AddWidths(row, note.Size, width => _view.SetThickness(note, width));
+            if (note.Kind is NoteKind.Rectangle or NoteKind.Oval)
+            {
+                row.Children.Add(Space());
+                AddFill(row, note.IsFilled, fills => _view.SetFill(note, fills));
+            }
         }
     }
 

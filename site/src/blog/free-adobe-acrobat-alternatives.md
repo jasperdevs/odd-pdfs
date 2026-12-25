@@ -62,7 +62,7 @@ A good reader with notes and highlights. It shows whether a digital signature is
 
 Our own. It is for the things most people open Acrobat for: read, sign, fill in, black out, sort pages, make smaller, and search scans. Everything happens on your computer, and there is no account.
 
-It will change a line of text, and longer text goes on in the next line. What is below the paragraph does not move down. It will not sign with a certificate or run on phones. [Here it is next to the others](/compare/).
+It will change a line of text, and longer text goes on in the next line. What is below makes room, but nothing moves to the next page. It will not sign with a certificate or run on phones. [Here it is next to the others](/compare/).
 
 ## Questions
 

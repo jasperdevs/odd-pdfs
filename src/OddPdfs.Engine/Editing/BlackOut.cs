@@ -75,7 +75,11 @@ public static partial class BlackOut
         {
             if (!area.Touches(word.Area))
                 continue;
-            if (Most(area.Intersect(word.Area).Height, word.Area.Height, area.Height))
+            var both = area.Intersect(word.Area);
+            // A mark stands out a little, so it can touch the word beside it without hiding any of it.
+            if (both.Width <= Math.Min(0.75, word.Area.Width / 2))
+                continue;
+            if (Most(both.Height, word.Area.Height, area.Height))
                 return true;
             // Text can go up the page or across it, where the height of the word says nothing.
             for (int i = word.Start; i < word.Start + word.Length; i++)

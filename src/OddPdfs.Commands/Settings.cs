@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OddPdfs.Engine.Editing;
 
 namespace OddPdfs.Services;
 
@@ -47,6 +48,17 @@ public sealed class Settings
     public string TextColor { get; set; } = "#1A1A1A";
     public double PenWidth { get; set; } = 2;
     public double TextSize { get; set; } = 12;
+    public LetterKind TextFont { get; set; }
+    public bool TextIsBold { get; set; }
+    public TextSide TextSide { get; set; }
+    public bool FillsShapes { get; set; }
+
+    [JsonIgnore]
+    public TextLook TextLook
+    {
+        get => new(TextFont, TextIsBold, TextSide);
+        set => (TextFont, TextIsBold, TextSide) = (value.Kind, value.IsBold, value.Side);
+    }
 
     /// <summary>What reads out loud, and how fast. Empty is the voice of the system.</summary>
     public string Voice { get; set; } = "";

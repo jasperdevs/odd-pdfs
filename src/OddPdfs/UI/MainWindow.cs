@@ -179,8 +179,18 @@ internal sealed partial class MainWindow : Window
     public FileView? Current { get; private set; }
     public IReadOnlyList<FileView> Views => _views;
 
+    private static bool _twoPages = SettingsStore.Now.TwoPages;
+
     private void LookChanged()
     {
+        // Only when the setting is another one now. A file can have its own until then.
+        if (_twoPages != SettingsStore.Now.TwoPages)
+        {
+            _twoPages = SettingsStore.Now.TwoPages;
+            foreach (var view in All.SelectMany(window => window._views))
+                view.Reader.TwoPages = _twoPages;
+        }
+
         foreach (var view in _views)
             view.LookChanged();
         Update();
@@ -508,6 +518,9 @@ internal sealed partial class MainWindow : Window
         view.Reader.EndTyping();
         view.Reader.FinishStrokes();
         await view.Panel.Marking;
+        // A comparison can be made again at any time. It is only worth a question when somebody worked on it.
+        if (view.IsOnlyToLookAt && !view.File.Document.CanUndo && view.File.MarkCount == 0)
+            return false;
         return view.File.Document.IsUnsaved || view.File.MarkCount > 0;
     }
 
@@ -682,9 +695,8 @@ internal sealed partial class MainWindow : Window
             (Key.Y, true, true) => view.ReadAloud,
             (Key.H, true, _) => () => { view.ShowSearch(); view.Panel.ShowReplacing(); },
             (Key.B, true, false) when !isTyping => view.AddChapter,
+            (var letter, false, false) when IsReadingPages(view) && ToolOf(letter) is { } tool => () => view.Reader.Tool = view.Reader.Tool == tool ? Tool.Select : tool,
             (Key.E, true, false) when !isTyping => () => view.Use(view.Reader.Tool == Tool.Edit ? Tool.Select : Tool.Edit),
-            (Key.H, false, false) when IsReadingPages(view) => () => view.Reader.Tool = Tool.Hand,
-            (Key.V, false, false) when IsReadingPages(view) => () => view.Reader.Tool = Tool.Select,
             (Key.Escape, false, false) when view.IsReading && !isTyping => view.StopReading,
             (Key.OemPlus or Key.Add, true, _) => () => view.Reader.Step(true),
             (Key.OemMinus or Key.Subtract, true, _) => () => view.Reader.Step(false),

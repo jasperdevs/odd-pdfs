@@ -257,7 +257,13 @@ internal sealed partial class Reader : Grid
     public double Zoom
     {
         get => _zoom;
-        set => SetZoom(value, null);
+        set
+        {
+            SetZoom(value, null);
+            // Whoever asks for the whole page wants to see all of it, and not the end of one and the start of the next.
+            if (value == FitPage && _wantedPlace is null)
+                GoTo(_fitted);
+        }
     }
 
     public bool TwoPages

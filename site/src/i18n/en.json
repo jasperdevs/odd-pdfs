@@ -49,7 +49,7 @@
   "not.t": "What it doesn't do",
   "not.d": "Better to know now than after installing it.",
   "not.edit.t": "Rewrite whole pages",
-  "not.edit.d": "You change one line at a time. A longer paragraph can go on below, but what comes after it does not move down.",
+  "not.edit.d": "You change one line at a time. What is below makes room for longer text, but nothing moves to the next page.",
   "not.certificate.t": "Sign with a certificate",
   "not.certificate.d": "It puts your signature on the page. It does not make the kind that a computer can check.",
   "not.phone.t": "Phones and tablets",

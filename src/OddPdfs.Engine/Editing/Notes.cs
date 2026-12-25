@@ -17,7 +17,15 @@ public readonly record struct Ink(byte R, byte G, byte B)
 /// <summary>Something that was put on a page: a highlight, a drawing, text, a signature.</summary>
 /// <param name="Area">On the page as it is shown.</param>
 /// <param name="IsOurs">Whether OddPDFs knows how to draw it again in another color or size.</param>
-public sealed record Note(PdfRef Reference, int Page, NoteKind Kind, RectD Area, string Text, string Author, Ink Color, double Size, bool IsOurs, DateTimeOffset? Changed, IReadOnlyList<RectD> Lines);
+public sealed record Note(PdfRef Reference, int Page, NoteKind Kind, RectD Area, string Text, string Author, Ink Color, double Size, bool IsOurs, DateTimeOffset? Changed, IReadOnlyList<RectD> Lines)
+{
+    /// <summary>The font of text, and where its lines are held.</summary>
+    public TextLook Look { get; init; }
+    /// <summary>From where to where a line or an arrow goes.</summary>
+    public (PointD From, PointD To)? Ends { get; init; }
+    /// <summary>Whether the inside of a rectangle or an oval has a color.</summary>
+    public bool IsFilled { get; init; }
+}
 
 /// <summary>
 /// Notes as the PDF standard has them, each with the picture of how it looks. So every other reader shows them, and shows
@@ -60,11 +68,19 @@ public static class Notes
                 : (color is { Count: 1 or 3 } ? new Ink(Part(0), Part(1), Part(2)) : default, file.Number(dict.Get("OddSize"), file.Number(file.Dict(dict.Get("BS"))?.Get("W"), 1)));
             notes.Add(new Note(reference, page, found, shape.ToView(Fields.Rect(file.Array(dict.Get("Rect")))), file.Text(dict.Get("Contents")) ?? "", file.Text(dict.Get("T")) ?? "",
                 ink, size, dict.ContainsKey("OddSize"), ReadDate(file.Text(dict.Get("M"))),
-                found is NoteKind.Highlight or NoteKind.Underline or NoteKind.StrikeOut ? Quads(file.Array(dict.Get("QuadPoints")), shape) : []));
+                found is NoteKind.Highlight or NoteKind.Underline or NoteKind.StrikeOut ? Quads(file.Array(dict.Get("QuadPoints")), shape) : [])
+            {
+                Look = found == NoteKind.Text ? LookOf(key => file.Resolve(dict.Get(key))) : default,
+                Ends = found is NoteKind.Line or NoteKind.Arrow && file.Array(dict.Get("L")) is { Count: 4 } line ? (shape.ToView(new PointD(file.Number(line[0]), file.Number(line[1]))), shape.ToView(new PointD(file.Number(line[2]), file.Number(line[3])))) : null,
+                IsFilled = found is NoteKind.Rectangle or NoteKind.Oval && file.Array(dict.Get("IC")) is { Count: > 0 }
+            });
         }
 
         return notes;
     }
+
+    private static TextLook LookOf(Func<string, object?> get) => new(
+        Enum.TryParse((get("OddFont") as PdfName)?.Value, out LetterKind kind) ? kind : LetterKind.Plain, get("OddBold") is true, (TextSide)Math.Clamp((int)PdfValues.Number(get("Q")), 0, 2));
 
     /// <summary>For text the color of the note is what is behind it. How the letters look is written somewhere else.</summary>
     private static (Ink Color, double Size) LookOfText(PdfFile file, PdfDict note)
@@ -211,7 +227,7 @@ public static class Notes
     };
 
     /// <summary>A rectangle, an oval, a line or an arrow, from one corner or end to the other.</summary>
-    public static PdfRef Shape(PdfFile.Edit edit, PdfRef page, PageShape shape, NoteKind kind, PointD from, PointD to, Ink color, double width, string author = "")
+    public static PdfRef Shape(PdfFile.Edit edit, PdfRef page, PageShape shape, NoteKind kind, PointD from, PointD to, Ink color, double width, string author = "", bool isFilled = false)
     {
         PointD a = shape.ToFile(from), b = shape.ToFile(to);
         var area = RectD.Around(a, b);
@@ -221,7 +237,12 @@ public static class Notes
         {
             var outside = area.Grow(width / 2);
             string path = kind == NoteKind.Rectangle ? $"{N(area.Left)} {N(area.Top)} {N(area.Width)} {N(area.Height)} re" : Shapes.Oval(area.Left, area.Top, area.Width, area.Height);
-            return Add(edit, page, kind == NoteKind.Rectangle ? "Square" : "Circle", outside, color, width, "", author, more, start + path + " S");
+            string name = kind == NoteKind.Rectangle ? "Square" : "Circle";
+            if (!isFilled)
+                return Add(edit, page, name, outside, color, width, "", author, more, start + path + " S");
+            // Pale, so that what is below can still be read. Nobody should take it for a black-out.
+            more["IC"] = color.Array;
+            return Add(edit, page, name, outside, color, width, "", author, more, $"{start}/Look gs {path} f\n{path} S", new PdfDict { ["ExtGState"] = new PdfDict { ["Look"] = new PdfDict { ["ca"] = 0.25, ["CA"] = 1L } } });
         }
 
         more["L"] = PdfArray.Numbers(a.X, a.Y, b.X, b.Y);
@@ -244,27 +265,29 @@ public static class Notes
 
     /// <summary>Text on the page, upright as the page is shown.</summary>
     /// <param name="place">Its upper left corner and how wide it may be. The height follows from the text.</param>
-    public static PdfRef Write(PdfFile.Edit edit, PdfRef page, PageShape shape, RectD place, string text, Ink color, double size, string author = "")
+    public static PdfRef Write(PdfFile.Edit edit, PdfRef page, PageShape shape, RectD place, string text, Ink color, double size, string author = "", TextLook look = default)
     {
         bool simple = Fields.Shaper is null;
-        double Measure(string piece, double at) => Fields.Shaper?.Measure(piece, at) ?? StandardFont.Width(piece) * at;
-        const double lineHeight = 1.3, margin = 2;
+        double Measure(string piece, double at) => Fields.Shaper?.Measure(piece, at, look) ?? StandardFont.Width(piece, look) * at;
+        const double margin = 2;
+        var (above, lineHeight) = Fields.Shaper?.LineOf(look) ?? (1.0, 1.3);
         var lines = Fields.Wrap(text.Replace("\r", ""), Math.Max(size, place.Width - margin * 2), size, Measure);
         double width = place.Width, height = lines.Count * size * lineHeight + margin * 2;
-        var look = new StringBuilder(color.Fill + "\n");
+        var drawing = new StringBuilder(color.Fill + "\n");
         var resources = new PdfDict();
         if (simple)
-            resources["Font"] = new PdfDict { ["Helv"] = StandardFont.Helvetica() };
+            resources["Font"] = new PdfDict { ["Helv"] = StandardFont.Font(look) };
         for (int i = 0; i < lines.Count; i++)
         {
-            double y = height - margin - size * (i * lineHeight + 1.0);
-            double x = IsRightToLeft(lines[i]) ? width - margin - Measure(lines[i], size) : margin;
+            double y = height - margin - size * (i * lineHeight + above);
+            double free = width - margin * 2 - Measure(lines[i], size);
+            double x = margin + (look.Side == TextSide.Middle ? free / 2 : look.Side == TextSide.Right || IsRightToLeft(lines[i]) ? free : 0);
             if (lines[i].Length == 0)
                 continue;
             if (simple)
-                look.Append(CultureInfo.InvariantCulture, $"BT /Helv {N(size)} Tf {N(x)} {N(y)} Td {Fields.Literal(StandardFont.Encode(lines[i]))} Tj ET\n");
-            else if (Fields.Shaper!.Outline(lines[i], size) is { } path)
-                look.Append(CultureInfo.InvariantCulture, $"q 1 0 0 1 {N(x)} {N(y)} cm {path} f Q\n");
+                drawing.Append(CultureInfo.InvariantCulture, $"BT /Helv {N(size)} Tf {N(x)} {N(y)} Td {Fields.Literal(StandardFont.Encode(lines[i]))} Tj ET\n");
+            else if (Fields.Shaper!.Outline(lines[i], size, look) is { } path)
+                drawing.Append(CultureInfo.InvariantCulture, $"q 1 0 0 1 {N(x)} {N(y)} cm {path} f Q\n");
         }
 
         var area = shape.ToFile(new RectD(place.Left, place.Top, place.Left + width, place.Top + height));
@@ -274,7 +297,13 @@ public static class Notes
             ["IT"] = new PdfName("FreeTextTypeWriter"),
             ["Border"] = PdfArray.Of(0L, 0L, 0L)
         };
-        var made = Add(edit, page, "FreeText", area, color, size, text, author, more, look.ToString(), resources, PdfArray.Numbers(0, 0, width, height), Upright(shape, width, height));
+        if (look.Kind != LetterKind.Plain)
+            more["OddFont"] = new PdfName(look.Kind.ToString());
+        if (look.IsBold)
+            more["OddBold"] = true;
+        if (look.Side != TextSide.Left)
+            more["Q"] = (long)look.Side;
+        var made = Add(edit, page, "FreeText", area, color, size, text, author, more, drawing.ToString(), resources, PdfArray.Numbers(0, 0, width, height), Upright(shape, width, height));
         // For this kind the color is what is behind the text.
         var dict = edit.ChangeDict(made);
         dict["OddColor"] = color.Array;
@@ -394,7 +423,7 @@ public static class Notes
     /// gets a new picture: every reader shows that and not the words that are written beside it.
     /// </summary>
     /// <param name="area">Its upper left corner and how wide it may be.</param>
-    public static void Rewrite(PdfFile.Edit edit, PdfRef page, PageShape shape, PdfRef note, RectD area, string text, Ink color, double size)
+    public static void Rewrite(PdfFile.Edit edit, PdfRef page, PageShape shape, PdfRef note, RectD area, string text, Ink color, double size, TextLook? look = null)
     {
         var before = edit.Dict(note)!;
         double width = PdfValues.Number(edit.Get(edit.Dict(before.Get("BS"))?.Get("W")), 1);
@@ -408,7 +437,7 @@ public static class Notes
             area = new RectD(area.Left + Side(0), area.Top + Side(3), Math.Max(area.Left + Side(0) + size * 2, area.Right - Side(2)), area.Bottom);
         }
 
-        var made = Write(edit, page, shape, area, text, color, size);
+        var made = Write(edit, page, shape, area, text, color, size, look: look ?? LookOf(key => edit.Get(before.Get(key))));
         var drawn = edit.Dict(made)!;
         if ((behind is not null || hasLine) && edit.Get(edit.Dict(drawn.Get("AP"))!.Get("N")) is PdfStream words)
         {
@@ -431,6 +460,11 @@ public static class Notes
         if (behind is null && !hasLine)
             foreach (string key in (string[])["OddSize", "OddColor", "IT", "Border"])
                 dict[key] = drawn.Get(key);
+        foreach (string key in (string[])["OddFont", "OddBold", "Q"])
+            if (drawn.ContainsKey(key))
+                dict[key] = drawn.Get(key);
+            else
+                dict.Remove(key);
         foreach (string key in (string[])["RC", "DS", "CL", "RD", "LE"])
             dict.Remove(key);
         dict["Contents"] = PdfString.Text(text);
@@ -461,6 +495,8 @@ public static class Notes
         else
         {
             dict["C"] = color.Array;
+            if (note.IsOurs && dict.ContainsKey("IC"))
+                dict["IC"] = color.Array;
         }
 
         dict["M"] = PdfString.Date(DateTimeOffset.Now);
@@ -495,7 +531,7 @@ public static class Notes
     /// <summary>Draws a shape again, larger or with other lines. Its lines never get thicker only because it gets larger.</summary>
     /// <param name="area">Its new place, with the lines that it has now.</param>
     /// <returns>False when nobody knows how to draw this one again.</returns>
-    public static bool Reshape(PdfFile.Edit edit, PdfRef page, PageShape shape, Note note, RectD area, double thickness)
+    public static bool Reshape(PdfFile.Edit edit, PdfRef page, PageShape shape, Note note, RectD area, double thickness, bool? isFilled = null)
     {
         if (!HasThickness(note))
             return false;
@@ -507,7 +543,11 @@ public static class Notes
         if (note.Kind is NoteKind.Rectangle or NoteKind.Oval)
         {
             double half = Math.Min(note.Size / 2, Math.Min(area.Width, area.Height) / 2);
-            made = Shape(edit, page, shape, note.Kind, new PointD(area.Left + half, area.Top + half), new PointD(area.Right - half, area.Bottom - half), note.Color, thickness);
+            made = Shape(edit, page, shape, note.Kind, new PointD(area.Left + half, area.Top + half), new PointD(area.Right - half, area.Bottom - half), note.Color, thickness, isFilled: isFilled ?? note.IsFilled);
+            if (isFilled ?? note.IsFilled)
+                dict["IC"] = note.Color.Array;
+            else
+                dict.Remove("IC");
         }
         else if (note.Kind == NoteKind.Ink)
         {
@@ -523,6 +563,10 @@ public static class Notes
         Adopt(edit, page, note.Reference, made, "AP", "Rect", "BS", "OddSize");
         return true;
     }
+
+    /// <summary>Lets a line or an arrow go from another place to another one.</summary>
+    public static void Aim(PdfFile.Edit edit, PdfRef page, PageShape shape, Note note, PointD from, PointD to) =>
+        Adopt(edit, page, note.Reference, Shape(edit, page, shape, note.Kind, from, to, note.Color, note.Size), "AP", "Rect", "L", "BS", "OddSize");
 
     /// <summary>The note stays the one that it is, and only looks like the other one, which goes.</summary>
     private static void Adopt(PdfFile.Edit edit, PdfRef page, PdfRef note, PdfRef made, params string[] keys)
@@ -540,7 +584,19 @@ public static class Notes
     public static void SetSize(PdfFile.Edit edit, PdfRef page, PageShape shape, Note note, PointD at, double size)
     {
         double before = note.Size > 0 ? note.Size : 12, width = Math.Max(1, note.Area.Width - 4) * size / before + 4.5;
+        // When it would go over the edge of the page, its lines break sooner.
+        width = Math.Min(width, Math.Max(size * 3, shape.Width - at.X - 4));
         Rewrite(edit, page, shape, note.Reference, new RectD(at.X, at.Y, at.X + width, at.Y), note.Text, note.Color, size);
+    }
+
+    /// <summary>Writes a text again in another font, or with its lines at another side.</summary>
+    public static void SetLook(PdfFile.Edit edit, PdfRef page, PageShape shape, Note note, TextLook look)
+    {
+        double size = note.Size > 0 ? note.Size : 12;
+        double Widest(TextLook of) => note.Text.Split('\n').Max(line => Fields.Shaper?.Measure(line, size, of) ?? StandardFont.Width(line, of) * size) + 4.5;
+        // Lines that break because of its width still do. Otherwise it is as wide as its words.
+        double width = Widest(note.Look) > note.Area.Width + 1 ? note.Area.Width : Math.Min(Widest(look), Math.Max(size * 3, shape.Width - note.Area.Left - 4));
+        Rewrite(edit, page, shape, note.Reference, note.Area with { Right = note.Area.Left + width }, note.Text, note.Color, size, look);
     }
 
     /// <summary>Whether its color can be changed.</summary>

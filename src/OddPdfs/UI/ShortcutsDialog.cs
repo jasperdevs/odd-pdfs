@@ -18,7 +18,8 @@ internal sealed class ShortcutsDialog : Dialog
     [
         ("Files", [("Open", ["Ctrl+O"]), ("Save", ["Ctrl+S"]), ("Save as...", ["Ctrl+Shift+S"]), ("Print", ["Ctrl+P"]), ("About this file", ["Ctrl+D"]), ("Close", ["Ctrl+W"]), ("Open the last closed file again", ["Ctrl+Shift+T"]), ("Next tab", [OperatingSystem.IsMacOS() ? NextTabOnMac : "Ctrl+Tab"])]),
         ("Reading", [("Search", ["Ctrl+F"]), ("Next, Previous", ["F3", "Shift+F3"]), ("Go to a page", ["Ctrl+G"]), ("Back, forward, after a link", ["Alt+Left", "Alt+Right"]), ("Zoom in, zoom out", ["Ctrl++", "Ctrl+-"]), ("Whole page", ["Ctrl+0"]), ("Real size", ["Ctrl+1"]), ("Fit width", ["Ctrl+2"]), ("Full screen", [FullScreen]), ("Side panel", ["F4"]), ("Read aloud", ["Ctrl+Shift+Y"]), ("Turn the view right, left", ["Ctrl+Shift++", "Ctrl+Shift+-"])]),
-        ("Changing", [("Undo", ["Ctrl+Z"]), ("Redo", ["Ctrl+Y"]), ("Change text", ["Ctrl+E"]), ("Replace", [OperatingSystem.IsMacOS() ? "Ctrl+Alt+F" : "Ctrl+H"]), ("Turn this page", ["Ctrl+R"]), ("Add a chapter", ["Ctrl+B"]), ("Copy", ["Ctrl+C"]), ("Select all", ["Ctrl+A"]), ("Select", ["V"]), ("Move the pages with the mouse", ["H"])]),
+        ("Changing", [("Undo", ["Ctrl+Z"]), ("Redo", ["Ctrl+Y"]), ("Change text", ["Ctrl+E"]), ("Replace", [OperatingSystem.IsMacOS() ? "Ctrl+Alt+F" : "Ctrl+H"]), ("Turn this page", ["Ctrl+R"]), ("Add a chapter", ["Ctrl+B"]), ("Copy", ["Ctrl+C"]), ("Select all", ["Ctrl+A"])]),
+        ("Tools", [("Select", ["V"]), ("Move the pages with the mouse", ["H"]), ("Highlight", ["M"]), ("Underline", ["U"]), ("Strike out", ["S"]), ("Draw", ["D"]), ("Write text", ["T"]), ("Note", ["N"]), ("Rectangle", ["R"]), ("Arrow", ["A"]), ("Black out", ["B"])]),
         ("When pages are arranged", [("Copy pages", ["Ctrl+C"]), ("Paste pages", ["Ctrl+V"]), ("Move pages back, forward", ["Ctrl+Left", "Ctrl+Right"]), ("Delete pages", ["Delete"])]),
     ];
 
@@ -29,7 +30,7 @@ internal sealed class ShortcutsDialog : Dialog
         {
             columns.ColumnDefinitions.Add(new ColumnDefinition());
             var stack = new StackPanel { Margin = new Thickness(side * 20, 0, side == 0 ? 20 : 0, 0) };
-            foreach (var (name, rows) in side == 0 ? new[] { All[0], All[2] } : [All[1], All[3]])
+            foreach (var (name, rows) in side == 0 ? new[] { All[0], All[2], All[4] } : [All[1], All[3]])
             {
                 var head = Text(T(name), bold: true);
                 head.Margin = new Thickness(0, stack.Children.Count == 0 ? 0 : 16, 0, 6);

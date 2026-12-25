@@ -392,6 +392,29 @@ public sealed class CommandTests : IDisposable
         await _desk.Works("change-note", In("shape-1.pdf"), "1", "--thickness", "9", "-o", In("shape-2.pdf"));
         Assert.Equal(2, (await _desk.Do(["change-note", In("shape-1.pdf"), "1", "--size", "9", "-o", In("no.pdf")])).Code);
         Assert.Equal(2, (await _desk.Do(["change-note", In("5.pdf"), NumberOf("Added").ToString(), "--thickness", "9", "-o", In("no.pdf")])).Code);
+
+        // The font of text, the inside of a shape, and the ends of a line.
+        await _desk.Works("change-note", In("5.pdf"), NumberOf("Added").ToString(), "--font", "typewriter", "--bold", "--side", "right", "-o", In("font.pdf"));
+        using (var made = PdfDocument.Open(In("font.pdf")))
+            Assert.Equal(new TextLook(LetterKind.Typewriter, true, TextSide.Right), made.GetNotes(0).Single(note => note.Text == "Added").Look);
+        await _desk.Works("write", a, "--text", "Bold", "--at", "50,50", "--font", "book", "--bold", "-o", In("bold.pdf"));
+        using (var made = PdfDocument.Open(In("bold.pdf")))
+            Assert.Equal(new TextLook(LetterKind.Serif, true), made.GetNotes(0).Single().Look);
+        await _desk.Works("draw", "oval", a, "--from", "50,50", "--to", "150,120", "--fill", "-o", In("fill.pdf"));
+        await _desk.Works("change-note", In("fill.pdf"), "1", "--no-fill", "-o", In("no-fill.pdf"));
+        using (PdfDocument filled = PdfDocument.Open(In("fill.pdf")), empty = PdfDocument.Open(In("no-fill.pdf")))
+            Assert.Equal((true, false), (filled.GetNotes(0).Single().IsFilled, empty.GetNotes(0).Single().IsFilled));
+        await _desk.Works("draw", "arrow", a, "--from", "10,10", "--to", "100,80", "-o", In("aim-1.pdf"));
+        await _desk.Works("change-note", In("aim-1.pdf"), "1", "--to", "150,120", "--color", "green", "-o", In("aim-2.pdf"));
+        using (var made = PdfDocument.Open(In("aim-2.pdf")))
+        {
+            var ends = made.GetNotes(0).Single().Ends!.Value;
+            Assert.Equal((10, 10, 150, 120), (Math.Round(ends.From.X), Math.Round(ends.From.Y), Math.Round(ends.To.X), Math.Round(ends.To.Y)));
+        }
+
+        Assert.Equal(2, (await _desk.Do(["write", a, "--text", "x", "--at", "5,5", "--font", "comic", "-o", In("no.pdf")])).Code);
+        Assert.Equal(2, (await _desk.Do(["change-note", In("shape-1.pdf"), "1", "--bold", "-o", In("no.pdf")])).Code);
+        Assert.Equal(2, (await _desk.Do(["change-note", In("shape-1.pdf"), "1", "--to", "9,9", "-o", In("no.pdf")])).Code);
         await _desk.Works("delete-notes", In("5.pdf"), "1", "-o", In("8.pdf"));
         Assert.Equal(4, (await _desk.Works("notes", In("8.pdf"))).Lines.Length);
         await _desk.Works("delete-notes", In("5.pdf"), "--all", "-o", In("9.pdf"));

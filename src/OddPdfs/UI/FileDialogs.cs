@@ -42,6 +42,9 @@ internal sealed class LockDialog : Dialog
         set.IsDefault = true;
         var remove = new ToolButton(Icons.Unlock, "Take it away", null, Remove, showText: true);
         Build(isLocked ? remove : null, WindowParts.Answer("Cancel", Close, cancels: true), set);
+        // What was said is about what was typed before.
+        _first.PasswordChanged += (_, _) => Say("");
+        _second.PasswordChanged += (_, _) => Say("");
         Loaded += (_, _) => _first.Focus();
     }
 
@@ -63,8 +66,8 @@ internal sealed class LockDialog : Dialog
         }
         else if (_first.Password != _second.Password)
         {
-            Say(T("The two are not the same."));
             _second.Clear();
+            Say(T("The two are not the same."));
             _second.Focus();
         }
         else
@@ -117,10 +120,11 @@ internal sealed class MergeDialog : Dialog
 
         Body.Children.Add(Ui.Text(T("PDFs and pictures become one new PDF, in this order. The files themselves stay as they are.")));
         Body.Children.Add(new ScrollViewer { MaxHeight = 320, Margin = new Thickness(0, 12, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = _list });
-        var add = new ToolButton(Icons.Add, "Add files", null, () => Add(FilePicking.Open(this, "Add files", many: true)), showText: true);
+        var add = new ToolButton(Icons.Add, "Add files", null, () => Add(FilePicking.Open(this, "Add files", many: true)), showText: true) { HorizontalAlignment = System.Windows.HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) };
+        Body.Children.Add(add);
         _merge = WindowParts.Answer("Merge", Merge, does: true);
         _merge.IsDefault = true;
-        Build(WindowParts.Row(4, add, CopyAsCommand(() => Copied.Merge(_files))), WindowParts.Answer("Cancel", Close, cancels: true), _merge);
+        Build(CopyAsCommand(() => Copied.Merge(_files)), WindowParts.Answer("Cancel", Close, cancels: true), _merge);
         _list.MouseLeftButtonDown += (_, e) =>
         {
             // A button of the row took it. The rows are made anew while one is carried, and the button would be gone.

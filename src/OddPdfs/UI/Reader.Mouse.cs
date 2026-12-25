@@ -31,7 +31,7 @@ internal sealed record Placeable(string Name, double Ratio, double Width, Action
 
 internal sealed partial class Reader
 {
-    private enum Drag { None, Pan, SelectText, MarkText, Pen, Box, MoveNote, ResizeNote, MovePiece, ResizePiece, MoveCrop, ResizeCrop }
+    private enum Drag { None, Pan, SelectText, MarkText, Pen, Box, MoveNote, ResizeNote, AimNote, MovePiece, ResizePiece, MoveCrop, ResizeCrop }
 
     private Tool _tool = Tool.Select;
     private Drag _drag;
@@ -51,6 +51,8 @@ internal sealed partial class Reader
 
     private Note? _note;
     private RectD _noteArea;
+    /// <summary>Where the ends of the selected line or arrow are, while one of them is moved.</summary>
+    private (PointD From, PointD To) _ends;
     private (int Page, PdfRef Reference)? _justPlaced;
 
     public Tool Tool
@@ -251,12 +253,16 @@ internal sealed partial class Reader
     private static bool CanMove(Note note) => note.Kind is NoteKind.Text or NoteKind.Note or NoteKind.Picture or NoteKind.Ink or NoteKind.Rectangle or NoteKind.Oval or NoteKind.Line or NoteKind.Arrow;
     private static bool CanResize(Note note) => note.Kind is NoteKind.Text or NoteKind.Picture or NoteKind.Ink or NoteKind.Rectangle or NoteKind.Oval;
 
+    /// <summary>Whether its ends can go somewhere else.</summary>
+    private static bool CanAim(Note note) => note is { Kind: NoteKind.Line or NoteKind.Arrow, Ends: not null } && Notes.HasThickness(note);
+
     public void SelectNote(Note? note)
     {
         if (_note == note)
             return;
         _note = note;
         _noteArea = note?.Area ?? default;
+        _ends = note?.Ends ?? default;
         Redraw();
         NoteSelected?.Invoke();
     }
@@ -305,7 +311,11 @@ internal sealed partial class Reader
 
     private int CornerAt(Point p)
     {
-        if (_note is not { } note || !CanResize(note))
+        if (_note is not { } note)
+            return -1;
+        if (CanAim(note))
+            return Array.FindIndex(EndsOnScreen(note.Page), end => (end - p).Length <= HandleSize);
+        if (!CanResize(note))
             return -1;
         return CornerOf(note.Page, _noteArea, p);
     }
@@ -319,6 +329,7 @@ internal sealed partial class Reader
         EndTyping();
         StopGliding();
         _surface.Focus();
+        LookForNote(null);
         _pressedAt = p;
         _hasMoved = false;
         _pressedLink = null;
@@ -391,6 +402,9 @@ internal sealed partial class Reader
             case Tool.Snap when IsOnPage(page, at):
                 Begin(Drag.Box);
                 break;
+            case Tool.Text when IsOnPage(page, at) && NoteAt(page, at) is { Kind: NoteKind.Text } written:
+                TypeInto(written);
+                break;
             case Tool.Text when IsOnPage(page, at):
                 TypeAt(page, at);
                 break;
@@ -418,7 +432,7 @@ internal sealed partial class Reader
         if (CornerAt(p) is >= 0 and var corner)
         {
             _corner = corner;
-            Begin(Drag.ResizeNote);
+            Begin(_note is { } held && CanAim(held) ? Drag.AimNote : Drag.ResizeNote);
             return;
         }
 
@@ -488,6 +502,7 @@ internal sealed partial class Reader
     private void PointerMoved(Point p)
     {
         _pointer = p;
+        LookForNote(p);
         if (_drag == Drag.None)
         {
             ShowCursor();
@@ -538,11 +553,58 @@ internal sealed partial class Reader
             case Drag.MoveCrop or Drag.ResizeCrop:
                 MoveCrop(p);
                 break;
+            case Drag.AimNote when _note is { } note:
+                var end = Inside(note.Page, On(note.Page, p));
+                var other = _corner == 0 ? _ends.To : _ends.From;
+                if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                    end = Straight(other, end, isLine: true);
+                _ends = _corner == 0 ? (end, other) : (other, end);
+                Redraw();
+                break;
             case Drag.ResizeNote when _note is { } note:
                 _noteArea = Resized(note.Area, note.Kind is NoteKind.Picture or NoteKind.Ink or NoteKind.Text, Inside(note.Page, On(note.Page, p)));
                 Redraw();
                 break;
         }
+    }
+
+    // What a note says, for whoever rests on it with the mouse
+
+    private System.Windows.Threading.DispatcherTimer? _rest;
+    private Note? _under;
+
+    /// <summary>The note that the mouse rests on, and where the mouse is. Null when it left.</summary>
+    public event Action<Note?, Point>? NoteTold;
+
+    private void LookForNote(Point? p)
+    {
+        Note? under = null;
+        if (p is { } at && _drag == Drag.None && _typing is null && _tool is Tool.Select or Tool.Hand && _sizes.Length > 0 && PageAt(at) is var (page, on) && IsOnPage(page, on))
+        {
+            _file.AskForNotes(page, () => LookForNote(_pointer));
+            if (_file.NotesIfRead(page) is not null && NoteAt(page, on) is { Kind: not NoteKind.Text, Text.Length: > 0 } note)
+                under = note;
+        }
+
+        if (under?.Reference == _under?.Reference && under?.Page == _under?.Page)
+            return;
+        _under = under;
+        NoteTold?.Invoke(null, default);
+        _rest?.Stop();
+        if (under is null)
+            return;
+        if (_rest is null)
+        {
+            _rest = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _rest.Tick += (_, _) =>
+            {
+                _rest.Stop();
+                if (_under is { } told && _pointer is { } now && _drag == Drag.None)
+                    NoteTold?.Invoke(told, now);
+            };
+        }
+
+        _rest.Start();
     }
 
     private PointD On(int page, Point p)
@@ -629,6 +691,16 @@ internal sealed partial class Reader
                 }, Rights.Annotate, onlyNotes: true))
                     _noteArea = note.Area;
                 break;
+            case Drag.AimNote when _note is { Ends: { } before } note && _ends != before && Math.Abs(_ends.From.X - _ends.To.X) + Math.Abs(_ends.From.Y - _ends.To.Y) > 2:
+                var (from, to) = _ends;
+                var onPage = _file.Document.View.GetShape(note.Page);
+                _justPlaced = (note.Page, note.Reference);
+                if (!_file.Edit("Move", (edit, pages) => Notes.Aim(edit, pages[note.Page], onPage, note, from, to), Rights.Annotate, onlyNotes: true))
+                    _ends = before;
+                break;
+            case Drag.AimNote when _note is { Ends: { } before }:
+                _ends = before;
+                break;
             case Drag.MoveNote when _opensNote && _note is { } note:
                 NoteWanted?.Invoke(note.Page, new PointD(note.Area.Left, note.Area.Top), note);
                 break;
@@ -645,6 +717,7 @@ internal sealed partial class Reader
     private void PointerLeft()
     {
         _pointer = null;
+        LookForNote(null);
         if (_tool is Tool.Place or Tool.Edit)
             Redraw();
     }
@@ -658,7 +731,7 @@ internal sealed partial class Reader
         _autoScroll.Stop();
         _stroke.Clear();
         if (_note is { } note)
-            _noteArea = note.Area;
+            (_noteArea, _ends) = (note.Area, note.Ends ?? default);
         if (Chosen is { } piece)
             _pieceArea = piece.Area;
         Redraw();
@@ -762,7 +835,7 @@ internal sealed partial class Reader
         string name = _tool switch { Tool.Oval => "Oval", Tool.Line => "Line", Tool.Arrow => "Arrow", _ => "Rectangle" };
         var shape = _file.Document.View.GetShape(page);
         var (from, to, now) = (_from, _to, SettingsStore.Now);
-        _file.Edit(name, (edit, pages) => Notes.Shape(edit, pages[page], shape, kind, from, to, Ui.ToInk(now.PenColor), now.PenWidth, now.Author), Rights.Annotate, onlyNotes: true);
+        _file.Edit(name, (edit, pages) => Notes.Shape(edit, pages[page], shape, kind, from, to, Ui.ToInk(now.PenColor), now.PenWidth, now.Author, now.FillsShapes), Rights.Annotate, onlyNotes: true);
     }
 
     /// <summary>Someone drew around what should be copied as a picture.</summary>
@@ -1039,7 +1112,7 @@ internal sealed partial class Reader
 
 
             if (CornerAt(p) is >= 0 and var corner)
-                return corner is 0 or 2 ? Cursors.SizeNWSE : Cursors.SizeNESW;
+                return CanAim(_note!) ? Cursors.Cross : corner is 0 or 2 ? Cursors.SizeNWSE : Cursors.SizeNESW;
             var (page, at) = PageAt(p);
             if (!IsOnPage(page, at))
                 return Cursors.Arrow;

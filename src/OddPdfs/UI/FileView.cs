@@ -33,6 +33,32 @@ internal sealed partial class FileView : Grid
     private readonly ColumnDefinition _panelColumn = new();
     private readonly Border _panelSide = new();
     private readonly ToolOptions _options, _look;
+    private readonly Border _told = new()
+    {
+        CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 8, 12, 9), BorderThickness = new Thickness(1), MaxWidth = 320, MaxHeight = 220, HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+    };
+
+    /// <summary>What a note says, beside the mouse. A click opens it.</summary>
+    private void Tell(Note? note, System.Windows.Point at)
+    {
+        _told.Visibility = note is null ? Visibility.Collapsed : Visibility.Visible;
+        if (note is null)
+            return;
+        _told.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        _told.BorderBrush = Theme.Brush(System.Windows.Media.Color.FromArgb(90, 128, 128, 128));
+        var words = new StackPanel();
+        if (note.Author.Length > 0)
+            words.Children.Add(Ui.Text(note.Author, Sizes.SmallText, quiet: true));
+        words.Children.Add(Ui.Text(note.Text));
+        _told.Child = words;
+        _told.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+        double x = Math.Max(4, Math.Min(at.X + 14, Reader.ActualWidth - _told.DesiredSize.Width - 24)), y = at.Y + 18;
+        if (y + _told.DesiredSize.Height > Reader.ActualHeight - 8)
+            y = Math.Max(4, at.Y - _told.DesiredSize.Height - 10);
+        _told.Margin = new Thickness(x, y, 0, 0);
+    }
+
     private readonly Border _message;
     private readonly TextBlock _messageText = Ui.Text("");
     private readonly System.Windows.Threading.DispatcherTimer _messageEnd = new() { Interval = TimeSpan.FromSeconds(3) };
@@ -82,7 +108,7 @@ internal sealed partial class FileView : Grid
         _content.Children.Add(_splitter);
 
         _middle.Children.Add(_options.Docked(Dock.Top));
-        _middle.Children.Add(new Grid { Children = { Reader, _look } });
+        _middle.Children.Add(new Grid { Children = { Reader, _look, _told } });
         _content.Children.Add(_middle.At(column: 1));
         Children.Add(_content);
 
@@ -114,6 +140,8 @@ internal sealed partial class FileView : Grid
             StateChanged?.Invoke();
         };
         Reader.NoteSelected += _look.ShowLook;
+        Reader.TypedLookChanged += ShowOptions;
+        Reader.NoteTold += Tell;
         HookEditing();
         Reader.LinkFollowed += Follow;
         Reader.NoteWanted += WriteNote;
@@ -139,6 +167,9 @@ internal sealed partial class FileView : Grid
 
     private static string T(string text) => Ui.T(text);
     private Window? Owner => File.Window;
+
+    /// <summary>It was made to be read once, and nothing is lost when it is closed.</summary>
+    public bool IsOnlyToLookAt { get; set; }
 
     public bool IsActive
     {
@@ -361,8 +392,23 @@ internal sealed partial class FileView : Grid
 
         if (note.Kind == NoteKind.Text)
             menu.Items.Add(Choices("Text size", ToolOptions.TextSizes.Select(size => (size.ToString(System.Globalization.CultureInfo.CurrentCulture), size)), note.Size, size => SetTextSize(note, size)));
+        if (note.Kind == NoteKind.Text)
+        {
+            menu.Items.Add(Choices("Font", ToolOptions.LetterNames.Select(one => (one.Name, (double)one.Kind)), (double)note.Look.Kind, kind => SetLook(note, note.Look with { Kind = (LetterKind)kind })));
+            var bold = Entry("Bold", () => SetLook(note, note.Look with { IsBold = !note.Look.IsBold }));
+            (bold.IsCheckable, bold.IsChecked) = (true, note.Look.IsBold);
+            menu.Items.Add(bold);
+        }
+
         if (Notes.HasThickness(note))
             menu.Items.Add(Choices("Thickness", ToolOptions.Widths.Select(width => (width.Name, width.Width)), note.Size, width => SetThickness(note, width)));
+        if (Notes.HasThickness(note) && note.Kind is NoteKind.Rectangle or NoteKind.Oval)
+        {
+            var fill = Entry("Fill with the color", () => SetFill(note, !note.IsFilled));
+            (fill.IsCheckable, fill.IsChecked) = (true, note.IsFilled);
+            menu.Items.Add(fill);
+        }
+
         menu.Items.Add(Entry("Delete", () => { Reader.SelectNote(note); Reader.DeleteNote(); }, "Del"));
     }
 
@@ -390,6 +436,14 @@ internal sealed partial class FileView : Grid
         Notes.SetSize(edit, page, shape, note, new PointD(note.Area.Left, note.Area.Top), size);
         return true;
     });
+
+    public void SetLook(Note note, TextLook look) => Reader.ChangeLook(note, "Font", (edit, page, shape) =>
+    {
+        Notes.SetLook(edit, page, shape, note, look);
+        return true;
+    });
+
+    public void SetFill(Note note, bool fills) => Reader.ChangeLook(note, "Fill", (edit, page, shape) => Notes.Reshape(edit, page, shape, note, note.Area, note.Size, fills));
 
     public void SetThickness(Note note, double width) => Reader.ChangeLook(note, "Thickness", (edit, page, shape) => Notes.Reshape(edit, page, shape, note, note.Area, width));
 

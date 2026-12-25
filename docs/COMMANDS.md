@@ -1237,6 +1237,9 @@ oddpdfs write FILE
 | `--at X,Y` | where, from the top left: 72,100 in points, 20mm,30mm, 1in,2in, or 50%,90% |
 | `--width LENGTH` | how wide, such as 150, 50mm, or 30% |
 | `--size POINTS` | how large the letters are, from 4 to 144 |
+| `--font FONT` | plain, book, or typewriter |
+| `--bold` | bold letters |
+| `--side SIDE` | where the lines stand: left, middle, or right |
 | `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
 | `--author NAME` | who it is from. The name in the settings if you don't say |
 | `-o, --output PATH` | where the result goes. - writes to a pipe |
@@ -1250,6 +1253,7 @@ oddpdfs write FILE
 ```
 oddpdfs write form.pdf --text "Jane Doe" --at 120,310 -o filled.pdf
 oddpdfs write letter.pdf --text Copy --at 80%,20mm --size 24 --color red -o copy.pdf
+oddpdfs write letter.pdf --text "Best wishes" --at 72,600 --font book --bold -o done.pdf
 ```
 
 ## draw
@@ -1268,6 +1272,7 @@ oddpdfs draw SHAPE FILE
 | `--page PAGE` | the page, such as 3 or last. The first one if you don't say |
 | `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
 | `--thickness POINTS` | how thick the line is, from 1 to 24 |
+| `--fill` | fill a rectangle or an oval with its color, so that what is below still shows |
 | `--author NAME` | who it is from. The name in the settings if you don't say |
 | `-o, --output PATH` | where the result goes. - writes to a pipe |
 | `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
@@ -1322,6 +1327,14 @@ oddpdfs change-note FILE NUMBER
 | `--text TEXT` | the new text |
 | `--color COLOR` | a color of the window such as red, or a number such as #1F3FA8 |
 | `--size POINTS` | how large the letters are, from 4 to 144 |
+| `--font FONT` | plain, book, or typewriter |
+| `--bold` | bold letters |
+| `--side SIDE` | where the lines stand: left, middle, or right |
+| `--not-bold` | thin letters again |
+| `--fill` | fill a rectangle or an oval with its color |
+| `--no-fill` | only its line |
+| `--from X,Y` | where a line or an arrow begins |
+| `--to X,Y` | where it ends |
 | `--thickness POINTS` | how thick the lines are, from 1 to 24 |
 | `--at X,Y` | where, from the top left: 72,100 in points, 20mm,30mm, 1in,2in, or 50%,90% |
 | `--width LENGTH` | how wide, such as 150, 50mm, or 30% |
@@ -1337,6 +1350,7 @@ oddpdfs change-note FILE NUMBER
 oddpdfs change-note draft.pdf 3 --text "Done" -o reviewed.pdf
 oddpdfs change-note draft.pdf 2 --color green -o reviewed.pdf
 oddpdfs change-note draft.pdf 1 --at 72,72 -o reviewed.pdf
+oddpdfs change-note plan.pdf 4 --to 300,120 -o reviewed.pdf
 ```
 
 ## delete-notes

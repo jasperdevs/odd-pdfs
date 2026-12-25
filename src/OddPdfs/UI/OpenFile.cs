@@ -78,6 +78,33 @@ internal sealed class OpenFile : IDisposable
 
     public IReadOnlyList<Note>? NotesIfRead(int page) => _notes.GetValueOrDefault(page);
 
+    private readonly HashSet<(int Page, int Version)> _asked = [];
+
+    /// <summary>Reads the notes of a page in the background, unless they are known, and says when they are there.</summary>
+    public void AskForNotes(int page, Action known)
+    {
+        int version = Renderer.Version;
+        if (_notes.ContainsKey(page) || !_asked.Add((page, version)))
+            return;
+        var (dispatcher, document) = (System.Windows.Threading.Dispatcher.CurrentDispatcher, Document);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var notes = document.GetNotes(page);
+                dispatcher.BeginInvoke(() =>
+                {
+                    if (version == Renderer.Version && _notes.TryAdd(page, notes))
+                        known();
+                });
+            }
+            catch (Exception ex) when (ex is PdfFormatException or ObjectDisposedException or IOException)
+            {
+                AppDiagnostics.LogWarning("notes", ex.Message);
+            }
+        });
+    }
+
     /// <summary>The fields of a form. The first time they are read in the background, and none are there yet.</summary>
     public IReadOnlyList<FieldPlace> Fields
     {

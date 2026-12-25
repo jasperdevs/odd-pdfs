@@ -94,7 +94,7 @@ internal sealed class SidePanel : Grid
             ReplaceOne();
         };
         _replacing.Children.Add(_instead);
-        _replacing.Children.Add(new WrapPanel { Margin = new Thickness(0, 6, 0, 0), Children = { new ToolButton(null, "Replace this one", clicked: ReplaceOne) { HasFrame = true, Margin = new Thickness(0, 0, 4, 0) }, new ToolButton(null, "Replace all", clicked: () => ReplaceAllWanted?.Invoke(_wanted.Text.Trim(), _instead.Text, _whole.IsOn, _exact.IsOn)) { HasFrame = true } } });
+        _replacing.Children.Add(new WrapPanel { Margin = new Thickness(0, 6, 0, 0), Children = { new ToolButton(null, "Replace this one", clicked: ReplaceOne) { HasFrame = true, Margin = new Thickness(0, 0, 8, 6) }, new ToolButton(null, "Replace all", clicked: () => ReplaceAllWanted?.Invoke(_wanted.Text.Trim(), _instead.Text, _whole.IsOn, _exact.IsOn)) { HasFrame = true, Margin = new Thickness(0, 0, 0, 6) } } });
         _wanted.PlaceholderText = Ui.T("Find in the file");
         _wanted.Named(Ui.T("Find in the file"));
         AutomationProperties.SetLiveSetting(_count, AutomationLiveSetting.Polite);

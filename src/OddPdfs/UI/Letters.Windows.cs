@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Media;
+using OddPdfs.Engine.Editing;
 using FontFamily = System.Windows.Media.FontFamily;
 using FlowDirection = System.Windows.FlowDirection;
 using Point = System.Windows.Point;
@@ -13,19 +14,24 @@ internal static partial class Letters
 {
     private const string Usual = "Segoe UI, Arial Unicode MS, Global User Interface";
 
-    private static FormattedText Lay(string text, string? handwriting, double size)
+    /// <summary>The fonts for text of one's own. The first one that is there is used, for each letter.</summary>
+    public static string FamilyOf(LetterKind kind) => kind switch { LetterKind.Serif => "Times New Roman, " + Usual, LetterKind.Typewriter => "Courier New, " + Usual, _ => Usual };
+
+    private static FormattedText Lay(string text, string? handwriting, double size, TextLook look)
     {
         string fonts = AppContext.BaseDirectory + Path.Combine("Assets", "Fonts") + Path.DirectorySeparatorChar;
-        var family = handwriting is null ? new FontFamily(Usual) : new FontFamily(new Uri(fonts), "./#" + handwriting + ", " + Usual);
-        return new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, System.Windows.Media.Brushes.Black, 1);
+        var family = handwriting is null ? new FontFamily(FamilyOf(look.Kind)) : new FontFamily(new Uri(fonts), "./#" + handwriting + ", " + Usual);
+        return new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(family, FontStyles.Normal, look.IsBold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, System.Windows.Media.Brushes.Black, 1);
     }
 
-    public static double Measure(string text, string? handwriting, double size) => Lay(text, handwriting, size).WidthIncludingTrailingWhitespace;
+    public static double Measure(string text, string? handwriting, double size, TextLook look = default) => Lay(text, handwriting, size, look).WidthIncludingTrailingWhitespace;
+
+    public static (double Above, double Line) LineOf(TextLook look) => Lay("x", null, 100, look) is var laid ? (laid.Baseline / 100, laid.Height / 100) : default;
 
     /// <summary>The path of the letters, standing on the line from 0, 0, where down is larger.</summary>
-    public static string OutlineOf(string text, string? handwriting, double size)
+    public static string OutlineOf(string text, string? handwriting, double size, TextLook look = default)
     {
-        var laid = Lay(text, handwriting, size);
+        var laid = Lay(text, handwriting, size, look);
         var path = new StringBuilder();
         void Add(char command, params Point[] points)
         {

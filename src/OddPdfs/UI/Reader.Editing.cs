@@ -90,7 +90,7 @@ internal sealed partial class Reader
             return;
         double size = Math.Max(4, line.Size);
         var look = _file.Document.View.LookOf(page, line.Area);
-        Open(new Typing(new System.Windows.Controls.TextBox { TextWrapping = TextWrapping.NoWrap }, page, new RectD(line.Area.Left - 3, line.Area.Top - 1, line.Area.Right + 6, line.Area.Bottom + 1), null, null, line), typed ?? line.Text, size, Of(look.Color));
+        Open(new Typing(new System.Windows.Controls.TextBox { TextWrapping = TextWrapping.Wrap }, page, new RectD(line.Area.Left - 2, line.Area.Top - 1, line.Area.Right + 6, line.Area.Bottom + 1), null, null, line), typed ?? line.Text, size, Of(look.Color));
         // It looks as it will be on the page.
         var box = _typing!.Box;
         box.Background = Paint(Of(look.Paper));

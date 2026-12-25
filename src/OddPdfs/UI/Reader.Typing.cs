@@ -27,7 +27,14 @@ namespace OddPdfs.UI;
 internal sealed partial class Reader
 {
     /// <summary>A box over the page that is typed in: a field of a form, or text of one's own.</summary>
-    private sealed record Typing(System.Windows.Controls.TextBox Box, int Page, RectD Area, FieldPlace? Field, Note? Note, TextLine? Line = null);
+    private sealed record Typing(System.Windows.Controls.TextBox Box, int Page, RectD Area, FieldPlace? Field, Note? Note, TextLine? Line = null)
+    {
+        /// <summary>How text of one's own will look.</summary>
+        public Written? Look { get; set; }
+    }
+
+    /// <summary>How text of one's own looks.</summary>
+    public sealed record Written(TextLook Look, double Size, string Color);
 
     private Typing? _typing;
     private bool _isEnding;
@@ -39,7 +46,7 @@ internal sealed partial class Reader
         if (typing.Field is not null)
             return area;
         // Text of one's own grows with what is typed, until the edge of the page.
-        double most = Math.Max(40, page.Right - area.X);
+        double most = Math.Max(40, (typing.Line is { } line ? Math.Min(page.Right, area.X + (Math.Max(line.Room, line.Area.Width) + 9) * _scale) : page.Right) - area.X);
         typing.Box.MaxWidth = most;
         return new Rect(area.X, area.Y, Math.Min(most, Math.Max(area.Width, typing.Box.DesiredSize.Width)), Math.Max(area.Height, typing.Box.DesiredSize.Height));
     }
@@ -52,8 +59,8 @@ internal sealed partial class Reader
         var box = typing.Box;
         box.Text = text;
         box.FontSize = Math.Max(1, size * _scale);
-        box.FontFamily = new FontFamily("Helvetica, Arial, Liberation Sans, Segoe UI");
-        box.Padding = new Thickness(Math.Max(0, 2 * _scale - 1), 0, Math.Max(0, 2 * _scale - 1), 0);
+        box.FontFamily = new FontFamily(typing.Look is null ? "Helvetica, Arial, Liberation Sans, Segoe UI" : Letters.FamilyOf(typing.Look.Look.Kind));
+        box.Padding = new Thickness(Math.Max(0, 2 * _scale - 1), typing.Look is null ? 0 : Math.Max(0, 2 * _scale - 1), Math.Max(0, 2 * _scale - 1), 0);
         box.MinWidth = box.MinHeight = 0;
         box.BorderThickness = new Thickness(1);
         box.Background = Paint(Colors.White);
@@ -61,11 +68,17 @@ internal sealed partial class Reader
         box.CaretBrush = Paint(Colors.Black);
         box.SetResourceReference(System.Windows.Controls.Control.BorderBrushProperty, "AccentFillColorDefaultBrush");
         _typing = typing;
+        ShowWritten(typing);
         _panel.Children.Add(box);
         _panel.InvalidateMeasure();
         box.TextChanged += (_, _) => _panel.InvalidateMeasure();
         box.PreviewKeyDown += TypingKey;
-        box.LostKeyboardFocus += (_, _) => EndTyping();
+        box.LostKeyboardFocus += (_, e) =>
+        {
+            // Whoever chooses another color or font for the text goes on with it afterwards.
+            if (typing.Look is null || !ToolOptions.Has(e.NewFocus))
+                EndTyping();
+        };
         _panel.UpdateLayout();
         box.Focus();
         box.CaretIndex = box.Text.Length;
@@ -75,10 +88,52 @@ internal sealed partial class Reader
             box.CaretIndex = Math.Clamp((int)Math.Round((p.X - ToView(typing.Area, PlaceInView(typing.Page), _scale).X) / Math.Max(1, typing.Area.Width * _scale) * text.Length), 0, text.Length);
     }
 
+    /// <summary>The look of the text that is typed right now, or null when there is none. Changing it goes on with typing.</summary>
+    public Written? TypedLook
+    {
+        get => _typing?.Look;
+        set
+        {
+            if (_typing is not { Look: not null } typing || value is null)
+                return;
+            typing.Look = value;
+            ShowWritten(typing);
+            _panel.InvalidateMeasure();
+            typing.Box.Focus();
+            TypedLookChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Whether it is new text, which the next one will look like.</summary>
+    public bool TypesNewText => _typing is { Look: not null, Note: null };
+
+    public event Action? TypedLookChanged;
+    public bool IsTypedIn(object? element) => _typing is { } typing && typing.Box == element;
+    public (int Page, RectD Area) TypedArea => _typing is { } typing ? (typing.Page, typing.Area) : default;
+
+    private void ShowWritten(Typing typing)
+    {
+        if (typing.Look is not { } written)
+            return;
+        var (box, look) = (typing.Box, written.Look);
+        box.FontSize = Math.Max(1, written.Size * _scale);
+        box.FontFamily = new FontFamily(Letters.FamilyOf(look.Kind));
+        box.FontWeight = look.IsBold ? FontWeights.Bold : FontWeights.Normal;
+        box.TextAlignment = look.Side switch { TextSide.Middle => TextAlignment.Center, TextSide.Right => TextAlignment.Right, _ => TextAlignment.Left };
+        box.Foreground = Paint(Ui.ToColor(written.Color));
+    }
+
     private void TypingKey(object sender, KeyEventArgs e)
     {
         if (_typing is not { } typing)
             return;
+        if (e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control && TypedLook is { } typed)
+        {
+            e.Handled = true;
+            TypedLook = typed with { Look = typed.Look with { IsBold = !typed.Look.IsBold } };
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             // Text of one's own is never thrown away. Undo is there for that. What was there before stays as it was.
@@ -112,6 +167,8 @@ internal sealed partial class Reader
             _typing = null;
             string text = typing.Box.Text;
             _panel.Children.Remove(typing.Box);
+            if (typing.Look is not null)
+                TypedLookChanged?.Invoke();
             if (!keep)
                 return;
             if (typing.Field is { } field)
@@ -141,29 +198,35 @@ internal sealed partial class Reader
 
     private void TypeAt(int page, PointD at)
     {
-        double size = SettingsStore.Now.TextSize;
+        var now = SettingsStore.Now;
+        double size = now.TextSize;
         var area = new RectD(at.X, at.Y - size * 0.7, Math.Min(_sizes[page].Width, at.X + size * 6), at.Y + size * 0.6);
-        Open(new Typing(new System.Windows.Controls.TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap }, page, area, null, null), "", size, Ui.ToColor(SettingsStore.Now.TextColor));
+        Open(new Typing(new System.Windows.Controls.TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap }, page, area, null, null) { Look = new Written(now.TextLook, size, now.TextColor) }, "", size, Ui.ToColor(now.TextColor));
         AutomationProperties.SetName(_typing!.Box, Ui.T("Text on the page"));
+        TypedLookChanged?.Invoke();
     }
 
     public void TypeInto(Note note)
     {
         SelectNote(null);
         var color = Color.FromRgb(note.Color.R, note.Color.G, note.Color.B);
-        Open(new Typing(new System.Windows.Controls.TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap }, note.Page, note.Area, null, note), note.Text, note.Size > 0 ? note.Size : 12, color);
+        double size = note.Size > 0 ? note.Size : 12;
+        Open(new Typing(new System.Windows.Controls.TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap }, note.Page, note.Area, null, note) { Look = new Written(note.Look, size, $"#{note.Color.R:X2}{note.Color.G:X2}{note.Color.B:X2}") }, note.Text, size, color);
         AutomationProperties.SetName(_typing!.Box, Ui.T("Text on the page"));
+        TypedLookChanged?.Invoke();
     }
 
     private void WriteText(Typing typing, string text)
     {
         var shape = _file.Document.View.GetShape(typing.Page);
+        var (look, size, color) = typing.Look!;
         if (typing.Note is { } old)
         {
-            if (text == old.Text)
+            var ink = Ui.ToInk(color);
+            if (text == old.Text && look == old.Look && ink == old.Color && Math.Abs(size - (old.Size > 0 ? old.Size : 12)) < 0.01)
                 return;
             _justPlaced = (typing.Page, old.Reference);
-            var place = MakeRoom(typing, text, old.Size > 0 ? old.Size : 12, old.Area.Width);
+            var place = MakeRoom(typing, text, look, size, size == old.Size ? old.Area.Width : 0);
             _file.Edit(text.Length == 0 ? "Delete note" : "Change text", (edit, pages) =>
             {
                 if (text.Length == 0)
@@ -172,17 +235,16 @@ internal sealed partial class Reader
                     return;
                 }
 
-                Notes.Rewrite(edit, pages[typing.Page], shape, old.Reference, place, text, old.Color, old.Size > 0 ? old.Size : 12);
+                Notes.Rewrite(edit, pages[typing.Page], shape, old.Reference, place, text, ink, size, look);
             }, Rights.Annotate, onlyNotes: true);
             return;
         }
 
         if (text.Length == 0)
             return;
-        var now = SettingsStore.Now;
-        var area = MakeRoom(typing, text, now.TextSize, 0);
+        var area = MakeRoom(typing, text, look, size, look.Side == TextSide.Left ? 0 : typing.Area.Width);
         PdfRef? made = null;
-        if (_file.Edit("Text", (edit, pages) => made = Notes.Write(edit, pages[typing.Page], shape, area, text, Ui.ToInk(now.TextColor), now.TextSize, now.Author), Rights.Annotate, onlyNotes: true))
+        if (_file.Edit("Text", (edit, pages) => made = Notes.Write(edit, pages[typing.Page], shape, area, text, Ui.ToInk(color), size, SettingsStore.Now.Author, look), Rights.Annotate, onlyNotes: true))
         {
             Tool = Tool.Select;
             SelectNote(_file.NotesOf(typing.Page).FirstOrDefault(note => note.Reference == made));
@@ -190,14 +252,13 @@ internal sealed partial class Reader
     }
 
     /// <summary>As large as the text needs, as the file will show it.</summary>
-    private RectD MakeRoom(Typing typing, string text, double size, double least)
+    private RectD MakeRoom(Typing typing, string text, TextLook look, double size, double least)
     {
         var (pageWidth, pageHeight) = _sizes[typing.Page];
         double most = Math.Max(size * 2, pageWidth - typing.Area.Left - 2);
-        var measured = new FormattedText(text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface(new FontFamily("Helvetica, Arial, Liberation Sans, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, Brushes.Black, 1) { MaxTextWidth = most - 6 };
-        double width = Math.Clamp(measured.Width + 8, Math.Min(least, most), most);
-        double top = typing.Area.Top, height = Math.Max(size * 1.3, measured.Height) + size * 0.4;
+        double width = Math.Clamp(text.Split('\n').Max(line => Letters.Measure(line, null, size, look)) + 4.5, Math.Min(least, most), most);
+        int lines = Fields.Wrap(text.Replace("\r", ""), width - 4, size, (line, at) => Letters.Measure(line, null, at, look)).Count;
+        double top = typing.Area.Top, height = lines * size * Letters.LineOf(look).Line + 4;
         if (top + height > pageHeight)
             top = Math.Max(0, pageHeight - height);
         return new RectD(typing.Area.Left, top, typing.Area.Left + width, top + height);
@@ -208,8 +269,11 @@ internal sealed partial class Reader
     private FieldPlace? FieldAt(int page, PointD at) =>
         _file.Fields.LastOrDefault(field => field.Page == page && !field.IsReadOnly && field.Kind is not (FieldKind.Button or FieldKind.Signature) && field.Area.Contains(at));
 
-    private void Fill(FieldPlace field, string value) =>
-        _file.Edit("Fill in", (edit, _) => Fields.Fill(edit, field, value), Rights.FillForms, onlyNotes: true);
+    private void Fill(FieldPlace field, string value)
+    {
+        if (_file.Edit("Fill in", (edit, _) => Fields.Fill(edit, field, value), Rights.FillForms, onlyNotes: true) && field.Kind == FieldKind.Text && !Fields.LookOf(field, value).IsWhole)
+            _file.Say(Ui.T("This field has no room for all of the text. The end of it can't be seen on the page."));
+    }
 
     private FieldPlace? _atField;
     private bool _leavesForm;
@@ -251,7 +315,9 @@ internal sealed partial class Reader
             default:
                 if (!_file.MayStart(Rights.FillForms, onlyNotes: true))
                     return;
-                double size = field.IsMultiline ? 11 : Math.Clamp(field.Area.Height * 0.62, 6, 14);
+                // A little smaller than it will be, or the box would begin to scroll when it is just full.
+                double SizeOf(string text) => Fields.LookOf(field, text).Size * (field.IsMultiline || field.TextSize > 0 ? 1 : 0.96);
+                double size = SizeOf(field.Value);
                 var box = new System.Windows.Controls.TextBox
                 {
                     AcceptsReturn = field.IsMultiline, TextWrapping = field.IsMultiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
@@ -259,6 +325,8 @@ internal sealed partial class Reader
                 };
                 AutomationProperties.SetName(box, field.Hint ?? field.Name);
                 Open(new Typing(box, field.Page, field.Area, field, null), field.Value, size, Colors.Black);
+                // As large as it will be, also when it has to get smaller to fit.
+                box.TextChanged += (_, _) => box.FontSize = Math.Max(1, SizeOf(box.Text) * _scale);
                 break;
         }
     }

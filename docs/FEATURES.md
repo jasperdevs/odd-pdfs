@@ -51,7 +51,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Strike out | `oddpdfs strike-out` |
 | Note, Add a note here, Previous note, Next note | `oddpdfs note`, and `oddpdfs notes` for a list |
 | Write text | `oddpdfs write` |
-| Change text, Color, Text size, Thickness | `oddpdfs change-note`, which also moves a note |
+| Change text, Color, Text size, Font, Bold, Thickness, Fill with the color | `oddpdfs change-note`, which also moves a note, and the ends of a line or an arrow |
 | Draw, Shapes, Rectangle, Oval, Line, Arrow | `oddpdfs draw`. A signature that is drawn needs a hand, so a command takes its picture. |
 | Picture | `oddpdfs add-picture` |
 | Stamp | `oddpdfs stamp` |

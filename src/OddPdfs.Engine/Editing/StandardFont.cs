@@ -3,6 +3,13 @@ using OddPdfs.Engine.Format;
 
 namespace OddPdfs.Engine.Editing;
 
+public enum LetterKind { Plain, Serif, Typewriter }
+
+public enum TextSide { Left, Middle, Right }
+
+/// <summary>How text of one's own looks, besides its color and size. A file says it as a font that every reader has.</summary>
+public readonly record struct TextLook(LetterKind Kind = LetterKind.Plain, bool IsBold = false, TextSide Side = TextSide.Left);
+
 /// <summary>Helvetica, which every reader has, for text in the languages of western Europe.</summary>
 internal static class StandardFont
 {
@@ -34,7 +41,18 @@ internal static class StandardFont
         return sum / 1000;
     }
 
-    public static PdfDict Helvetica() => new() { ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type1"), ["BaseFont"] = new PdfName("Helvetica"), ["Encoding"] = new PdfName("WinAnsiEncoding") };
+    public static string NameOf(TextLook look) => look.Kind switch
+    {
+        LetterKind.Serif => look.IsBold ? "Times-Bold" : "Times-Roman",
+        LetterKind.Typewriter => look.IsBold ? "Courier-Bold" : "Courier",
+        _ => look.IsBold ? "Helvetica-Bold" : "Helvetica"
+    };
+
+    public static double Width(string text, TextLook look) => NameOf(look) is var name && name == "Helvetica" ? Width(text) : text.Sum(letter => Viewing.PdfView.StandardWidth(name, letter));
+
+    public static PdfDict Helvetica() => Font(default);
+
+    public static PdfDict Font(TextLook look) => new() { ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type1"), ["BaseFont"] = new PdfName(NameOf(look)), ["Encoding"] = new PdfName("WinAnsiEncoding") };
 
     /// <summary>Whether a font of a form is one whose letters and widths are known here.</summary>
     public static bool IsUsable(Func<object?, object?> get, PdfDict font) =>

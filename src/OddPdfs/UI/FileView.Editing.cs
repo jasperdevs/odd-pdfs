@@ -63,13 +63,16 @@ internal sealed partial class FileView
             var result = await Busy(T("Changing the text..."), (progress, stop) => (object)File.Document.ReplaceText(name, find, with, Enumerable.Range(0, pages), whole, exact, progress, stop), canStop: true);
             if (result is not (int count, IReadOnlyList<(int Page, TextProblem Problem)> left, IReadOnlyList<int> tooLong))
                 return;
+            string changed = Ui.Count(count, "1 place changed", "{0} places changed");
             if (count > 0)
-                Say(Ui.Count(count, "1 place changed", "{0} places changed"));
+                Say(changed);
+            // The window that tells about the others comes over the message.
+            string first = count > 0 ? changed + ".\n\n" : "";
             if (left.Count > 0)
-                Question.Tell(Owner, count > 0 ? "Some places stay as they were" : "The text stays as it was", string.Join("\n\n", left.GroupBy(one => one.Problem).Select(why =>
+                Question.Tell(Owner, count > 0 ? "Some places stay as they were" : "The text stays as it was", first + string.Join("\n\n", left.GroupBy(one => one.Problem).Select(why =>
                     OpenFile.Explain(why.Key, "") + " " + Ui.T("Pages: {0}", PageRanges.Write([.. why.Select(one => one.Page).Distinct().Order()])))));
             else if (tooLong.Count > 0)
-                Question.Tell(Owner, "Some lines are too long now", T("The new text is longer than the room it has. The other lines stay where they are.") + " " + Ui.T("Pages: {0}", PageRanges.Write([.. tooLong])));
+                Question.Tell(Owner, "Some lines are too long now", first + T("The new text is longer than the room it has. The other lines stay where they are.") + " " + Ui.T("Pages: {0}", PageRanges.Write([.. tooLong])));
             else if (count == 0)
                 Say(T("Nothing found"));
         }

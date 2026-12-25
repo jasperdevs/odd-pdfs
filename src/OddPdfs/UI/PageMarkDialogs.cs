@@ -340,7 +340,7 @@ internal sealed class HeaderFooterDialog : PageMarkDialog
 
         var fills = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
         foreach (var (name, sign) in ((string, string)[])[("Page number", "{page}"), ("Number of pages", "{pages}"), ("Date", "{date}"), ("Name of the file", "{file}")])
-            fills.Children.Add(new ToolButton(null, name, clicked: () => Insert(sign)) { HasFrame = true, ToolTip = T("Puts it where you type"), Margin = new Thickness(0, 0, 4, 0) });
+            fills.Children.Add(new ToolButton(null, name, clicked: () => Insert(sign)) { HasFrame = true, ToolTip = T("Puts it where you type"), Margin = new Thickness(0, 0, 4, 4) });
         Choices.Children.Add(fills);
         Choices.Children.Add(Labeled("Size", _size, top: 8));
         _size.SelectionChanged += (_, _) => Update();

@@ -31,6 +31,15 @@ internal sealed partial class MainWindow
     private static readonly (Tool Tool, string Icon, string Name)[] Shapes =
         [(Tool.Rectangle, Icons.Rectangle, "Rectangle"), (Tool.Oval, Icons.Oval, "Oval"), (Tool.Line, Icons.Line, "Line"), (Tool.Arrow, Icons.Arrow, "Arrow")];
 
+    /// <summary>One letter for each tool, while the pages have the keys.</summary>
+    internal static readonly IReadOnlyDictionary<Tool, Key> ToolKeys = new Dictionary<Tool, Key>
+    {
+        [Tool.Select] = Key.V, [Tool.Hand] = Key.H, [Tool.Highlight] = Key.M, [Tool.Underline] = Key.U, [Tool.StrikeOut] = Key.S, [Tool.Pen] = Key.D, [Tool.Text] = Key.T, [Tool.Note] = Key.N, [Tool.Rectangle] = Key.R, [Tool.Arrow] = Key.A, [Tool.BlackOut] = Key.B
+    };
+
+    private static Tool? ToolOf(Key key) => ToolKeys.Where(pair => pair.Value == key).Select(pair => (Tool?)pair.Key).FirstOrDefault();
+    private static string? KeyOf(Tool tool) => tool == Tool.Edit ? "Ctrl+E" : ToolKeys.TryGetValue(tool, out var key) ? key.ToString() : null;
+
     private readonly TextBox _page = new() { Width = 48, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, ClearButtonEnabled = false, TextAlignment = TextAlignment.Center };
     private readonly TextBlock _pageCount = Ui.Text("", quiet: true);
     private readonly Dictionary<Tool, ToolButton> _tools = [];
@@ -55,7 +64,7 @@ internal sealed partial class MainWindow
         AddTool(Tool.Pen, Icons.Pen, "Draw");
         AddTool(Tool.Text, Icons.Text, "Write text");
         AddTool(Tool.Note, Icons.Note, "Note");
-        _shapes = new ToolButton(Icons.Shapes, "Shapes", null, () => { if (Current is { } view) view.Reader.Tool = Tool.Rectangle; }) { IsTool = true, Margin = new Thickness(0, 0, 2, 0) };
+        _shapes = new ToolButton(Icons.Shapes, "Shapes", KeyOf(Tool.Rectangle), () => { if (Current is { } view) view.Reader.Tool = Tool.Rectangle; }) { IsTool = true, Margin = new Thickness(0, 0, 2, 0) };
         _toolRow.Children.Add(_shapes);
         _sign = new ToolButton(Icons.Sign, "Sign", null, () => { if (Current is { } view) Signing.ShowMenu(view, _sign); }) { Margin = new Thickness(0, 0, 2, 0) };
         _toolRow.Children.Add(_sign);
@@ -122,7 +131,7 @@ internal sealed partial class MainWindow
 
     private void AddTool(Tool tool, string icon, string name)
     {
-        var button = new ToolButton(icon, name, clicked: () =>
+        var button = new ToolButton(icon, name, KeyOf(tool), () =>
         {
             if (Current is not { } view)
                 return;
@@ -242,11 +251,11 @@ internal sealed partial class MainWindow
         var menu = Menu(_toolMenu);
         foreach (var (tool, button) in _tools)
         {
-            menu.Items.Add(Checked(FileView.Entry(button.Name, button.Press), view.Reader.Tool == tool));
+            menu.Items.Add(Checked(FileView.Entry(button.Name, button.Press, KeyOf(tool)), view.Reader.Tool == tool));
             if (tool != Tool.Note)
                 continue;
             foreach (var (shape, _, name) in Shapes)
-                menu.Items.Add(Checked(FileView.Entry(name, () => view.Reader.Tool = shape), view.Reader.Tool == shape));
+                menu.Items.Add(Checked(FileView.Entry(name, () => view.Reader.Tool = shape, KeyOf(shape)), view.Reader.Tool == shape));
         }
 
         menu.Items.Add(FileView.Entry("Sign", () => Signing.ShowMenu(view, _toolMenu)));
@@ -338,9 +347,15 @@ internal sealed partial class MainWindow
             FileView.Entry("Copy a part as a picture", () => view.Use(Tool.Snap)),
         ]));
         Add("Print...", () => Printing.Open(view), "Ctrl+P");
-        Add("Merge with other files...", () => MergeDialog.Open(this, view));
-        Add("Make smaller...", () => SmallerDialog.Open(view));
-        Add("Password...", () => LockDialog.Open(view));
+        // In a low window all of it must still fit, so that Settings can be reached.
+        bool isLow = ActualHeight / Math.Max(0.5, UiScale.Current) < 640;
+        MenuItem?[] whole = [FileView.Entry("Merge with other files...", () => MergeDialog.Open(this, view)), FileView.Entry("Make smaller...", () => SmallerDialog.Open(view)), FileView.Entry("Password...", () => LockDialog.Open(view))];
+        MenuItem?[] rest = [FileView.Entry("Make scanned pages searchable...", () => ScanDialog.Open(view)), FileView.Entry("Make notes and forms fixed", view.Flatten), CompareMenu(view)];
+        if (isLow)
+            menu.Items.Add(Submenu("Whole file", [.. whole, null, .. rest]));
+        else
+            foreach (var entry in whole)
+                menu.Items.Add(entry!);
         menu.Items.Add(new Separator());
         menu.Items.Add(Submenu("Pages",
         [
@@ -351,9 +366,9 @@ internal sealed partial class MainWindow
             FileView.Entry("Split...", () => SplitDialog.Open(view)),
             FileView.Entry("Several pages on a sheet...", () => SheetsDialog.Open(view)),
         ]));
-        Add("Make scanned pages searchable...", () => ScanDialog.Open(view));
-        Add("Make notes and forms fixed", view.Flatten);
-        menu.Items.Add(CompareMenu(view));
+        if (!isLow)
+            foreach (var entry in rest)
+                menu.Items.Add(entry!);
         menu.Items.Add(new Separator());
         menu.Items.Add(Submenu("View",
         [
@@ -378,7 +393,7 @@ internal sealed partial class MainWindow
 
     private static void ToggleTwoPages(FileView view)
     {
-        SettingsStore.Now.TwoPages = view.Reader.TwoPages = !view.Reader.TwoPages;
+        _twoPages = SettingsStore.Now.TwoPages = view.Reader.TwoPages = !view.Reader.TwoPages;
         SettingsStore.Save();
     }
 
