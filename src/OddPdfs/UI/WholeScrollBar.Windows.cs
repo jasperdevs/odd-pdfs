@@ -45,7 +45,13 @@ internal static class WholeScrollBar
         double place = Along(at), first = Along(track.TranslatePoint(default, bar)), top = Along(thumb.TranslatePoint(default, bar));
         double length = isUpright ? track.ActualHeight : track.ActualWidth, size = isUpright ? thumb.ActualHeight : thumb.ActualWidth;
         if (place < first || place > first + length)
-            return false;
+        {
+            // Beside the arrow at its end.
+            bool isStart = place < first;
+            (isUpright ? isStart ? ScrollBar.LineUpCommand : ScrollBar.LineDownCommand : isStart ? ScrollBar.LineLeftCommand : ScrollBar.LineRightCommand).Execute(null, bar);
+            return true;
+        }
+
         if (place >= top && place <= top + size)
         {
             (_held, _start, _from) = (bar, at, bar.Value);

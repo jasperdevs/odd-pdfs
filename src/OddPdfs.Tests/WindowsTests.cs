@@ -150,6 +150,10 @@ public sealed class WindowsTests
         AppThread.Wait(100);
         Assert.Equal(bar.Maximum, bar.Value, 1d);
         Assert.Equal(main.Current!.File.PageCount - 1, reader.CurrentPage);
+        // Beside the arrow it goes on by a line.
+        Assert.True(WholeScrollBar.Take(bar, Hit(2, 1), new System.Windows.Point(bar.ActualWidth - 1, 2)));
+        AppThread.Wait(100);
+        Assert.InRange(bar.Value, bar.Maximum - 100, bar.Maximum - 1);
         // What is drawn does what it always did.
         Assert.False(WholeScrollBar.Take(bar, handle, new System.Windows.Point(6, middle)));
         LookTests.CloseWithoutSaving(main);

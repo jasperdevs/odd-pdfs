@@ -259,7 +259,7 @@ def scroll():
     press(CTRL, 0x24)
     time.sleep(0.5)
     long = film("scroll-pagedown", lambda: [press(0x22, wait=0.08) for _ in range(15)], 0.6)
-    pull = film("scroll-bar", lambda: drag(WIDTH - 1, HEIGHT * 11 // 100, WIDTH - 1, HEIGHT * 80 // 100, 40), 1)
+    pull = film("scroll-bar", lambda: drag(WIDTH - 1, HEIGHT * 110 // 900, WIDTH - 1, HEIGHT * 80 // 100, 40), 1)
     end_ = film("jump-end", lambda: press(CTRL, 0x23), 0.8)
     times["paper"] = {name: max(blank(frames)[1:] or [0]) for name, frames in (("slow", slow), ("fast", fast), ("page down", long), ("bar", pull), ("end", end_))}
     end()
