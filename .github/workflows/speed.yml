@@ -1,0 +1,49 @@
+name: Speed
+
+# Started by hand: OddPDFs next to other PDF programs on the same machine. docs-internal/SPEED.md says what came out.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Get the others
+        shell: pwsh
+        run: |
+          choco install sumatrapdf.portable qpdf mupdf pdftk-java -y --no-progress | Select-String 'installed|failed'
+          pip install -q pillow
+      - name: Make the files
+        run: python scripts/speed/files.py files
+      - name: Package and install OddPDFs
+        shell: pwsh
+        run: |
+          dotnet tool install -g vpk --version 0.0.1298
+          ./scripts/windows/pack.ps1 win-x64 dist
+          New-Item -ItemType Directory -Force "$env:APPDATA/OddPDFs" | Out-Null
+          '{"IsSetUp":true}' | Set-Content "$env:APPDATA/OddPDFs/settings.json"
+          Start-Process (Resolve-Path dist/App-OddPDFs-Setup-x64.exe) -ArgumentList '--silent' -Wait
+      - name: Race
+        shell: pwsh
+        run: |
+          # A .NET that the machine has for building must not be the one that is found: nobody has these.
+          Get-ChildItem Env:DOTNET_ROOT* | Remove-Item
+          $app = "$env:LOCALAPPDATA/JasperDevs.OddPDFs/current"
+          python scripts/speed/race.py files "$app/OddPDFs.exe" "$app/command/oddpdfs.exe" results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speed
+          path: results
