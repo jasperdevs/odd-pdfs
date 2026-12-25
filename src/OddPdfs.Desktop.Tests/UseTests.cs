@@ -414,4 +414,25 @@ public sealed class UseTests
         Assert.Empty(ReleaseNotes.Parse("## What's new\n### New\n"));
         Assert.Empty(ReleaseNotes.Parse(""));
     }
+
+    /// <summary>The thumbnails ask for their pictures while a page is being drawn. The page has to come all the same.</summary>
+    [Fact]
+    public void A_page_is_drawn_to_its_end_when_somebody_else_asks() => Run(() =>
+    {
+        using var document = PdfDocument.Open(LookTests.Guide);
+        for (int round = 0; round < 5; round++)
+        {
+            using var renderer = new PageRenderer(document);
+            object reader = new(), panel = new();
+            renderer.Want(reader, [new Job(1, PictureKind.Page, 4, default, false)]);
+            for (int i = 0; i < 6; i++)
+            {
+                Wait(5 + round * 5);
+                renderer.Want(panel, [new Job(i % 3, PictureKind.Small, 0.2, default, false)]);
+            }
+
+            Until(() => renderer.Get(1, PictureKind.Page) is not null, "the page", 10);
+        }
+    });
+
 }

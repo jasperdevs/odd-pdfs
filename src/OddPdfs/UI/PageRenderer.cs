@@ -45,7 +45,7 @@ internal sealed class PageRenderer : IDisposable
     private readonly Dictionary<int, PageText> _texts = [];
     private readonly HashSet<int> _textsWanted = [];
     private CancellationTokenSource? _stop;
-    private Job? _current;
+    private (object Owner, Job Job)? _current;
     private bool _isRunning, _isClosed;
     private int _version;
     private long _clock;
@@ -94,9 +94,10 @@ internal sealed class PageRenderer : IDisposable
         jobs.RemoveAll(job => _pictures.TryGetValue((job.Page, job.Kind), out var there) && IsDone(there.Picture, job));
         lock (_gate)
         {
+            // What is being drawn is in no list any more. Only who asked for it can say that it isn't needed.
+            if (_current is { } current && ReferenceEquals(current.Owner, owner) && _stop is { IsCancellationRequested: false } && !jobs.Remove(current.Job))
+                _stop.Cancel();
             _wanted[owner] = jobs;
-            if (_current is { } current && !_wanted.Values.Any(list => list.Contains(current)))
-                _stop?.Cancel();
         }
 
         Run();
@@ -126,7 +127,7 @@ internal sealed class PageRenderer : IDisposable
             CancellationTokenSource stop;
             lock (_gate)
             {
-                var list = _wanted.Values.OrderBy(jobs => jobs.Count > 0 ? (int)jobs[0].Kind : 9).FirstOrDefault(jobs => jobs.Count > 0);
+                var (owner, list) = _wanted.Where(one => one.Value.Count > 0).OrderBy(one => one.Value[0].Kind).FirstOrDefault();
                 if (_isClosed || list is null && _textsWanted.Count == 0)
                 {
                     _isRunning = false;
@@ -144,7 +145,7 @@ internal sealed class PageRenderer : IDisposable
                     _textsWanted.Remove(text);
                 }
 
-                _current = next;
+                _current = next is { } started ? (owner, started) : null;
                 _stop = stop = new CancellationTokenSource();
                 version = _version;
             }
@@ -172,8 +173,9 @@ internal sealed class PageRenderer : IDisposable
             {
                 // The document was changed meanwhile, and whoever needs the page asks again.
             }
-            catch (Exception ex) when (ex is PdfFormatException or OutOfMemoryException or ArgumentException or OverflowException or InvalidOperationException)
+            catch (Exception ex)
             {
+                // One page that can't be drawn must not keep the others from it.
                 AppDiagnostics.LogWarning("draw", ex.Message, ex);
             }
             finally
