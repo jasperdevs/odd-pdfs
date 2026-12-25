@@ -20,9 +20,9 @@ How it is built is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 13. [x] The command `oddpdfs` for everything the window does, in every download
 14. [x] The slowest parts of the engine in Rust, with the numbers from before and after in SPEED.md
 15. [x] The same everywhere: glass on the Mac, Settings as in OddSnap, one font for headings, pictures of the app on a Mac
-16. [ ] Speed next to other programs: start "Speed" and "Measure", put the numbers into SPEED.md. The race on the website reads them from there
+16. [x] Speed next to other programs: start "Speed" and "Measure", put the numbers into SPEED.md. The race on the website reads them from there
 17. [ ] Final pictures from the "Pictures" run: download the `shots-*`, then `python scripts/make-pictures.py place`. Only a real Mac can make `scans`
-18. [ ] The release: a tag `v0.1.0`, then `site/src/data/release.json` to true, the note "Not out yet" out of the README, and `home.compareSoon` out of the website
+18. [ ] The release: a tag `v0.1.0`, then `site/src/data/release.json` to true, the note "Not out yet" out of the README, `home.compareSoon` out of the website, and "not out yet" out of four blog posts
 
 ## Later, not in version 1
 - Other languages, once the texts have settled. Every text already goes through `Ui.T`.

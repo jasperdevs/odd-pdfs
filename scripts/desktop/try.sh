@@ -71,7 +71,8 @@ oddpdfs settings use-in-terminal off
 # As the button in Settings: look for it, load it, end, put it in place, start it.
 python3 -m http.server 8123 --bind 127.0.0.1 --directory "$newer" > /dev/null 2>&1 &
 server=$!
-sleep 1
+# On a Mac it can take some seconds until it answers.
+for _ in $(seq 60); do curl -sf -o /dev/null http://127.0.0.1:8123/ && break; sleep 1; done
 "$program" --check-update --update-source http://127.0.0.1:8123 "$guide" || { cat "$data/logs/check.txt"; exit 1; }
 cat "$data/logs/check.txt"
 grep -q "update $version" "$data/logs/check.txt" || { echo "It did not find $version." >&2; exit 1; }

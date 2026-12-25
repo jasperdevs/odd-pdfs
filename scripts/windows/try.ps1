@@ -93,7 +93,7 @@ if (-not (Select-String 'can_update True' $check -Quiet)) { throw 'It does not k
 
 # As the button in Settings: look for it, load it, end, put it in place, start it.
 $server = Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1', '--directory', "`"$Newer`"" -PassThru -WindowStyle Hidden
-Start-Sleep 2
+for ($i = 0; $i -lt 60; $i++) { try { $null = Invoke-WebRequest http://127.0.0.1:8123/ -TimeoutSec 5; break } catch { Start-Sleep 1 } }
 Invoke-App '--check-update', '--update-source', 'http://127.0.0.1:8123', $guide
 if (-not (Select-String "update $([regex]::Escape($Version))" $check -Quiet)) { throw "It did not find $Version." }
 for ($i = 0; $i -lt 90 -and -not (Get-Process OddPDFs -ErrorAction Ignore); $i++) { Start-Sleep 1 }
