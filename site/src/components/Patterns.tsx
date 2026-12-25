@@ -178,12 +178,12 @@ const tiles: Record<string, [string, ReactNode]> = {
 
 /** What each fact is about, in the same order. */
 const factPictures: [string, ReactNode][] = [
+  [BRAND, <><circle cx="50" cy="54" r="33" fill={WHITE} /><path d="M42 11h16M50 12v10" {...stroke(WHITE, 7)} /><path d="M50 54 64 38" {...stroke(BRAND, 7)} className="heartbeat" /><circle cx="50" cy="54" r="5" fill={BRAND} /></>],
   [BRAND, <g className="heartbeat"><path d="M50 87C22 68 10 53 10 36a21 21 0 0 1 40-9 21 21 0 0 1 40 9c0 17-12 32-40 51z" fill={WHITE} /><Mark x={50} y={47} size={40} fill={BRAND} /></g>],
+  [DEEP, <><path d="M32 30 12 50l20 20M68 30l20 20-20 20" {...stroke(WHITE, 8)} /><Mark x={50} y={50} size={30} fill={PALE} className="half-turn" /></>],
   [PALE, <><path d="M50 18H20a8 8 0 0 0-8 8v48a8 8 0 0 0 8 8h30z" fill={WHITE} /><path d="M50 18h30a8 8 0 0 1 8 8v48a8 8 0 0 1-8 8H50z" fill={BLACK} /><Mark x={50} y={50} size={42} fill="#f1564d" className="half-turn" /></>],
   [DEEP, <><rect x="10" y="17" width="80" height="54" rx="7" fill={WHITE} /><path d="M50 72v12m-17 0h34" {...stroke(WHITE, 6)} /><Mark x={50} y={44} size={42} fill={BRAND} className="stay-in" /></>],
-  [PALE, <><circle cx="50" cy="36" r="17" fill={BRAND} /><path d="M18 86a32 27 0 0 1 64 0z" fill={BRAND} /><path className="slash" pathLength={1} d="M18 16 82 88" {...stroke(BLACK, 7)} /></>],
   [BRAND, <><path d="M20 14h50l16 16v50a6 6 0 0 1-6 6H20a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6z" fill={WHITE} /><path d="M32 14h32v20H32z" fill="#ff8b7f" /><path d="M28 50h44v36H28z" fill={PALE} /><path className="slash" pathLength={1} d="m38 68 9 9 16-18" {...stroke(BRAND, 7)} /></>],
-  [MID, <><g className="around"><path d="M50 12a38 38 0 0 1 38 38M50 88a38 38 0 0 1-38-38" {...stroke(WHITE, 6)} /><path d="m78 42 10 10 9-11M22 58 12 48 3 59" {...stroke(WHITE, 6)} /></g><Mark x={50} y={50} size={42} /></>],
 ];
 
 /** What it does not do, each crossed out. */
@@ -199,7 +199,7 @@ export const MissingPicture = ({ of }: { of: string }) => (
 
 export const FactPicture = ({ of }: { of: number }) => {
   const [color, picture] = factPictures[of - 1];
-  return <Moving name="fact-picture"><svg viewBox="0 0 100 100"><path fill={color} d="M0 0h100v100H0z" />{picture}</svg></Moving>;
+  return <Moving name="fact-picture"><svg viewBox="0 0 100 100"><path fill={color} d="M0-100h100v300H0z" />{picture}</svg></Moving>;
 };
 
 /** Next to the questions: a tile for each, which opens it. The questions themselves do the same for a keyboard. */

@@ -5,9 +5,9 @@
 <p align="center">
   Read, sign, rearrange, shrink, and black out PDFs on your own computer.
   <br />
-  Free and open source. No account, no ads, no uploads.
+  OddPDFs is fast, free, open source, and modern. No account, no ads, no uploads.
   <br />
-  About 21 MB to download on Windows, and it opens in under a second.
+  About 21 MB to download on Windows. It finds a word on the last of 3,000 pages in <a href="docs-internal/SPEED.md">5.1 seconds</a>.
 </p>
 
 <p align="center">

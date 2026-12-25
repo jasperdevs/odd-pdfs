@@ -9,6 +9,7 @@ import { systemIcons } from "../components/Icons";
 import { Name } from "../components/Logo";
 import { BigLogo, FactPicture, MissingPicture, OddOneOut, PageLine, QuestionTiles, Rings } from "../components/Patterns";
 import AppPicture from "../components/Pictures";
+import Race from "../components/Race";
 import StickerPile from "../components/StickerPile";
 import { featureText, highlights } from "../data/features";
 import { discord, released, repo } from "../data/release";
@@ -66,7 +67,7 @@ export default function Home() {
       <HeroDemo>
         <div className="hero-name"><Name /></div>
         <h1>{t("home.tagline")}</h1>
-        <p>{t("home.desc")}</p>
+        <p>{t("home.desc")} {t("home.four")}</p>
         <Get />
         <ul className="systems">
           {systems.map((system) => <li key={system}><Link to="/downloads/">{systemIcons[system]}{system}</Link></li>)}
@@ -122,6 +123,7 @@ export default function Home() {
             </div>
           ))}
         </dl>
+        <Race />
       </section>
 
       <section className="wrap section">

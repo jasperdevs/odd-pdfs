@@ -4,6 +4,7 @@ import path from "path";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { blogDir, readPost, readPosts } from "./scripts/blog.mjs";
+import { readSpeed, speedFile } from "./scripts/speed.mjs";
 
 /** Where the site is. To move it to a domain, change site.json, and nothing else here. */
 const { address } = JSON.parse(readFileSync(path.resolve(__dirname, "site.json"), "utf8")) as { address: string };
@@ -27,10 +28,21 @@ const blog: Plugin = {
   },
 };
 
+/** "virtual:speed" has the measured times. */
+const speed: Plugin = {
+  name: "speed",
+  resolveId: (id) => (id === "virtual:speed" ? "\0speed" : undefined),
+  load(id) {
+    if (id !== "\0speed") return;
+    this.addWatchFile(speedFile);
+    return `export default ${JSON.stringify(readSpeed())}`;
+  },
+};
+
 const place: Plugin = { name: "address", transformIndexHtml: (html) => html.replaceAll("%ADDRESS%", address) };
 
 export default defineConfig({
-  plugins: [blog, place, react()],
+  plugins: [blog, speed, place, react()],
   base: new URL(address).pathname,
   build: {
     outDir: "dist",

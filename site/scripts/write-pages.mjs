@@ -50,7 +50,7 @@ function asTable(s) {
 function asHtml(s) {
   const { features, facts, questions, missing } = contents(s);
   const list = (items) => `<dl>${items.map(([a, b]) => `<dt>${escape(a)}</dt><dd>${escape(b)}</dd>`).join("")}</dl>`;
-  return `<h1>OddPDFs: ${escape(s["home.tagline"])}</h1><p>${escape(s["home.desc"])} ${released ? "" : escape(s["home.soonButton"]) + "."}</p>`
+  return `<h1>OddPDFs: ${escape(s["home.tagline"])}</h1><p>${escape(s["home.desc"])} ${escape(s["home.four"])} ${released ? "" : escape(s["home.soonButton"]) + "."}</p>`
     + `<p>${released ? `<a href="${repo}/releases/latest">${escape(s["home.download"])}</a> ` : ""}<a href="${repo}">GitHub</a></p>`
     + `<h2>${escape(s["home.everything"])}</h2>${list(features)}<h2>${escape(s["not.t"])}</h2>${list(missing)}<h2>${escape(s["home.good"])}</h2>${list(facts)}`
     + `<h2>${escape(s["cli.t"])}</h2><p>${escape(s["cli.d"])}</p>${commands.map(({ id, line }) => `<p>${escape(s[`cli.${id}`])}</p><pre><code>${escape(line)}</code></pre>`).join("")}<p><a href="${repo}/blob/main/docs/COMMANDS.md">${escape(s["cli.all"])}</a></p>`

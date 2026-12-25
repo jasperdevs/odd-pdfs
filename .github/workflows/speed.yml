@@ -29,6 +29,7 @@ jobs:
         shell: pwsh
         run: |
           choco install sumatrapdf.portable qpdf mupdf pdftk-java -y --no-progress | Select-String 'installed|failed'
+          choco list | Select-String 'qpdf|mupdf|pdftk|sumatra'
           pip install -q pillow
       - name: Make the files
         run: python scripts/speed/files.py files
