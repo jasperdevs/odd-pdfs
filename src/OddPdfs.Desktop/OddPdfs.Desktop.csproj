@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    OddPDFs for Linux and macOS: the files of ../OddPdfs, compiled against the Toolkit instead of WPF.
+    What only Windows can do is in files that end in .Windows.cs; their counterparts are in this folder.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>OddPdfs</RootNamespace>
+    <AssemblyName>OddPDFs</AssemblyName>
+    <RuntimeIdentifiers>linux-x64;linux-arm64;osx-x64;osx-arm64;win-x64</RuntimeIdentifiers>
+    <RollForward>Major</RollForward>
+    <Own>..\OddPdfs\</Own>
+    <Shared>$(OddSnapSource)OddSnap\</Shared>
+    <SharedDesktop>$(OddSnapSource)OddSnap.Desktop\</SharedDesktop>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- From OddSnap, as they are. -->
+    <SharedCode Include="$(Shared)Presentation\*.cs" Exclude="$(Shared)Presentation\*.Windows.cs;$(Shared)Presentation\FlatPopup.cs" />
+    <!-- These tell the system the name of the program, so they are compiled with ours. See NameFiles below. -->
+    <NamedCode Include="$(SharedDesktop)Platform\Linux\LinuxDesktop.cs;$(SharedDesktop)Platform\Linux\Portal.cs;$(SharedDesktop)Platform\Systems.cs" />
+    <NotShared Include="@(NamedCode);$(SharedDesktop)Platform\Linux\PulseSound.cs;$(SharedDesktop)Platform\Mac\MacDesktopSound.cs;$(SharedDesktop)Platform\Mac\MacSound.cs;$(SharedDesktop)Platform\Mac\MacTextReader.cs" />
+    <SharedCode Include="$(Shared)UI\Motion.cs;$(Shared)UI\WindowParts.cs;$(Shared)UI\WindowPlacement.cs;$(Shared)UI\WheelScrolling.cs;$(Shared)UI\ThemedConfirmDialog.cs;$(Shared)UI\UiScale.cs;$(Shared)UI\PopupWindowHelper.cs" />
+    <SharedCode Include="$(Shared)Services\LocalizationService.cs;$(Shared)Services\HttpContentReader.cs;$(Shared)Helpers\HotkeyFormatter.cs" />
+    <SharedCode Include="$(SharedDesktop)Presentation\*.cs;$(SharedDesktop)Native\*.cs;$(SharedDesktop)Platform\**\*.cs;$(SharedDesktop)UI\OddSnapWindowChrome.cs;$(SharedDesktop)Services\LocalizationService.Desktop.cs" Exclude="@(NotShared)" />
+    <Compile Include="@(SharedCode)" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Our own. -->
+    <OwnCode Include="$(Own)**\*.cs" Exclude="$(Own)**\*.Windows.cs;$(Own)GlobalUsings.cs;$(Own)bin\**;$(Own)obj\**" />
+    <Compile Include="@(OwnCode)" Link="Own\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- The same files with OddPDFs where OddSnap's name is told to the system: its windows, notifications and bus name. -->
+  <Target Name="NameFiles" BeforeTargets="CoreCompile" Inputs="%(NamedCode.FullPath);$(MSBuildThisFileFullPath)" Outputs="$(IntermediateOutputPath)named\%(NamedCode.Filename).cs">
+    <PropertyGroup>
+      <NamedText>$([System.IO.File]::ReadAllText('%(NamedCode.FullPath)').Replace('jasperdevs.oddsnap', 'jasperdevs.oddpdfs').Replace('jasperdevs/oddsnap', 'jasperdevs/oddpdfs').Replace('"oddsnap"', '"oddpdfs"').Replace('"OddSnap', '"OddPDFs'))</NamedText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)named\%(NamedCode.Filename).cs" Lines="$([MSBuild]::Escape($(NamedText)))" Overwrite="true" />
+  </Target>
+  <Target Name="CompileNamedFiles" BeforeTargets="CoreCompile" AfterTargets="NameFiles">
+    <ItemGroup>
+      <Compile Include="@(NamedCode->'$(IntermediateOutputPath)named\%(Filename).cs')" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OddPdfs.Desktop.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="$(Shared)App.xaml" />
+    <EmbeddedResource Include="$(Shared)App.xaml" LogicalName="Xaml/App.xaml" />
+    <EmbeddedResource Include="$(Own)Assets\*.png;$(Own)Assets\*.ico" LogicalName="Assets/%(Filename)%(Extension)" />
+    <Content Include="$(Own)Localization\*.json" Link="Localization\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Localization\*.json" LogicalName="Localization/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OddPdfs.Generator\OddPdfs.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\OddPdfs.Toolkit\OddPdfs.Toolkit.csproj" />
+    <PackageReference Include="Avalonia.Native" Version="12.2.2" />
+    <PackageReference Include="Avalonia.X11" Version="12.2.2" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
+    <PackageReference Include="System.Text.Json" Version="9.0.10" NoWarn="NU1605" />
+    <PackageReference Include="Velopack" Version="0.0.1298" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    OddPDFs for Windows, and the source of the Linux and macOS version (../OddPdfs.Desktop compiles these files again).
+    The look is OddSnap's: its theme, sizes, window parts and styles are compiled from external/odd-snap, not copied.
+    docs-internal/SHARED-CODE.md lists what is shared and what has a version of its own here.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\oddpdfs.ico</ApplicationIcon>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <AssemblyName>OddPDFs</AssemblyName>
+    <RootNamespace>OddPdfs</RootNamespace>
+    <Title>OddPDFs</Title>
+    <Description>Read, sign, organize, shrink and black out PDFs on your own computer</Description>
+    <StartupObject>OddSnap.App</StartupObject>
+    <SelfContained>false</SelfContained>
+    <RollForward>Major</RollForward>
+    <Shared>$(OddSnapSource)OddSnap\</Shared>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <!-- From OddSnap, as they are. -->
+  <ItemGroup>
+    <SharedCode Include="$(Shared)Presentation\*.cs" />
+    <SharedCode Include="$(Shared)UI\Motion.cs;$(Shared)UI\WindowParts.cs;$(Shared)UI\OddSnapWindowChrome.cs;$(Shared)UI\WindowReveal.cs;$(Shared)UI\SnapLayouts.cs;$(Shared)UI\WindowPlacement.cs;$(Shared)UI\WheelScrolling.cs;$(Shared)UI\ThemedConfirmDialog.cs;$(Shared)UI\UiScale.cs;$(Shared)UI\PopupWindowHelper*.cs" />
+    <SharedCode Include="$(Shared)Native\Dwm.cs;$(Shared)Native\User32*.cs;$(Shared)Native\Shcore.cs" />
+    <SharedCode Include="$(Shared)Services\LocalizationService.cs;$(Shared)Services\LocalizationService.Windows.cs;$(Shared)Services\HttpContentReader.cs" />
+    <SharedCode Include="$(Shared)Helpers\HotkeyFormatter.cs" />
+    <SharedCode Include="$(Shared)App\App.Look.Windows.cs" />
+    <Compile Include="@(SharedCode)" Link="Shared\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Page Include="$(Shared)App.xaml" Link="Shared\App.xaml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Localization\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+    </Content>
+    <Resource Include="Assets\*.png;Assets\*.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OddPdfs.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <PackageReference Include="System.Text.Json" Version="9.0.10" NoWarn="NU1605" />
+    <PackageReference Include="Velopack" Version="0.0.1298" />
+  </ItemGroup>
+
+</Project>

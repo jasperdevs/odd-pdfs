@@ -1,0 +1,11 @@
+<Project>
+  <!-- The one place with the version. A release is this number with a "v" in front, pushed as a tag. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Authors>jasperdevs</Authors>
+    <Product>OddPDFs</Product>
+    <RepositoryUrl>https://github.com/jasperdevs/odd-pdfs</RepositoryUrl>
+    <RestoreDisableParallel>true</RestoreDisableParallel>
+    <OddSnapSource>$(MSBuildThisFileDirectory)external\odd-snap\src\</OddSnapSource>
+  </PropertyGroup>
+</Project>

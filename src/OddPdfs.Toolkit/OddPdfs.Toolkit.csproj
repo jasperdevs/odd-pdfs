@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- OddSnap's Toolkit (WPF's names, drawn with Skia), compiled from external/odd-snap. A project of its own, because
+       the original shows its internals only to assemblies of OddSnap. -->
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>preview</LangVersion>
+    <RootNamespace>OddSnap.Toolkit</RootNamespace>
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+    <Toolkit>$(OddSnapSource)OddSnap.Toolkit\</Toolkit>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="OddPDFs" />
+    <InternalsVisibleTo Include="OddPdfs.Desktop.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(Toolkit)**\*.cs" Exclude="$(Toolkit)bin\**;$(Toolkit)obj\**" Link="%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(Toolkit)Fonts/Icons.ttf" LogicalName="Icons.ttf" />
+    <EmbeddedResource Include="$(Toolkit)Looks/*.xaml" LogicalName="Looks/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="12.2.2" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="3.119.4" />
+  </ItemGroup>
+</Project>
