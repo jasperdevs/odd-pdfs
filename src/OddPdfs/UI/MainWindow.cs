@@ -164,6 +164,9 @@ internal sealed partial class MainWindow : Window
         };
     }
 
+    /// <summary>What isn't in the file yet, and would be lost with it.</summary>
+    private static bool IsInWork(FileView view) => view.Reader.IsInHand || !view.Panel.Marking.IsCompleted;
+
     private readonly System.Windows.Threading.DispatcherTimer _newer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _isLooking;
 
@@ -173,13 +176,13 @@ internal sealed partial class MainWindow : Window
     /// </summary>
     internal async Task TakeNewerAsync()
     {
-        if (_isLooking || !IsVisible || WindowState == WindowState.Minimized || OwnedWindows.Count > 0 || Current is not { IsBusy: false, IsReading: false, Show: null, IsOrganizing: false } view || view.File.Document is not { Path: { } path } document)
+        if (_isLooking || !IsVisible || WindowState == WindowState.Minimized || OwnedWindows.Count > 0 || Current is not { IsBusy: false, IsReading: false, Show: null, IsOrganizing: false } view || IsInWork(view) || view.File.Document is not { Path: { } path } document)
             return;
         _isLooking = true;
         try
         {
             var now = await Task.Run(() => document.IsChangedOnDisk() ? File.GetLastWriteTimeUtc(path) : default(DateTime?));
-            if (now is not { } time || view.SeenOnDisk == (time, true) || view != Current || view.IsBusy || OwnedWindows.Count > 0)
+            if (now is not { } time || view.SeenOnDisk == (time, true) || view != Current || view.IsBusy || IsInWork(view) || OwnedWindows.Count > 0)
                 return;
             // It may still be written. It is only taken when nothing happened since the last look.
             if (view.SeenOnDisk != (time, false))
@@ -214,7 +217,7 @@ internal sealed partial class MainWindow : Window
             }
 
             // Somebody may have begun to work on it meanwhile.
-            if (view != Current || view.IsBusy || IsWorthSaving(view) || document.IsUnsaved || OwnedWindows.Count > 0 || view.IsOrganizing)
+            if (view != Current || view.IsBusy || IsInWork(view) || IsWorthSaving(view) || document.IsUnsaved || OwnedWindows.Count > 0 || view.IsOrganizing)
             {
                 newer.Dispose();
                 view.SeenOnDisk = default;

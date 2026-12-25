@@ -43,6 +43,9 @@ internal sealed partial class Reader
     private PageLink? _pressedLink;
     private readonly List<PointD> _stroke = [];
     private readonly List<List<PointD>> _strokes = [];
+
+    /// <summary>Whether something is drawn or moved right now, which isn't in the file yet.</summary>
+    public bool IsInHand => _drag != Drag.None || _strokes.Count > 0;
     private Placeable? _placing;
     private readonly System.Windows.Threading.DispatcherTimer _autoScroll = new() { Interval = TimeSpan.FromMilliseconds(30) };
 

@@ -1127,6 +1127,21 @@ public sealed partial class UseTests
         Wait(200);
         Assert.Equal(4, view.Reader.Place.Page);
 
+        // Nor what is just being drawn or typed.
+        Go(view, 4);
+        view.Reader.Tool = Tool.Pen;
+        DragPage(view, 4, (100, 100), (150, 120), (200, 160));
+        Assert.True(view.Reader.IsInHand);
+        File.WriteAllBytes(path, Samples.Pages([.. Enumerable.Range(1, 8).Select(i => "Third " + i)]));
+        Look();
+        Assert.Same(view, window.Current);
+        view.Reader.FinishStrokes();
+        Look();
+        Assert.Same(view, window.Current);
+        Assert.Single(NotesIn(view.File.Document, 4));
+        view.File.Undo();
+        view.Reader.Tool = Tool.Select;
+
         // What somebody changed is never given up for it.
         view.File.Edit("Turn", (edit, pages) => Pages.Rotate(edit, pages[0], 90));
         File.WriteAllBytes(path, Samples.Pages(["Another one"]));
