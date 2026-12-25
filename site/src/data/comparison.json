@@ -1,0 +1,44 @@
+{
+  "checked": "2026-12-24",
+  "apps": ["OddPDFs", "Acrobat Reader", "SumatraPDF", "PDFgear", "Stirling PDF", "Preview"],
+  "rows": [
+    ["c.price", [null, "c.free"], [null, "c.paidMore"], [null, "c.free"], [null, "c.free"], [null, "c.plans"], [null, "c.withMac"]],
+    ["c.systems", [null, "c.three"], [null, "c.two"], [null, "c.three"], [null, "c.two"], [null, "c.three"], [null, "c.mac"]],
+    ["c.marks", ["yes"], ["yes"], ["yes"], ["yes"], ["yes"], ["yes"]],
+    ["c.forms", ["yes"], ["yes"], ["partly", "c.test"], ["yes"], ["yes"], ["yes"]],
+    ["c.signs", ["yes"], ["yes"], [null, "c.unknown"], ["yes"], ["yes"], ["yes"]],
+    ["c.pages", ["yes"], ["no", "c.paid"], ["partly", "c.test"], ["yes"], ["yes"], ["yes"]],
+    ["c.black", ["yes"], ["no", "c.paid"], ["partly", "c.test"], ["yes"], ["yes"], ["yes"]],
+    ["c.scans", ["yes"], ["no", "c.paid"], ["partly", "c.test"], ["yes"], ["partly", "c.server"], [null, "c.unknown"]],
+    ["c.smaller", ["yes"], ["no", "c.paid"], [null, "c.unknown"], ["yes"], ["yes"], ["yes"]],
+    ["c.edit", ["no"], ["no", "c.paid"], ["partly", "c.test"], ["yes"], ["yes"], ["no"]],
+    ["c.open", ["yes"], ["no"], ["yes"], ["no"], ["partly", "c.core"], ["no"]]
+  ],
+  "notes": [
+    {
+      "app": "Adobe Acrobat Reader",
+      "text": "The one most offices expect, and it has apps for phones. Reading, commenting, forms, and signing are free. Moving pages, blacking out, passwords, and changing text are in the paid Acrobat plans.",
+      "sources": [["Acrobat Reader", "https://www.adobe.com/acrobat/pdf-reader.html"], ["What is in which plan", "https://www.adobe.com/acrobat/pricing/compare-versions.html"]]
+    },
+    {
+      "app": "SumatraPDF",
+      "text": "Small and quick, open source, and it opens e-books and comics too. The released version for Windows reads and highlights. Forms, black-out, merging, and more are in the test version of 3.7, and so are the first versions for Mac and Linux.",
+      "sources": [["SumatraPDF", "https://www.sumatrapdfreader.org/free-pdf-reader"], ["Its manual", "https://www.sumatrapdfreader.org/docs/SumatraPDF-documentation"]]
+    },
+    {
+      "app": "PDFgear",
+      "text": "Does the most for nothing. It changes text that is there, and it has apps for phones. It is not open source, and there is none for Linux.",
+      "sources": [["PDFgear", "https://www.pdfgear.com/"], ["Its guide to blacking out", "https://www.pdfgear.com/pdf-editor-reader/how-to-redact-a-pdf.htm"], ["Wikipedia, for the license", "https://en.wikipedia.org/wiki/PDFgear"]]
+    },
+    {
+      "app": "Stirling PDF",
+      "text": "A large box of tools that you can also run on your own server for a whole team. In the app for one computer, reading scans usually needs that server or its cloud. Some parts are for paying customers.",
+      "sources": [["Where its tools run", "https://docs.stirlingpdf.com/Desktop/Where-Tools-Run/"], ["Its source code", "https://github.com/Stirling-Tools/Stirling-PDF"]]
+    },
+    {
+      "app": "Preview",
+      "text": "Already on every Mac, and enough for most people there: notes, forms, signatures, and moving pages. It saves changes by itself, so make a copy first. It can't change text that is there.",
+      "sources": [["Preview's manual", "https://support.apple.com/guide/preview/welcome/mac"], ["Blacking out in Preview", "https://support.apple.com/guide/preview/annotate-a-pdf-prvw11580/mac"]]
+    }
+  ]
+}
