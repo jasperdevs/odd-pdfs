@@ -18,7 +18,7 @@ const OrganizeBar = ({ on }: { on?: IconName }) => (
 const whole = at(9, 8, 102, 78);
 const Lines = ({ children }: { children?: ReactNode }) => <div className="lines"><span>{children}Nora Lindqvist</span><span>Tomas Berg</span></div>;
 const Photo = ({ of }: { of: number }) => {
-  const [sky, far, near] = [["#c3d0ff", "#5b7cf2", "#0b2fb8"], ["#ffe3c2", "#e98b5a", "#8a3b2f"], ["#cfeadb", "#4fa57c", "#1c5b45"]][of % 3];
+  const [sky, far, near] = [["#cfe0f2", "#6f9bc9", "#2f5f95"], ["#ffe3c2", "#e98b5a", "#8a3b2f"], ["#cfeadb", "#4fa57c", "#1c5b45"]][of % 3];
   return <svg className="photo" viewBox="0 0 90 60" preserveAspectRatio="xMidYMid slice"><path fill={sky} d="M0 0h90v60H0z" /><circle cx={62 - of * 14} cy="17" r="7" fill="#fff" /><path fill={far} d="m0 44 22-22 17 16 13-11 38 28v5H0z" /><path fill={near} d="M0 52c18-14 34-10 48-3s28 4 42-4v15H0z" /></svg>;
 };
 
@@ -116,7 +116,7 @@ const scenes: Record<string, () => ReactNode> = {
           <Mini of={of} style={{ width: u(12.5) }} /><span className="label" style={at(15, 6.5)}>{name}</span>
         </div>
       ))}
-      <svg viewBox="0 0 120 80" style={{ position: "absolute", inset: 0 }} fill="none" stroke="#8ea6ff" strokeWidth="0.7" strokeLinecap="round"><path d="M43 16c12 0 12 24 22 24M43 40h22M43 64c12 0 12-24 22-24" /></svg>
+      <svg viewBox="0 0 120 80" style={{ position: "absolute", inset: 0 }} fill="none" stroke="#ff8b7f" strokeWidth="0.7" strokeLinecap="round"><path d="M43 16c12 0 12 24 22 24M43 40h22M43 64c12 0 12-24 22-24" /></svg>
       <div className="stack does-pop" style={{ ...at(72, 17, 32), ...nth(1) }}><Mini of="picture" /><Mini of="form" /><Mini of="text" /></div>
       <span className="label" style={at(72, 66, 34)}>All of it.pdf</span>
     </>
@@ -125,7 +125,7 @@ const scenes: Record<string, () => ReactNode> = {
     <>
       <div className="does-go" style={go(5, 0)}><div className="stack" style={at(13, 17, 32)}><Mini of="chart" /><Mini of="list" /><Mini of="title" /></div><span className="label" style={at(13, 66, 34)}>Pages 1 to 12</span></div>
       <svg viewBox="0 0 120 80" style={{ position: "absolute", inset: 0 }}><path d="M60 8v64" stroke="#fff" strokeWidth="0.6" strokeDasharray="2 2" /></svg>
-      <span className="b on does-pop" style={{ ...at(56.5, 36.5, 7, 7), borderRadius: "50%", background: "#fff", color: "#0b2fb8" }}><Icon of="Split" size={3.6} /></span>
+      <span className="b on does-pop" style={{ ...at(56.5, 36.5, 7, 7), borderRadius: "50%", background: "#fff", color: "#c2141b" }}><Icon of="Split" size={3.6} /></span>
       <div className="does-go" style={go(-5, 0)}><div className="stack" style={at(73, 17, 32)}><Mini of="text" /><Mini of="form" /><Mini of="picture" /></div><span className="label" style={at(73, 66, 34)}>Pages 13 to 30</span></div>
     </>
   ),
@@ -186,7 +186,7 @@ const scenes: Record<string, () => ReactNode> = {
         <p className="blank">Why do you want to join? <span /></p>
         <p className="blank"><span><span className="typed does-type" style={{ ...nth(3), maxWidth: "100%" }}>I have a boat, and nobody to row with.</span></span></p>
       </div>
-      <div className="chip" style={at(38, 50)}><b>Text</b><span>12</span><i style={{ width: u(2), height: u(2), borderRadius: "50%", background: "#5b7cf2" }} /><i style={{ width: u(2), height: u(2), borderRadius: "50%", background: "#e03131" }} /></div>
+      <div className="chip" style={at(38, 50)}><b>Text</b><span>12</span><i style={{ width: u(2), height: u(2), borderRadius: "50%", background: "#60a5e8" }} /><i style={{ width: u(2), height: u(2), borderRadius: "50%", background: "#e03131" }} /></div>
     </Win>
   ),
   notes: () => (
@@ -207,7 +207,7 @@ const scenes: Record<string, () => ReactNode> = {
         <div className="form">
           {["Nora", "Lindqvist", "14 Harbour Street", "Easton"].map((text, i) => <label key={text}>{["First name", "Last name", "Street", "City"][i]}<span className="box"><span className="typed does-type" style={{ ...nth(i * 1.4), maxWidth: "100%" }}>{text}</span></span></label>)}
         </div>
-        <p style={{ display: "flex", alignItems: "center", gap: u(1.2) }}><span className="box does-press" style={{ ...nth(6), "--card": "#e8edff", display: "grid", placeItems: "center", width: u(3), height: u(3), padding: 0, background: "#1b44d2", color: "#fff" } as CSSProperties}><Icon of="Done" size={2.2} /></span>I would like a parking space</p>
+        <p style={{ display: "flex", alignItems: "center", gap: u(1.2) }}><span className="box does-press" style={{ ...nth(6), "--card": "#e5f1fb", display: "grid", placeItems: "center", width: u(3), height: u(3), padding: 0, background: "var(--accent)", color: "#fff" } as CSSProperties}><Icon of="Done" size={2.2} /></span>I would like a parking space</p>
       </div>
     </Win>
   ),
@@ -285,30 +285,30 @@ const scenes: Record<string, () => ReactNode> = {
         <p>The <Mark n={3}>harvest</Mark> was better than last year, and the roof has held. Father says the winter will be mild, but he says that every time.</p>
         <p>Come in spring, when the road is dry.</p>
         <p>Your brother, Emil</p>
-        <span className="does-scan" style={{ ...at(0, 0, 58, 0.4), margin: 0, background: "#1b44d2", boxShadow: `0 0 ${u(3)} ${u(1)} rgb(91 124 242 / 0.6)`, "--y": u(66), opacity: 0 } as CSSProperties} />
+        <span className="does-scan" style={{ ...at(0, 0, 58, 0.4), margin: 0, background: "#005fb8", boxShadow: `0 0 ${u(3)} ${u(1)} rgb(0 95 184 / 0.5)`, "--y": u(66), opacity: 0 } as CSSProperties} />
       </div>
     </Win>
   ),
   "pictures-to-pdf": () => (
     <>
       {[0, 1, 2].map((i) => <div key={i} className="does-go" style={{ ...at(10, 9 + i * 21.5, 28, 18.5), ...go(-12, 0, i), overflow: "hidden", border: `${u(0.6)} solid #fff`, borderRadius: u(0.6) }}><Photo of={i} /></div>)}
-      <span style={{ ...at(48, 36), color: "#8ea6ff" }}><Icon of="Right" size={8} /></span>
+      <span style={{ ...at(48, 36), color: "#ff8b7f" }}><Icon of="Right" size={8} /></span>
       {[2, 1, 0].map((i) => <div key={i} className="mini does-pop" style={{ ...at(66 + i * 7, 12 + i * 6, 32, 45), ...nth(i + 1), display: "grid", alignItems: "center", padding: u(2) }}><div style={{ height: u(18.5) }}><Photo of={2 - i} /></div></div>)}
     </>
   ),
   "pdf-to-pictures": () => (
     <>
       <div className="stack" style={at(11, 18, 32)}><Mini of="chart" /><Mini of="text" /><Mini of="title" /></div>
-      <span style={{ ...at(49, 36), color: "#8ea6ff" }}><Icon of="Right" size={8} /></span>
+      <span style={{ ...at(49, 36), color: "#ff8b7f" }}><Icon of="Right" size={8} /></span>
       {(["title", "text", "chart"] as const).map((of, i) => (
-        <div key={of} className="does-pop" style={{ ...at(63 + (i % 2) * 24, 8 + Math.floor(i / 2) * 34, 20, 30), ...nth(i), overflow: "hidden", border: `${u(0.7)} solid #c3d0ff`, borderRadius: u(0.8), background: "#fff" }}><Mini of={of} style={{ boxShadow: "none" }} /><span className="chip" style={{ right: u(1), bottom: u(1), padding: `${u(0.3)} ${u(1)}`, fontSize: u(1.5) }}>Page {i + 1}</span></div>
+        <div key={of} className="does-pop" style={{ ...at(63 + (i % 2) * 24, 8 + Math.floor(i / 2) * 34, 20, 30), ...nth(i), overflow: "hidden", border: `${u(0.7)} solid #fec4bc`, borderRadius: u(0.8), background: "#fff" }}><Mini of={of} style={{ boxShadow: "none" }} /><span className="chip" style={{ right: u(1), bottom: u(1), padding: `${u(0.3)} ${u(1)}`, fontSize: u(1.5) }}>Page {i + 1}</span></div>
       ))}
     </>
   ),
   print: () => (
     <>
       <div className="does-go" style={{ ...at(40, 4, 40), ...go(0, 24) }}><Mini of="title" /></div>
-      <svg viewBox="0 0 120 80" style={{ position: "absolute", inset: 0 }}><path fill="#c3d0ff" d="M22 42a5 5 0 0 1 5-5h66a5 5 0 0 1 5 5v26a5 5 0 0 1-5 5H27a5 5 0 0 1-5-5z" /><path fill="#08228a" d="M33 37h54v3.5H33z" /><rect x="30" y="58" width="60" height="25" rx="2" fill="#0b2fb8" /><circle cx="90" cy="48" r="2" fill="#0b2fb8" /></svg>
+      <svg viewBox="0 0 120 80" style={{ position: "absolute", inset: 0 }}><path fill="#fec4bc" d="M22 42a5 5 0 0 1 5-5h66a5 5 0 0 1 5 5v26a5 5 0 0 1-5 5H27a5 5 0 0 1-5-5z" /><path fill="#91020d" d="M33 37h54v3.5H33z" /><rect x="30" y="58" width="60" height="25" rx="2" fill="#c2141b" /><circle cx="90" cy="48" r="2" fill="#c2141b" /></svg>
       <div style={{ ...at(35, 61, 50, 19), overflow: "hidden" }}><div className="does-go" style={go(0, -20, 1)}><Mini of="picture" /></div></div>
     </>
   ),

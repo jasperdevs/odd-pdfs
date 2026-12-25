@@ -38,7 +38,7 @@ internal static partial class OpenWith
         Set(@"Software\Classes\Applications\OddPDFs.exe\shell\open\command", "", open);
         Set(@"Software\Classes\Applications\OddPDFs.exe\SupportedTypes", ".pdf", "");
         Set(Key, "ApplicationName", AppIdentity.Name);
-        Set(Key, "ApplicationDescription", "Read, sign, arrange and black out PDFs");
+        Set(Key, "ApplicationDescription", "Read, sign, arrange, and black out PDFs");
         Set(Key + @"\FileAssociations", ".pdf", Kind);
         Set(@"Software\RegisteredApplications", AppIdentity.Name, Key);
         if (ReferenceEquals(root, Registry.CurrentUser))

@@ -86,10 +86,10 @@ export default function HeroDemo({ children }: { children: ReactNode }) {
   const tool: IconName = steps[step].icon;
   return (
     <section className={`desktop ${playing ? "" : "paused"}`}>
-      <div className="desktop-scene selected">
+      <div className="desktop-scene as-page">
         <HeroBursts />
         <Fold />
-        <div className="desktop-text on-blue">{children}</div>
+        <div className="desktop-text on-brand">{children}</div>
         <div className="desktop-screen" ref={app}>
           <div className={`stage hero-app at-${step}`} role="group" aria-label={t("demo.about")}>
             <div className="scene" aria-hidden="true">
@@ -156,5 +156,5 @@ function Tool({ name, on, pick }: { name: IconName; on: boolean; pick: (step: nu
   return <span className={`b ${on ? "on" : ""} ${step < 0 ? "" : "works"}`} onClick={step < 0 ? undefined : () => pick(step)}><Icon of={name} /></span>;
 }
 
-/** The corner of the frame, folded over like a page. */
-export const Fold = () => <svg className="fold" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0v100h100z" fill="#5b7cf2" /><path d="M0 0v100h100z" fill="none" stroke="#fff" strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" /></svg>;
+/** The corner of the page, folded over. */
+export const Fold = () => <svg className="fold" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0v88q0 12 12 12h88z" fill="#f1564d" /></svg>;

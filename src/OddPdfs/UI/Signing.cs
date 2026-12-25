@@ -198,7 +198,7 @@ internal sealed class SignatureView : FrameworkElement
     }
 }
 
-/// <summary>Makes a signature: drawn with the mouse, a pen or a finger, typed, or from a photo.</summary>
+/// <summary>Makes a signature: drawn with the mouse, a pen, or a finger, typed, or from a photo.</summary>
 internal sealed class SignatureDialog : Dialog
 {
     private static readonly string[] Inks = ["#1A1A1A", "#1F3FA8"];
@@ -402,7 +402,7 @@ internal sealed class DrawPad : System.Windows.Controls.Panel
         Cursor = Cursors.Cross;
         ClipToBounds = true;
         LocalizationService.SetIsLeftToRight(this, true);
-        AutomationProperties.SetName(this, Ui.T("Sign here with the mouse, a pen or a finger"));
+        AutomationProperties.SetName(this, Ui.T("Sign here with the mouse, a pen, or a finger"));
     }
 
     public event Action? Changed;

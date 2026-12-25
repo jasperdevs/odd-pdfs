@@ -1,6 +1,6 @@
 import { LOGO } from "./shapes";
 
-const BLUE = "#0b2fb8", WHITE = "#fff";
+const BRAND = "#c2141b", WHITE = "#fff";
 
 function sticker(size: number, color: string, logo: string) {
   const canvas = document.createElement("canvas");
@@ -12,8 +12,8 @@ function sticker(size: number, color: string, logo: string) {
     g.fillStyle = fill;
     g.fill();
   };
-  // White around it like a cut out sticker, and a thin blue line so two white ones stay apart.
-  disc(0.5, BLUE);
+  // White around it like a cut out sticker, and a thin red line so two white ones stay apart.
+  disc(0.5, BRAND);
   disc(0.488, WHITE);
   disc(0.445, color);
   g.setTransform(size / 730, 0, 0, size / 730, size / 2, size / 2);
@@ -23,8 +23,8 @@ function sticker(size: number, color: string, logo: string) {
   return canvas;
 }
 
-/** The logo as a round sticker this many pixels wide, white on blue twice as often as the other way around. */
+/** The logo as a round sticker this many pixels wide, white on red twice as often as the other way around. */
 export function makeStickers(size: number) {
-  const blue = sticker(size, BLUE, WHITE);
-  return [blue, sticker(size, WHITE, BLUE), blue];
+  const red = sticker(size, BRAND, WHITE);
+  return [red, sticker(size, WHITE, BRAND), red];
 }

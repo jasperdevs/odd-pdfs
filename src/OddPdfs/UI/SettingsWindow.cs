@@ -273,7 +273,7 @@ internal sealed class SettingsWindow : Window
     private void About()
     {
         Add(SettingRows.Card(Icons.Globe, "Website", "", Link("Open", AppIdentity.Website)));
-        Add(SettingRows.Card(Icons.Bug, "Report a bug or ask for something", "On GitHub. Please don't attach files with anything private in them.", Link("Open", AppIdentity.Issues)));
+        Add(SettingRows.Card(Icons.Bug, "Report a bug or ask for something", "On GitHub. Don't attach files with anything private in them.", Link("Open", AppIdentity.Issues)));
         Add(SettingRows.Card(Icons.Heart, "Support it", "OddPDFs is free and stays free.", Link("Open", AppIdentity.Website + "donate/")));
         Add(SettingRows.Card(Icons.Folder, "Log of problems", "What went wrong, without names or contents of your files.", Do("Show", () =>
         {
@@ -320,7 +320,7 @@ internal sealed class UpdateRunner(TextBlock status, TextBlock detail, Wpf.Ui.Co
                 _loading = null;
                 _isLoaded = true;
                 status.Text = Ui.T("Version {0} is ready", _found.TargetFullRelease.Version);
-                detail.Text = Ui.T("The app closes, updates and starts again.");
+                detail.Text = Ui.T("The app closes, updates, and starts again.");
                 button.Content = Ui.T("Restart now");
                 return;
             }
@@ -378,7 +378,7 @@ internal sealed class SetupWindow : Window
         var logo = new Image { Source = AppLogo.Picture, Width = 56, Height = 56, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 16) };
         var title = Ui.Text(Ui.T("Welcome to {0}", AppIdentity.Name), Sizes.Title, bold: true);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
-        var about = Ui.Text(Ui.T("Read, sign, arrange and black out PDFs. Your files stay on this computer: no account, no uploads."), quiet: true);
+        var about = Ui.Text(Ui.T("Read, sign, arrange, and black out PDFs. Your files stay on this computer: no account, no uploads."), quiet: true);
         about.Margin = new Thickness(0, 4, 0, 20);
         var body = new StackPanel { Margin = new Thickness(32, 16, 32, 0), Children = { logo, title, about, SettingRows.DarkPagesRow(), SettingRows.NameRow(),
             SettingRows.Card(Icons.Refresh, "Look for updates by itself", "Once a day, from GitHub. Nothing is installed without asking.", SettingRows.Switch(SettingsStore.Now.CheckForUpdates, on => SettingsStore.Now.CheckForUpdates = on)) } };

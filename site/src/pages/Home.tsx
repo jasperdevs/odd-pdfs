@@ -152,7 +152,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="last on-blue selected">
+      <section className="last on-brand as-page">
         <Rings />
         <Fold />
         <StickerPile />

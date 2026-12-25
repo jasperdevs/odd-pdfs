@@ -18,7 +18,7 @@ export const Icon = ({ of, size = 2 }: { of: IconName; size?: number }) => (
 );
 
 const Tile = () => (
-  <svg className="tile" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0b2fb8" /><path fill="#fff" fillRule="evenodd" transform="translate(512 512) scale(1.7236) translate(-256 -256)" d={LOGO} /></svg>
+  <svg className="tile" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="#c2141b" /><path fill="#fff" fillRule="evenodd" transform="translate(512 512) scale(1.7236) translate(-256 -256)" d={LOGO} /></svg>
 );
 
 const LEFT: IconName[] = ["Panel", "Open", "Save", "Print"];
@@ -72,8 +72,8 @@ const rows = (from: number, to: number, last = 26) => {
 const small: Record<Small, ReactNode> = {
   title: <><path className="strong" d="M9 14h34" />{rows(26, 50)}{rows(62, 80, 38)}</>,
   text: <>{rows(14, 38)}{rows(50, 68, 44)}{rows(80, 86, 20)}</>,
-  picture: <><rect x="9" y="11" width="52" height="34" rx="2" fill="#c3d0ff" stroke="none" /><path d="m9 45 16-19 12 13 8-8 16 14z" fill="#0b2fb8" stroke="none" />{rows(56, 86)}</>,
-  chart: <><path className="strong" d="M9 13h24" /><path d="M14 58V44M26 58V36M38 58V40M50 58V26" stroke="#1b44d2" strokeWidth="8" strokeLinecap="butt" />{rows(70, 88, 30)}</>,
+  picture: <><rect x="9" y="11" width="52" height="34" rx="2" fill="#cfe0f2" stroke="none" /><path d="m9 45 16-19 12 13 8-8 16 14z" fill="#3a6ea5" stroke="none" />{rows(56, 86)}</>,
+  chart: <><path className="strong" d="M9 13h24" /><path d="M14 58V44M26 58V36M38 58V40M50 58V26" stroke="#3a6ea5" strokeWidth="8" strokeLinecap="butt" />{rows(70, 88, 30)}</>,
   form: <><path className="strong" d="M9 13h30" />{[24, 40, 56, 72].map((y) => <rect key={y} x="9" y={y} width="52" height="10" rx="2" fill="#e8edff" stroke="none" />)}</>,
   list: <>{[14, 27, 40, 53, 66, 79].map((y) => <path key={y} d={`M9 ${y}h3M18 ${y}h${43 - (y % 4) * 4}`} />)}</>,
   scan: <g transform="rotate(-4 35 50)"><rect x="4" y="4" width="62" height="92" fill="#ddd9cf" stroke="none" />{rows(16, 84)}</g>,
@@ -93,5 +93,5 @@ export const Pointer = ({ style, className = "" }: { style?: CSSProperties; clas
   <svg className={`pointer ${className}`} viewBox="0 0 14 21" style={style}><path d="M1 1v16l3.8-3.6 2.5 5.9 2.5-1.1-2.5-5.7h5.2z" fill="#000" stroke="#fff" strokeWidth="1.3" strokeLinejoin="round" /></svg>
 );
 
-/** What a picture stands on: the blue, with the logo large and faint in it. */
-export const Backdrop = () => <svg className="behind" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice"><path fill="#1b44d2" fillRule="evenodd" transform="translate(600 400) rotate(12) scale(3.4) translate(-256 -256)" d={LOGO} opacity="0.45" /></svg>;
+/** What a picture stands on: the red, with the logo large and faint in it. */
+export const Backdrop = () => <svg className="behind" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice"><path fill="#d6302e" fillRule="evenodd" transform="translate(600 400) rotate(12) scale(3.4) translate(-256 -256)" d={LOGO} opacity="0.45" /></svg>;

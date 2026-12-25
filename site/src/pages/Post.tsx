@@ -57,7 +57,7 @@ export default function Post() {
             : i % 3 === 1 && <div key={i} className="picture"><AppPicture id={part} playing={playing} about={all[i + 1]} /></div>)}
         </div>
       )}
-      <aside className="post-get on-blue">
+      <aside className="post-get on-brand">
         <div>
           <h2>{released ? "OddPDFs is free and open source" : "OddPDFs is on its way"}</h2>
           <p>{released ? "" : "It is not out yet. It will be free and open source. "}Read, sign, black out, and sort PDFs on your own computer, on Windows, Mac, and Linux.</p>

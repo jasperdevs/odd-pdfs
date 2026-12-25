@@ -37,7 +37,7 @@ export default function Layout() {
     <>
       <button type="button" className="skip" onClick={() => main.current?.focus()}>{t("nav.skip")}</button>
 
-      {/* The home page starts with blue that goes all the way up. */}
+      {/* The home page starts with red that goes all the way up. */}
       <header className={`nav ${pathname === "/" ? "over" : ""} ${scrolled ? "scrolled" : ""}`}>
         <div className="wrap">
           <Brand />

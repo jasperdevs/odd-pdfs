@@ -61,7 +61,7 @@ internal static partial class OpenWith
             [Desktop Entry]
             Type=Application
             Name=OddPDFs
-            Comment=Read, sign, arrange and black out PDFs
+            Comment=Read, sign, arrange, and black out PDFs
             Exec="{quoted}" %F
             Icon={Id}
             Terminal=false

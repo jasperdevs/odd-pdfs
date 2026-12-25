@@ -4,7 +4,8 @@
     python scripts/make-logo.py
 
 The logo is OddSnap's burst with a page in the middle: tapered rays with round ends, round inner corners, one white
-shape on one blue tile. Lengths are in OddSnap's units: the shape lies around 256, 256, and a tile of 1024 pixels
+shape on one red tile. Red is the color of OddPDFs in the Odd family: the shape is always white, and each app has its own
+color. Lengths are in OddSnap's units: the shape lies around 256, 256, and a tile of 1024 pixels
 shows it 1.7236 times as large.
 """
 import math
@@ -14,8 +15,8 @@ from PIL import Image, ImageDraw
 from shapely.geometry import MultiPolygon, Polygon, box
 from shapely.ops import unary_union
 
-BLUE = (11, 47, 184)  # #0B2FB8, and nothing else but white
-SCALE, CORNER = 1.7236 / 1024, 230 / 1024
+RED = (194, 20, 27)  # #C2141B, and nothing else but white
+SCALE, CORNER = 1.7236 / 1024, 232 / 1024
 MIDDLE = 256
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -51,12 +52,12 @@ def page(left, top, right, bottom, fold, gap=0):
     if not gap:
         return round_ends(Polygon([(left, top), (right - fold, top), (right, top + fold), (right, bottom), (left, bottom)]), 10)
     x, y = right - fold - gap, top + fold + gap
-    sheet = round_inside(round_ends(Polygon([(left, top), (x, top), (x, y), (right, y), (right, bottom), (left, bottom)]), 11), 5)
-    corner = round_ends(Polygon([(right - fold, top + 1), (right - 1, top + fold), (right - fold, top + fold)]), 4)
+    sheet = round_inside(round_ends(Polygon([(left, top), (x, top), (x, y), (right, y), (right, bottom), (left, bottom)]), 13), 9)
+    corner = round_ends(Polygon([(right - fold, top - 6), (right + 6, top + fold), (right - fold, top + fold)]), 8)
     return unary_union([sheet, corner])
 
 
-LOGO = burst().difference(page(176, 135, 336, 377, 62, 18))
+LOGO = burst().difference(page(172, 135, 340, 377, 64, 30))
 # Below 40 pixels the folded corner has no room for its gap, so there it is only cut off. At 16 and 20 pixels the edges
 # of the page also lie between two pixels, and the shape is a little fuller.
 SMALL = burst().difference(page(178, 137, 334, 375, 62))
@@ -129,10 +130,10 @@ def picture(shape, size, tile=True, margin=0.0):
     much = 8 if size < 1024 else 4
     whole = size * much
     inner = whole * (1 - 2 * margin)
-    im = Image.new("RGBA", (whole, whole), (*(BLUE if tile else (255, 255, 255)), 0))
+    im = Image.new("RGBA", (whole, whole), (*(RED if tile else (255, 255, 255)), 0))
     if tile:
         edge = whole * margin
-        ImageDraw.Draw(im).rounded_rectangle((edge, edge, whole - edge - 1, whole - edge - 1), inner * CORNER, fill=(*BLUE, 255))
+        ImageDraw.Draw(im).rounded_rectangle((edge, edge, whole - edge - 1, whole - edge - 1), inner * CORNER, fill=(*RED, 255))
     mask = Image.new("L", (whole, whole), 0)
     draw = ImageDraw.Draw(mask)
     place = lambda ring: [((x - MIDDLE) * SCALE * inner + whole / 2, (y - MIDDLE) * SCALE * inner + whole / 2) for x, y in ring.coords]
@@ -158,12 +159,12 @@ def main():
     for folder in (assets / "linux", app, site):
         folder.mkdir(parents=True, exist_ok=True)
     d = path(LOGO)
-    blue = "#0b2fb8"
+    red = "#c2141b"
     move = f'translate(512 512) scale({SCALE * 1024:.4f}) translate(-{MIDDLE} -{MIDDLE})'
-    write(assets / "oddpdfs-square.svg", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="{blue}"/><path fill="#fff" fill-rule="evenodd" transform="{move}" d="{d}"/></svg>\n')
+    write(assets / "oddpdfs-square.svg", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="232" fill="{red}"/><path fill="#fff" fill-rule="evenodd" transform="{move}" d="{d}"/></svg>\n')
     mark = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 16 480 480"><path fill="#fff" fill-rule="evenodd" d="{d}"/></svg>\n'
     write(assets / "oddpdfs-mark.svg", mark)
-    for name, color in (("white", "#fff"), ("blue", blue)):
+    for name, color in (("white", "#fff"), ("red", red)):
         write(assets / f"oddpdfs-name-{name}.svg", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{NAME_BOX}" fill="{color}" fill-rule="evenodd"><path transform="{O}" d="{d}"/><path d="{NAME}"/></svg>\n')
     picture(LOGO, 1024).save(assets / "oddpdfs-square.png", optimize=True)
     # Apple's icons keep a margin of 100 of 1024 pixels around them.
@@ -179,9 +180,9 @@ def main():
         icons[-1].save(file, sizes=[icon.size for icon in icons], append_images=icons[:-1])
 
     write(site / "logo.svg", mark)
-    write(site / "burst.svg", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-40 -40 592 592"><path fill="#1b44d2" fill-rule="evenodd" transform="rotate(-14 256 256)" d="{d}"/></svg>\n')
+    write(site / "burst.svg", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-40 -40 592 592"><path fill="#d6302e" fill-rule="evenodd" transform="rotate(-14 256 256)" d="{d}"/></svg>\n')
     outline = path(Polygon(polygons(LOGO)[0].exterior))
-    write(site / "ring.svg", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="none" stroke="#3a63f0" stroke-width="22" stroke-linejoin="round" d="{outline}"/></svg>\n')
+    write(site / "ring.svg", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="none" stroke="#f1564d" stroke-width="22" stroke-linejoin="round" d="{outline}"/></svg>\n')
     picture(LOGO, 1024).save(site / "oddpdfs-square.png", optimize=True)
     for size in (192, 512):
         picture(LOGO, size).save(site / f"icon-{size}.png", optimize=True)

@@ -8,7 +8,7 @@ export const Name = () => (
   </svg>
 );
 
-/** A page that goes off like a flash, in the color of the text around it. */
+/** The logo alone, in the color of the text around it. */
 export default function Logo() {
   return (
     <svg className="logo" viewBox="16 16 480 480" fill="currentColor" aria-hidden="true">
