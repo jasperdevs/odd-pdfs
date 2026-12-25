@@ -24,7 +24,6 @@ namespace OddPdfs.UI;
 internal sealed partial class MainWindow : Window
 {
     private readonly TabStrip _tabs = new() { VerticalAlignment = VerticalAlignment.Stretch };
-    private readonly StartPage _start = new();
     private readonly Border _bar = new();
     private readonly Grid _files = new();
     private readonly Grid _layout = new();
@@ -33,11 +32,14 @@ internal sealed partial class MainWindow : Window
     private readonly double _buttonsLeft;
     private readonly List<FileView> _views = [];
     private readonly ToolButton _update;
-    private bool _isClosing, _mayClose;
+    private StartPage? _start;
+    private bool _isClosing, _mayClose, _waitsForFiles;
     private int _opening;
 
-    public MainWindow()
+    /// <param name="opensFiles">Files are opened next, so there is no need for the page that shows without one.</param>
+    public MainWindow(bool opensFiles = false)
     {
+        _waitsForFiles = opensFiles;
         var now = SettingsStore.Now;
         Title = AppIdentity.Name;
         MinWidth = 560;
@@ -60,7 +62,6 @@ internal sealed partial class MainWindow : Window
         BuildBar();
         _head.Child = new StackPanel { Children = { _top, _bar } };
         _head.VerticalAlignment = VerticalAlignment.Top;
-        _files.Children.Add(_start);
         _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         _layout.RowDefinitions.Add(new RowDefinition());
         if (TitleBar.SideReachesTop)
@@ -83,10 +84,6 @@ internal sealed partial class MainWindow : Window
             Select(current is null ? -1 : _views.IndexOf(current));
         };
         _tabs.MenuWanted += ShowTabMenu;
-        _start.OpenWanted += ChooseFiles;
-        _start.FileChosen += path => _ = OpenAsync([path]);
-        _start.MergeWanted += () => MergeDialog.Open(this);
-        _start.PicturesWanted += ChoosePictures;
 
         AllowDrop = true;
         DragOver += (_, e) =>
@@ -96,12 +93,12 @@ internal sealed partial class MainWindow : Window
             e.Handled = true;
             bool fits = Dropping.FilesOf(e.Data).Length > 0;
             e.Effects = fits ? DragDropEffects.Copy : DragDropEffects.None;
-            _start.ShowDrop(fits);
+            _start?.ShowDrop(fits);
         };
-        DragLeave += (_, _) => _start.ShowDrop(false);
+        DragLeave += (_, _) => _start?.ShowDrop(false);
         Drop += (_, e) =>
         {
-            _start.ShowDrop(false);
+            _start?.ShowDrop(false);
             if (e.Handled)
                 return;
             e.Handled = true;
@@ -135,6 +132,25 @@ internal sealed partial class MainWindow : Window
         Update();
     }
 
+    /// <summary>The page that shows without a file is made when it is needed for the first time.</summary>
+    private void ShowStart(bool shows)
+    {
+        if (shows && _start is null && !_waitsForFiles)
+        {
+            _start = new StartPage();
+            _start.OpenWanted += ChooseFiles;
+            _start.FileChosen += path => _ = OpenAsync([path]);
+            _start.MergeWanted += () => MergeDialog.Open(this);
+            _start.PicturesWanted += ChoosePictures;
+            LocalizationService.ApplyTo(_start);
+            _files.Children.Insert(0, _start);
+            PlaceBelowHead();
+        }
+
+        if (_start is not null)
+            _start.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     // Where the panel goes up to the top, the tabs and the toolbar are beside it
 
     private void PlaceBelowHead()
@@ -142,7 +158,8 @@ internal sealed partial class MainWindow : Window
         if (!TitleBar.SideReachesTop)
             return;
         double height = _head.ActualHeight;
-        _start.Margin = new Thickness(0, height, 0, 0);
+        if (_start is not null)
+            _start.Margin = new Thickness(0, height, 0, 0);
         foreach (var view in _views)
             view.Head = height;
     }
@@ -221,6 +238,7 @@ internal sealed partial class MainWindow : Window
         finally
         {
             _opening--;
+            _waitsForFiles = false;
             Update();
         }
 
@@ -318,7 +336,7 @@ internal sealed partial class MainWindow : Window
             }
             else
             {
-                _start.Refresh();
+                _start?.Refresh();
             }
 
             FitHead();

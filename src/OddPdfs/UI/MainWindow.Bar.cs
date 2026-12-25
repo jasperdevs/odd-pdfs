@@ -150,7 +150,7 @@ internal sealed partial class MainWindow
         ShowTabs();
         var view = Current;
         Title = view is null ? AppIdentity.Name : view.File.Title + " - " + AppIdentity.Name;
-        _start.Visibility = view is null ? Visibility.Visible : Visibility.Collapsed;
+        ShowStart(view is null);
         _bar.Visibility = view is null ? Visibility.Collapsed : Visibility.Visible;
         Cursor = _opening > 0 ? Cursors.Wait : null;
         if (view is null)

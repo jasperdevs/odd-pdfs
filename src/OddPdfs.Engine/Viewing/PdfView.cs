@@ -30,6 +30,9 @@ public sealed unsafe class PdfView : IDisposable
     private readonly Dictionary<int, PageShape> _shapes = [];
     private const int PagesToKeep = 6;
 
+    /// <summary>Loads the library that draws, so that the first file does not wait for it.</summary>
+    public static void Warm() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Pdfium).TypeHandle);
+
     public int PageCount { get; }
     public bool IsLocked { get; }
     public Rights Rights { get; }

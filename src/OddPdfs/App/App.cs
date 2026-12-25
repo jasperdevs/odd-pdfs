@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using OddPdfs;
+using OddPdfs.Engine.Viewing;
 using OddPdfs.Services;
 using OddPdfs.UI;
 using OddSnap.Services;
@@ -36,6 +37,8 @@ public partial class App : Application
         // Before anything is drawn: when the app runs already, this one only hands over its files.
         if (!OneInstance.Start([.. _arguments.Select(Full)], files => Current?.Dispatcher.BeginInvoke(() => (Current as App)?.OpenFiles(files))))
             return;
+        // While the window is made, so that the first page does not wait for it.
+        _ = Task.Run(PdfView.Warm);
         PrepareSystem();
         var app = new App();
         app.InitializeComponent();
@@ -122,7 +125,7 @@ public partial class App : Application
             new SetupWindow().ShowDialog();
 
         SelfCheck.Mark("look");
-        _window = new OddPdfs.UI.MainWindow();
+        _window = new OddPdfs.UI.MainWindow(opensFiles: _arguments.Length > 0 || settings.ReopenFiles && !ChecksItself && settings.OpenFiles.Count > 0);
         SelfCheck.Mark("window");
         _window.Closed += (_, _) => Shutdown();
         _window.Show();
