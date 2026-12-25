@@ -149,7 +149,9 @@ public sealed record PageText(string Text, RectD[] Areas)
     }
 
     /// <summary>The words of the page and where they are, for writing them again.</summary>
-    public IEnumerable<(string Text, RectD Area)> Words()
+    public IEnumerable<(string Text, RectD Area)> Words() => WordPlaces().Select(word => (Text.Substring(word.Start, word.Length), word.Area));
+
+    internal IEnumerable<(int Start, int Length, RectD Area)> WordPlaces()
     {
         int start = -1;
         RectD area = default;
@@ -159,7 +161,7 @@ public sealed record PageText(string Text, RectD[] Areas)
                 || start >= 0 && Math.Abs(Areas[i].Middle.Y - area.Middle.Y) > area.Height;
             if (ends && start >= 0)
             {
-                yield return (Text[start..i], area);
+                yield return (start, i - start, area);
                 start = -1;
             }
 

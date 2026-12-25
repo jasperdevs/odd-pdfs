@@ -81,25 +81,43 @@ public static class Fields
             Has(1), Has(13), Has(14), Has(19), Has(22), Has(25), (int)PdfValues.Number(Inherit(get, widget, "MaxLen")), FontOf(get, widget, form).Size, options);
     }
 
+    /// <summary>Whether the form says that the pictures of its fields may be old, and that whoever shows it has to make them.</summary>
+    internal static bool NeedsPictures(PdfFile.Edit edit) => edit.Dict(edit.Catalog.Get("AcroForm")) is { } form && edit.Get(form.Get("NeedAppearances")) is true;
+
+    /// <summary>Whether something is written or chosen here.</summary>
+    internal static bool HasValue(PdfFile.Edit edit, PdfDict widget) => Inherit(edit.Get, widget, "V") switch
+    {
+        PdfString text => text.Bytes.Length > 0,
+        PdfName name => name.Value != "Off",
+        PdfArray many => many.Count > 0,
+        PdfStream => true,
+        _ => false
+    };
+
     /// <summary>Gives a place the picture of what is written in it, when the program that filled it in did not.</summary>
-    /// <returns>Whether it has something to show.</returns>
+    /// <returns>Whether it was made.</returns>
     internal static bool Draw(PdfFile.Edit edit, PdfRef reference)
     {
         if (edit.Dict(edit.Catalog.Get("AcroForm")) is null || edit.Dict(reference) is not { } widget)
             return false;
         var form = edit.ChangeIn<PdfDict>(edit.Catalog, "AcroForm");
-        if (Describe(edit.Get, edit.Text, reference, widget, form, 0, default) is not { Value.Length: > 0 } place)
+        if (Describe(edit.Get, edit.Text, reference, widget, form, 0, default) is not { } place)
             return false;
+        bool hasPicture = edit.Dict(widget.Get("AP"))?.Get("N") is { } normal && edit.Get(normal) is not null;
         switch (place.Kind)
         {
-            case FieldKind.CheckBox or FieldKind.Radio:
-                if (place.Value == "Off")
-                    return false;
-                DrawCheck(edit, edit.ChangeDict(reference), place.Value, place.Kind == FieldKind.Radio);
-                edit.ChangeDict(reference)["AS"] = new PdfName(place.Value);
-                return true;
             case FieldKind.Text or FieldKind.List or FieldKind.Combo:
                 DrawText(edit, edit.ChangeDict(reference), form, place, Shown(place, place.Value));
+                return true;
+            // Their pictures do not depend on what is written.
+            case var _ when hasPicture:
+                return false;
+            case FieldKind.CheckBox or FieldKind.Radio:
+                DrawCheck(edit, edit.ChangeDict(reference), place.Value == "Off" ? place.On : place.Value, place.Kind == FieldKind.Radio);
+                edit.ChangeDict(reference)["AS"] = new PdfName(place.Value);
+                return true;
+            case FieldKind.Button:
+                DrawText(edit, edit.ChangeDict(reference), form, place, edit.Text(edit.Dict(widget.Get("MK"))?.Get("CA")) ?? "");
                 return true;
             default:
                 return false;
@@ -214,17 +232,13 @@ public static class Fields
         int turned = ((int)PdfValues.Number(edit.Get(about?.Get("R"))) % 360 + 360) % 360;
         var (width, height) = turned % 180 == 0 ? (rect.Width, rect.Height) : (rect.Height, rect.Width);
         var (fontName, size, color) = FontOf(edit.Get, widget, form);
-        double border = PdfValues.Number(edit.Get(edit.Dict(widget.Get("BS"))?.Get("W")), about?.ContainsKey("BC") == true ? 1 : 0), margin = Math.Max(2, border * 2);
-        int align = (int)PdfValues.Number(Inherit(edit.Get, widget, "Q"));
+        var (frame, border) = Frame(edit, widget, width, height);
+        double margin = Math.Max(2, border * 2);
+        int align = place.Kind == FieldKind.Button ? 1 : (int)PdfValues.Number(Inherit(edit.Get, widget, "Q"));
         if (place.IsPassword)
             text = new string('*', text.Length);
 
-        var content = new StringBuilder();
-        // What the field looks like when it is empty.
-        if (ColorOf(edit.Array(about?.Get("BG")), false) is { } fill)
-            content.Append(CultureInfo.InvariantCulture, $"{fill} 0 0 {N(width)} {N(height)} re f\n");
-        if (ColorOf(edit.Array(about?.Get("BC")), true) is { } line && border > 0)
-            content.Append(CultureInfo.InvariantCulture, $"{line} {N(border)} w {N(border / 2)} {N(border / 2)} {N(width - border)} {N(height - border)} re S\n");
+        var content = new StringBuilder(frame);
         content.Append(CultureInfo.InvariantCulture, $"/Tx BMC\nq {N(border)} {N(border)} {N(Math.Max(0, width - border * 2))} {N(Math.Max(0, height - border * 2))} re W n\n");
 
         double room = Math.Max(1, width - margin * 2);
@@ -287,6 +301,19 @@ public static class Fields
             form["NeedAppearances"] = true;
     }
 
+    /// <summary>What a field looks like when it is empty.</summary>
+    private static (string Content, double Border) Frame(PdfFile.Edit edit, PdfDict widget, double width, double height)
+    {
+        var about = edit.Dict(widget.Get("MK"));
+        double border = PdfValues.Number(edit.Get(edit.Dict(widget.Get("BS"))?.Get("W")), about?.ContainsKey("BC") == true ? 1 : 0);
+        var content = new StringBuilder();
+        if (ColorOf(edit.Array(about?.Get("BG")), false) is { } fill)
+            content.Append(CultureInfo.InvariantCulture, $"{fill} 0 0 {N(width)} {N(height)} re f\n");
+        if (ColorOf(edit.Array(about?.Get("BC")), true) is { } line && border > 0)
+            content.Append(CultureInfo.InvariantCulture, $"{line} {N(border)} w {N(border / 2)} {N(border / 2)} {N(width - border)} {N(height - border)} re S\n");
+        return (content.ToString(), border);
+    }
+
     internal static PdfArray Turned(int degrees, double width, double height) => degrees switch
     {
         90 => PdfArray.Numbers(0, 1, -1, 0, height, 0),
@@ -347,11 +374,12 @@ public static class Fields
     {
         var rect = Rect(edit.Array(widget.Get("Rect")));
         double w = rect.Width, h = rect.Height, s = Math.Min(w, h);
+        var (frame, _) = Frame(edit, widget, w, h);
         string mark = round
             ? Shapes.Oval(w / 2 - s / 4, h / 2 - s / 4, s / 2, s / 2) + " f"
             : string.Create(CultureInfo.InvariantCulture, $"{N(s / 9)} w 1 J 1 j {N(w / 2 - s * 0.28)} {N(h / 2)} m {N(w / 2 - s * 0.08)} {N(h / 2 - s * 0.22)} l {N(w / 2 + s * 0.3)} {N(h / 2 + s * 0.25)} l S");
         PdfRef Form(string content) => edit.Add(PdfStream.Packed(Encoding.ASCII.GetBytes(content), new PdfDict { ["Type"] = new PdfName("XObject"), ["Subtype"] = new PdfName("Form"), ["BBox"] = PdfArray.Numbers(0, 0, w, h), ["Resources"] = new PdfDict() }));
-        widget["AP"] = new PdfDict { ["N"] = new PdfDict { [on] = Form("q 0 g 0 G " + mark + " Q"), ["Off"] = Form("") } };
+        widget["AP"] = new PdfDict { ["N"] = new PdfDict { [on] = Form($"q {frame} Q q 0 g 0 G {mark} Q"), ["Off"] = Form($"q {frame} Q") } };
     }
 
     internal static string? ColorOf(PdfArray? color, bool line)

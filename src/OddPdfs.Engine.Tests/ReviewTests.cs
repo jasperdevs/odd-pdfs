@@ -306,4 +306,309 @@ public sealed class ReviewTests : IDisposable
             File.SetAttributes(path, FileAttributes.Normal);
         }
     }
+
+    // The second look
+
+    private const string Text1 = "BT /F1 20 Tf 40 200 Td (First page) Tj ET";
+
+    private static string Everything(PdfDocument document)
+    {
+        var all = Samples.Everything(document.Bytes());
+        return Encoding.Latin1.GetString(all) + Encoding.BigEndianUnicode.GetString(all);
+    }
+
+    private static IReadOnlyList<int> Black(PdfDocument document, string text, int page = 0)
+    {
+        var words = document.View.GetText(page);
+        var (start, length) = words.Find(text)[0];
+        return document.BlackOut("Black out", new Dictionary<int, IReadOnlyList<RectD>> { [page] = words.LinesOf(start, length) });
+    }
+
+    /// <summary>Two pages with one list of what they draw with, in which only the first one uses the part with the name.</summary>
+    [Theory]
+    [InlineData("", "/Resources 8 0 R")]
+    [InlineData("/Resources 8 0 R", "")]
+    public void NoOtherPageKeepsWhatWasBlackedOut(string above, string own)
+    {
+        using var document = Samples.Open(Samples.Pdf(
+        [
+            "<</Type/Catalog/Pages 2 0 R>>",
+            $"<</Type/Pages/Count 2/Kids[4 0 R 6 0 R]/MediaBox[0 0 400 300]{above}>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+            $"<</Type/Page/Parent 2 0 R/Contents 5 0 R{own}>>",
+            Samples.Stream(Text1 + " q 1 0 0 1 40 100 cm /Secret Do Q q 50 0 0 50 300 100 cm /Photo Do Q"),
+            $"<</Type/Page/Parent 2 0 R/Contents 7 0 R{own}>>",
+            Samples.Stream("BT /F1 20 Tf 40 200 Td (Second page) Tj ET /Outer Do"),
+            "<</Font<</F1 3 0 R>>/XObject<</Secret 9 0 R/Photo 10 0 R/Outer 11 0 R/Inner#20one 12 0 R>>>>",
+            Samples.Stream($"BT /F1 20 Tf 0 0 Td ({Name}) Tj ET", "/Type/XObject/Subtype/Form/BBox[0 0 300 30]/Resources<</Font<</F1 3 0 R>>>>"),
+            Samples.Stream("PHOTOPHOTOPHOTO!", "/Type/XObject/Subtype/Image/Width 4/Height 4/BitsPerComponent 8/ColorSpace/DeviceGray"),
+            // Has a list, but not all that it uses: the rest comes from the page.
+            Samples.Stream("/Inner#20one Do", "/Type/XObject/Subtype/Form/BBox[0 0 400 300]/Resources<</Font<</F1 3 0 R>>>>"),
+            Samples.Stream("1 0 0 rg 300 20 60 60 re f", "/Type/XObject/Subtype/Form/BBox[0 0 400 300]")
+        ]));
+        Assert.Empty(Black(document, Name));
+        using var after = Samples.Open(document.Bytes());
+        var all = Everything(after);
+        Assert.DoesNotContain("Quackenbush", all);
+        Assert.DoesNotContain("PHOTOPHOTO", all);
+        Assert.Contains("Second page", after.TextOf(1));
+        Assert.True(after.InkIn(1, new RectD(305, 225, 355, 275)) > 1000);
+    }
+
+    [Fact]
+    public void ABlackedOutNameIsFoundHoweverItIsWritten()
+    {
+        string[] titles = ["Zebulon-Quackenbush", "ZEBULONQUACKENBUSH", "Zebulon Quacken\u00ADbush", "Zebu\u200Blon", "Ze\u0301bulon Quackenbush"];
+        using var document = Samples.Open(Samples.Pages([$"Tenant {Name} pays", "Second"], "/Outlines 8 0 R/AcroForm<</Fields[14 0 R 15 0 R]>>",
+        [
+            "<</Type/Outlines/First 9 0 R/Last 13 0 R/Count 5>>",
+            .. titles.Select((title, i) => $"<</Title<FEFF{Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(title))}>/Parent 8 0 R{(i > 0 ? $"/Prev {8 + i} 0 R" : "")}{(i < 4 ? $"/Next {10 + i} 0 R" : "")}/Dest[6 0 R/Fit]>>"),
+            $"<</Type/Annot/Subtype/Widget/FT/Btn/Ff 65536/T(mail)/F 4/Rect[40 40 90 60]/MK<</CA(Mail {Name})>>/AP<</N 16 0 R>>>>",
+            "<</Type/Annot/Subtype/Widget/FT/Btn/Ff 32768/T(who)/F 4/Rect[140 40 160 60]/V/Zebulon#20Quackenbush/AS/Zebulon#20Quackenbush/AP<</N<</Zebulon#20Quackenbush 16 0 R/Off 17 0 R>>>>>>",
+            Samples.Stream("1 0 0 rg 0 0 20 20 re f", "/Type/XObject/Subtype/Form/BBox[0 0 20 20]"),
+            Samples.Stream("", "/Type/XObject/Subtype/Form/BBox[0 0 20 20]")
+        ]));
+        document.Change("Add", edit =>
+        {
+            var page = edit.ChangeDict(document.PageList[1]);
+            page["Annots"] = PdfArray.Of(new PdfRef(14), new PdfRef(15));
+            page["Contents"] = PdfArray.Of(page.Get("Contents"), edit.Add(new PdfStream([], Encoding.ASCII.GetBytes($"/Figure <</Alt (Photo of {Name})/MCID 3>> BDC 1 0 0 rg 300 20 60 60 re f EMC"))));
+        });
+        Assert.Empty(Black(document, Name));
+        using var after = Samples.Open(document.Bytes());
+        var all = Everything(after);
+        foreach (var word in (string[])["Zebulon", "Quacken", "ZEBULON", "bush"])
+            Assert.DoesNotContain(word, all);
+        Assert.Contains("/MCID 3", all);
+        // Everything still works as before.
+        Assert.True(after.InkIn(1, new RectD(305, 225, 355, 275)) > 1000);
+        var chosen = after.GetFields().Single(field => field.Kind == FieldKind.Radio);
+        Assert.True(chosen.IsOn);
+        Assert.NotEqual("Off", chosen.Value);
+        Assert.True(after.InkIn(1, chosen.Area) > 100);
+    }
+
+    [Theory]
+    [InlineData("Name: Zebulon Quackenbush born in Ohio", "of Zebulon Quackenbush", true)]
+    [InlineData("Zebulon Quackenbush", "Mr. Quackenbush says", true)]
+    [InlineData("Card 4111 1111 1111 1234", "4111-1111-1111-1234", true)]
+    [InlineData("The tenant pays the rent on time", "The tenant and the rent", false)]
+    [InlineData("the notice period of three months applies here", "a notice period of three months applies too", true)]
+    [InlineData("Ann", "Annual", false)]
+    public void SaysWhenAPartOfItCanStillBeRead(string gone, string elsewhere, bool isTold)
+    {
+        using var document = Samples.Open(Samples.Pages(gone, elsewhere));
+        Assert.Equal(isTold ? [1] : [], document.BlackOut("Black out", new Dictionary<int, IReadOnlyList<RectD>> { [0] = [new RectD(0, 0, 400, 300)] }));
+    }
+
+    [Fact]
+    public void LooksAtStampsToo()
+    {
+        using var document = Samples.Open(Samples.Pages(Name, "Second"));
+        document.Change("Stamp", edit =>
+        {
+            var look = edit.Add(new PdfStream(new PdfDict { ["Type"] = new PdfName("XObject"), ["Subtype"] = new PdfName("Form"), ["BBox"] = PdfArray.Numbers(0, 0, 300, 30), ["Resources"] = new PdfDict { ["Font"] = new PdfDict { ["F1"] = new PdfRef(3) } } }, Encoding.ASCII.GetBytes($"BT /F1 14 Tf 0 5 Td (Seen by {Name}) Tj ET")));
+            Notes.AddTo(edit, document.PageList[1], edit.Add(new PdfDict { ["Type"] = new PdfName("Annot"), ["Subtype"] = new PdfName("Stamp"), ["F"] = 4L, ["Contents"] = PdfString.Text("a stamp"), ["Rect"] = PdfArray.Numbers(40, 40, 340, 70), ["AP"] = new PdfDict { ["N"] = look } }));
+        });
+        Assert.Equal([1], Black(document, Name));
+    }
+
+    [Fact]
+    public void AWordOverTwoLinesIsOneWord()
+    {
+        using var document = Samples.Open(Samples.Pdf(
+        [
+            "<</Type/Catalog/Pages 2 0 R/Outlines 6 0 R>>",
+            "<</Type/Pages/Count 1/Kids[4 0 R]/MediaBox[0 0 400 300]>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+            "<</Type/Page/Parent 2 0 R/Contents 5 0 R/Resources<</Font<</F1 3 0 R>>>>>>",
+            Samples.Stream("BT /F1 14 Tf 72 200 Td (Mr Quacken-) Tj 0 -20 Td (bush pays) Tj ET"),
+            "<</Type/Outlines/First 7 0 R/Last 7 0 R/Count 1>>",
+            "<</Title(About Quackenbush)/Parent 6 0 R/Dest[4 0 R/Fit]>>"
+        ]));
+        Assert.Empty(Black(document, "Quackenbush"));
+        Assert.DoesNotContain("Quackenbush", Everything(document));
+        Assert.Contains("pays", document.TextOf(0));
+    }
+
+    /// <summary>The end of a line that goes up the page.</summary>
+    [Fact]
+    public void SidewaysTextIsBlackedOutToo()
+    {
+        using var document = Samples.Open(Samples.Pdf(
+        [
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Count 1/Kids[4 0 R]/MediaBox[0 0 400 300]>>",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+            "<</Type/Page/Parent 2 0 R/Contents 5 0 R/Resources<</Font<</F1 3 0 R>>>>>>",
+            Samples.Stream("BT /F1 12 Tf 0 1 -1 0 100 20 Tm (ACCOUNT-DE89370400440532013000-SECRET) Tj ET BT /F1 12 Tf 200 100 Td (Other) Tj ET")
+        ]));
+        var text = document.View.GetText(0);
+        var last = text.Areas[text.Text.IndexOf("SECRET", StringComparison.Ordinal) + 3];
+        document.BlackOut("Black out", new Dictionary<int, IReadOnlyList<RectD>> { [0] = [new RectD(last.Left - 5, last.Top, last.Right + 5, last.Bottom)] });
+        Assert.DoesNotContain("SECRET", document.TextOf(0));
+        Assert.Contains("Other", document.TextOf(0));
+    }
+
+    [Fact]
+    public void LinksThatSayNothingStay()
+    {
+        using var document = Samples.Open(Samples.Pages(Name));
+        document.Change("Links", edit =>
+        {
+            foreach (var (address, left) in ((string, double)[])[("https://example.org/keep", 40), ("https://example.org/?who=zebulon%20quackenbush", 200)])
+                Notes.AddTo(edit, document.PageList[0], edit.Add(new PdfDict { ["Type"] = new PdfName("Annot"), ["Subtype"] = new PdfName("Link"), ["Rect"] = PdfArray.Numbers(left, 20, left + 50, 40), ["A"] = new PdfDict { ["S"] = new PdfName("URI"), ["URI"] = PdfString.Text(address) } }));
+        });
+        Black(document, Name);
+        Assert.Equal("https://example.org/keep", Assert.Single(document.View.GetLinks(0), link => link.Address is not null).Address);
+        Assert.DoesNotContain("quackenbush", Everything(document), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void WordsThatOnlyShowWhenANoteIsOpenedAreNotLost()
+    {
+        using var document = Samples.Open(Samples.Pages("Text"));
+        document.Change("Notes", edit =>
+        {
+            var page = document.PageList[0];
+            var shape = document.View.GetShape(0);
+            Notes.Mark(edit, page, shape, NoteKind.Highlight, [new RectD(40, 80, 90, 105)], new Ink(255, 255, 0), "Change this sum");
+            Notes.Mark(edit, page, shape, NoteKind.Highlight, [new RectD(140, 80, 190, 105)], new Ink(255, 255, 0));
+            edit.Catalog["AcroForm"] = new PdfDict { ["Fields"] = PdfArray.Of(Hidden(edit, page, "code", "4711"), Hidden(edit, page, "nothing", "")) };
+        });
+        document.Change("Fix", edit => Notes.Flatten(edit, document.PageList[0]));
+        using var after = Samples.Open(document.Bytes());
+        Assert.Equal("Change this sum", Assert.Single(after.GetNotes(0)).Text);
+        var all = Everything(after);
+        Assert.Contains("(4711)", all);
+        Assert.DoesNotContain("(nothing)", all);
+
+        static PdfRef Hidden(PdfFile.Edit edit, PdfRef page, string name, string value)
+        {
+            var made = edit.Add(new PdfDict { ["Type"] = new PdfName("Annot"), ["Subtype"] = new PdfName("Widget"), ["FT"] = new PdfName("Tx"), ["T"] = PdfString.Text(name), ["V"] = PdfString.Text(value), ["F"] = 2L, ["Rect"] = PdfArray.Numbers(0, 0, 9, 9) });
+            Notes.AddTo(edit, page, made);
+            return made;
+        }
+    }
+
+    [Fact]
+    public void AnOldPictureOfAFieldIsMadeAgain()
+    {
+        using var document = Samples.Open(Samples.Pages(["Text"], "/AcroForm<</Fields[6 0 R 7 0 R]/NeedAppearances true>>",
+            "<</Type/Annot/Subtype/Widget/FT/Tx/T(a)/V(New value)/DA(/Helv 12 Tf 0 g)/F 4/Rect[40 40 200 60]/AP<</N 8 0 R>>>>",
+            "<</Type/Annot/Subtype/Widget/FT/Tx/T(b)/F 4/Rect[40 100 200 130]/MK<</BG[1 0 0]>>>>",
+            Samples.Stream("BT /F1 12 Tf 2 5 Td (Old value) Tj ET", "/Type/XObject/Subtype/Form/BBox[0 0 160 20]/Resources<</Font<</F1 3 0 R>>>>")));
+        document.Change("Fix", edit =>
+        {
+            edit.ChangeDict(document.PageList[0])["Annots"] = PdfArray.Of(new PdfRef(6), new PdfRef(7));
+            Notes.Flatten(edit, document.PageList[0]);
+        });
+        Assert.Contains("New value", document.TextOf(0));
+        Assert.DoesNotContain("Old value", document.TextOf(0));
+        Assert.True(document.InkIn(0, new RectD(45, 175, 195, 195)) > 1000);
+    }
+
+    [Theory]
+    [InlineData("<</Type/Annot/Subtype/Square/IC[0 0 1]/C[1 0 0]/Rect[100 100 200 200]>>")]
+    [InlineData("<</Type/Annot/Subtype/Circle/IC[0 0 1]/Rect[100 100 200 200]>>")]
+    [InlineData("<</Type/Annot/Subtype/Polygon/IC[0 0 1]/Vertices[100 100 200 100 200 200 100 200]/Rect[100 100 200 200]>>")]
+    [InlineData("<</Type/Annot/Subtype/FreeText/C[0 0 1]/DA(/Helv 9 Tf 1 g)/Contents(Hi)/Rect[100 100 200 200]>>")]
+    public void WhatIsFilledStaysFilled(string note)
+    {
+        using var document = Samples.Open(Samples.Pages(["Text"], "", note));
+        document.Change("Fix", edit =>
+        {
+            edit.ChangeDict(document.PageList[0])["Annots"] = PdfArray.Of(new PdfRef(6));
+            Notes.Flatten(edit, document.PageList[0]);
+        });
+        var picture = document.View.DrawPage(0, 1);
+        var middle = picture.Pixels.AsSpan((160 * picture.Width + 150) * 4, 3).ToArray();
+        Assert.True(middle.Max() > 200 && middle.Min() < 50, string.Join(' ', middle));
+        Assert.Empty(document.GetNotes(0));
+    }
+
+    /// <summary>A lock can be for the attachments alone, or for everything but them.</summary>
+    [Theory]
+    [InlineData("Identity", "StdCF")]
+    [InlineData("StdCF", "Identity")]
+    public void AttachmentsCanHaveALockOfTheirOwn(string others, string files)
+    {
+        var lockOf = new Encryption("open", "owner").Dict;
+        lockOf["StmF"] = lockOf["StrF"] = new PdfName(others);
+        lockOf["EFF"] = new PdfName(files);
+        var opened = Encryption.Open(lockOf, [], "open")!.For(7);
+        var attachment = new PdfDict { ["Type"] = new PdfName("EmbeddedFile") };
+        byte[] data = [1, 2, 3, 4];
+        Assert.Equal(files == "Identity", opened.Encrypt(data, attachment).AsSpan().SequenceEqual(data));
+        Assert.Equal(others == "Identity", opened.Encrypt(data, new PdfDict()).AsSpan().SequenceEqual(data));
+        Assert.Equal(data, opened.Decrypt(opened.Encrypt(data, attachment), attachment));
+    }
+
+    /// <summary>Parts without a list of their own, and letters that are drawings made of letters.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NobodyWaitsForeverForAPage(bool isFont)
+    {
+        const int depth = 12;
+        var objects = new List<string>
+        {
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Count 1/Kids[3 0 R]/MediaBox[0 0 400 300]>>",
+            isFont ? "<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</T 5 0 R>>>>>>"
+                : $"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</XObject<<{string.Concat(Enumerable.Range(0, depth).Select(i => $"/F{i} {5 + i} 0 R"))}>>>>>>",
+            Samples.Stream(isFont ? "BT /T 1 Tf (a) Tj ET" : "/F0 Do")
+        };
+        for (int i = 0; i < depth; i++)
+        {
+            bool isLast = i == depth - 1;
+            if (!isFont)
+            {
+                objects.Add(Samples.Stream(isLast ? "0 0 1 1 re f" : string.Concat(Enumerable.Repeat($"/F{i + 1} Do ", 10)), "/Type/XObject/Subtype/Form/BBox[0 0 400 300]"));
+                continue;
+            }
+
+            objects.Add($"<</Type/Font/Subtype/Type3/FontBBox[0 0 1 1]/FontMatrix[1 0 0 1 0 0]/FirstChar 97/LastChar 97/Widths[1]/Encoding<</Differences[97/a]>>/CharProcs<</a {6 + i * 2} 0 R>>/Resources<<{(isLast ? "" : $"/Font<</T {7 + i * 2} 0 R>>")}>>>>");
+            objects.Add(Samples.Stream(isLast ? "1 0 d0 0 0 1 1 re f" : i % 2 == 0 ? "1 0 d0 BT /T 1 Tf (\\141aaaaaaaaa) Tj ET" : "1 0 d0 BT /T 1 Tf <61616161616161616161> Tj ET"));
+        }
+
+        using var document = Samples.Open(Samples.Pdf(objects));
+        Assert.Throws<PdfFormatException>(() => document.View.DrawPage(0, 1));
+    }
+
+    [Fact]
+    public void AttachmentsComeAlongWhenFilesAreJoined()
+    {
+        var file = Samples.Pages(["Text"], "/Names<</EmbeddedFiles<</Names[(a.txt)6 0 R]>>>>", "<</Type/Filespec/F(a.txt)/EF<</F 7 0 R>>>>", Samples.Stream("attached words", "/Type/EmbeddedFile"));
+        using var one = Samples.Open(file);
+        using var both = PdfDocument.Create((edit, pages) =>
+        {
+            pages.AddRange(Pages.Import(edit, one.Copy(), [0]));
+            pages.AddRange(Pages.Import(edit, one.Copy(), [0]));
+        });
+        var names = both.File.Array(both.File.Dict(both.File.Dict(both.File.Catalog.Get("Names"))!.Get("EmbeddedFiles"))!.Get("Names"))!;
+        Assert.Equal(["a 2.txt", "a.txt"], names.Where((_, i) => i % 2 == 0).Select(both.File.Text));
+        Assert.Equal("attached words", both.File.Text(both.File.Dict(both.File.Dict(names[1])!.Get("EF"))!.Get("F")));
+    }
+
+    /// <summary>One page of many that share a list is not as large as all of them.</summary>
+    [Fact]
+    public void APageTakesOnlyWhatItUses()
+    {
+        using var document = Samples.Open(Samples.Pdf(
+        [
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Count 2/Kids[3 0 R 4 0 R]/MediaBox[0 0 400 300]/Resources<</XObject<</One 7 0 R/Two 8 0 R>>>>>>",
+            "<</Type/Page/Parent 2 0 R/Contents 5 0 R>>",
+            "<</Type/Page/Parent 2 0 R/Contents 6 0 R>>",
+            Samples.Stream("/One Do"),
+            Samples.Stream("/Two Do"),
+            Samples.Stream("1 0 0 rg 0 0 11 11 re f", "/Type/XObject/Subtype/Form/BBox[0 0 400 300]"),
+            Samples.Stream("0 0 1 rg 0 0 22 22 re f", "/Type/XObject/Subtype/Form/BBox[0 0 400 300]")
+        ]));
+        using var part = PdfDocument.Create((edit, pages) => pages.AddRange(Pages.Import(edit, document.Copy(), [1])));
+        var all = Encoding.Latin1.GetString(Samples.Everything(part.Bytes()));
+        Assert.Contains("22 22 re", all);
+        Assert.DoesNotContain("11 11 re", all);
+    }
 }

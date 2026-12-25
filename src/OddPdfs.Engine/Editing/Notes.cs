@@ -342,14 +342,20 @@ public static class Notes
     /// </summary>
     /// <param name="which">Only these, or everything but links when it is null. What would lose something stays as it is:
     /// notes whose text only shows when they are opened, attached files, and what nobody knows how to draw.</param>
-    public static void Flatten(PdfFile.Edit edit, PdfRef page, IReadOnlySet<PdfRef>? which = null)
+    /// <param name="isAll">Also what would lose something. For looking at the page only.</param>
+    public static void Flatten(PdfFile.Edit edit, PdfRef page, IReadOnlySet<PdfRef>? which = null, bool isAll = false)
     {
         var owner = edit.ChangeDict(page);
         var left = new PdfArray();
         var kept = new HashSet<int>();
         var look = new StringBuilder();
         var pictures = new PdfDict();
-        foreach (var item in edit.Array(owner.Get("Annots")) ?? [])
+        var all = edit.Array(owner.Get("Annots")) ?? [];
+        bool needsPictures = Fields.NeedsPictures(edit);
+        bool HasWords(PdfDict note) => edit.Text(note.Get("Contents")) is { Length: > 0 } || edit.Text(note.Get("RC")) is { Length: > 0 };
+        // An answer needs what it is about.
+        var answered = all.Select(edit.Dict).Where(note => note is not null && HasWords(note)).Select(note => note!.Get("IRT")).OfType<PdfRef>().Select(note => note.Number).ToHashSet();
+        foreach (var item in all)
         {
             if (item is not PdfRef reference || edit.Dict(item) is not { } dict || dict.IsName("Subtype", "Link") || dict.IsName("Subtype", "Popup") || which?.Contains(reference) == false)
             {
@@ -364,12 +370,17 @@ public static class Notes
             // Nobody sees these, so nothing of them can become a part of the page.
             if ((flags & 2) != 0 || (flags & 32) != 0)
             {
-                if (!dict.IsName("Subtype", "Widget"))
+                bool isField = dict.IsName("Subtype", "Widget");
+                if (!isAll && (!isField || Fields.HasValue(edit, dict)))
                     left.Add(item);
+                if (!isAll && isField && Fields.HasValue(edit, dict))
+                    kept.Add(reference.Number);
                 continue;
             }
 
-            if (dict.IsName("Subtype", "Text") && edit.Text(dict.Get("Contents")) is { Length: > 0 } || !(edit.Get(dict.Get("Subtype")) is PdfName { Value: "Widget" or "Stamp" or "FreeText" or "Highlight" or "Underline" or "Squiggly" or "StrikeOut" or "Ink" or "Square" or "Circle" or "Line" or "Polygon" or "PolyLine" or "Caret" or "Text" or "Watermark" or "Redact" }))
+            // Words that only show when somebody opens the note would be lost.
+            bool hasMore = !isAll && !dict.IsName("Subtype", "Widget") && !dict.IsName("Subtype", "FreeText") && (HasWords(dict) || answered.Contains(reference.Number));
+            if (hasMore || !(edit.Get(dict.Get("Subtype")) is PdfName { Value: "Widget" or "Stamp" or "FreeText" or "Highlight" or "Underline" or "Squiggly" or "StrikeOut" or "Ink" or "Square" or "Circle" or "Line" or "Polygon" or "PolyLine" or "Caret" or "Text" or "Watermark" or "Redact" }))
             {
                 left.Add(item);
                 if (dict.IsName("Subtype", "Widget"))
@@ -378,7 +389,7 @@ public static class Notes
             }
 
             // Many programs leave the drawing to whoever opens the file.
-            if (edit.Get(normal) is not PdfStream && (dict.IsName("Subtype", "Widget") ? Fields.Draw(edit, reference) : Draw(edit, page, reference)))
+            if ((edit.Get(normal) is not PdfStream || needsPictures && dict.IsName("Subtype", "Widget")) && (dict.IsName("Subtype", "Widget") ? Fields.Draw(edit, reference) : Draw(edit, page, reference)))
             {
                 dict = edit.Dict(item)!;
                 normal = edit.Dict(dict.Get("AP"))?.Get("N");
@@ -388,7 +399,7 @@ public static class Notes
 
             if (edit.Get(normal) is not PdfStream form)
             {
-                // An empty field has nothing to lose. Everything else stays.
+                // A field without a picture has nothing to show. Everything else stays.
                 if (!dict.IsName("Subtype", "Widget"))
                     left.Add(item);
                 continue;
@@ -402,6 +413,8 @@ public static class Notes
             look.Append(CultureInfo.InvariantCulture, $"q {Placement(edit.Get, dict, form.Dict)} cm /{name} Do Q\n");
         }
 
+        // The window of a note that is a part of the page now.
+        left.RemoveAll(item => edit.Dict(item) is { } window && window.IsName("Subtype", "Popup") && window.Get("Parent") is PdfRef parent && all.Contains(parent) && !left.Contains(parent));
         // First the form, which finds its places by what is still on the page.
         if (which is null)
             Fields.Forget(edit, new HashSet<int> { page.Number }, kept);
@@ -439,8 +452,20 @@ public static class Notes
             };
         }
 
+        void Redraw(PdfRef note, string look)
+        {
+            var before = (PdfStream)edit.Get(edit.Dict(edit.Dict(note)!.Get("AP"))!.Get("N"))!;
+            var about = new PdfDict(before.Dict);
+            about.Remove("Filter");
+            edit.ChangeDict(note)["AP"] = new PdfDict { ["N"] = edit.Add(PdfStream.Packed(Encoding.Latin1.GetBytes(look), about)) };
+        }
+
         var color = ColorOf("C", default);
         double width = PdfValues.Number(edit.Get(edit.Dict(dict.Get("BS"))?.Get("W")), Values(dict.Get("Border")) is [_, _, var line, ..] ? line : 1);
+        string? fill = Fields.ColorOf(edit.Array(dict.Get("IC")), false);
+        var dashes = edit.Dict(dict.Get("BS")) is { } style && style.IsName("S", "D") ? Values(style.Get("D")) is { Length: > 0 } said ? said : [3] : [];
+        // How a line around something is drawn, and whether there is something in it.
+        string start = $"{color.Stroke} {fill} {N(width)} w [{string.Join(' ', dashes.Select(N))}] 0 d\n", end = (fill is null, width > 0) switch { (true, _) => "S", (false, true) => "B", _ => "f" };
         double strength = Math.Clamp(PdfValues.Number(edit.Get(dict.Get("CA")), 1), 0, 1);
         var rect = Fields.Rect(edit.Array(dict.Get("Rect")));
         var area = new RectD(rect.Left, -rect.Bottom, rect.Right, -rect.Top);
@@ -456,20 +481,27 @@ public static class Notes
             case "Ink":
                 var strokes = (edit.Array(dict.Get("InkList")) ?? []).Select(Points).Where(stroke => stroke.Count > 0).ToList();
                 if (strokes.Count > 0)
+                {
+                    // With straight lines, as everybody shows it.
                     made = Draw(edit, page, shape, strokes, color, width, strength);
+                    var ways = strokes.Select(stroke => $"{N(stroke[0].X)} {N(-stroke[0].Y)} m {string.Join(' ', stroke.Skip(1).DefaultIfEmpty(stroke[0]).Select(p => $"{N(p.X)} {N(-p.Y)} l"))} S");
+                    Redraw(made.Value, $"/Look gs {start} 1 J 1 j\n" + string.Join('\n', ways));
+                }
+
                 break;
             case "Polygon" or "PolyLine":
                 var way = Points(dict.Get("Vertices"));
                 if (way.Count > 1)
                 {
                     var straight = way.Select(p => $"{N(p.X)} {N(-p.Y)}").ToList();
-                    made = Add(edit, page, kind, rect, color, width, "", "", [], $"{color.Stroke} {N(width)} w\n{straight[0]} m {string.Join(' ', straight.Skip(1).Select(p => p + " l"))} {(kind == "Polygon" ? "s" : "S")}");
+                    made = Add(edit, page, kind, rect, color, width, "", "", [], $"{start}{straight[0]} m {string.Join(' ', straight.Skip(1).Select(p => p + " l"))} {(kind == "Polygon" ? "h " + end : "S")}");
                 }
 
                 break;
             case "Square" or "Circle":
                 var inside = area.Grow(-Math.Min(width / 2, Math.Min(area.Width, area.Height) / 2));
-                made = Shape(edit, page, shape, kind == "Square" ? NoteKind.Rectangle : NoteKind.Oval, new PointD(inside.Left, inside.Top), new PointD(inside.Right, inside.Bottom), color, width);
+                string around = kind == "Square" ? $"{N(inside.Left)} {N(-inside.Bottom)} {N(inside.Width)} {N(inside.Height)} re" : Shapes.Oval(inside.Left, -inside.Bottom, inside.Width, inside.Height);
+                made = Add(edit, page, kind, rect, color, width, "", "", [], start + around + " " + end);
                 break;
             case "Line":
                 if (Points(dict.Get("L")) is [var from, var to, ..])
@@ -482,6 +514,20 @@ public static class Notes
                     var ink = look.Split(' ') is [var r, var g, var b, "rg"] && double.TryParse(r, CultureInfo.InvariantCulture, out double red) && double.TryParse(g, CultureInfo.InvariantCulture, out double green) && double.TryParse(b, CultureInfo.InvariantCulture, out double blue)
                         ? new Ink((byte)(red * 255), (byte)(green * 255), (byte)(blue * 255)) : default;
                     made = Write(edit, page, shape, area, text, ink, size > 0 ? size : 12);
+                    // Here the color is what is behind the text.
+                    string? behind = Fields.ColorOf(edit.Array(dict.Get("C")), false);
+                    if (edit.Dict(made.Value)?.Get("AP") is { } written && (behind is not null || dict.ContainsKey("BS")) && width > 0 && edit.Get(edit.Dict(written)?.Get("N")) is PdfStream words)
+                    {
+                        // The box stays as large as it was.
+                        double boxHeight = Math.Max(area.Height, Fields.Rect(edit.Array(words.Dict.Get("BBox"))).Height), textHeight = Fields.Rect(edit.Array(words.Dict.Get("BBox"))).Height;
+                        var about = new PdfDict(words.Dict) { ["BBox"] = PdfArray.Numbers(0, 0, area.Width, boxHeight) };
+                        about.Remove("Filter");
+                        string box = $"{N(width / 2)} {N(width / 2)} {N(area.Width - width)} {N(boxHeight - width)} re";
+                        var all = Encoding.Latin1.GetBytes($"q {behind} {ink.Stroke} {N(width)} w {box} {(behind is null ? "S" : "B")} Q\n1 0 0 1 0 {N(boxHeight - textHeight)} cm\n");
+                        var changed = edit.ChangeDict(made.Value);
+                        changed["AP"] = new PdfDict { ["N"] = edit.Add(PdfStream.Packed([.. all, .. edit.Unpack(words)], about)) };
+                        changed["Rect"] = PdfArray.Numbers(rect.Left, rect.Bottom - boxHeight, rect.Right, rect.Bottom);
+                    }
                 }
 
                 break;

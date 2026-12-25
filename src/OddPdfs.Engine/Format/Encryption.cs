@@ -13,7 +13,7 @@ public sealed class Encryption
     private enum Way { None, Rc4, Aes128, Aes256 }
 
     private readonly byte[] _key;
-    private readonly Way _strings = Way.Aes256, _streams = Way.Aes256;
+    private readonly Way _strings = Way.Aes256, _streams = Way.Aes256, _attachments = Way.Aes256;
     private readonly bool _locksMetadata = true;
 
     public PdfDict Dict { get; }
@@ -57,8 +57,8 @@ public sealed class Encryption
         };
     }
 
-    private Encryption(PdfDict dict, byte[] id, byte[] key, Way strings, Way streams, bool locksMetadata) =>
-        (Dict, Id, _key, _strings, _streams, _locksMetadata) = (dict, id, key, strings, streams, locksMetadata);
+    private Encryption(PdfDict dict, byte[] id, byte[] key, Way strings, Way streams, Way attachments, bool locksMetadata) =>
+        (Dict, Id, _key, _strings, _streams, _attachments, _locksMetadata) = (dict, id, key, strings, streams, attachments, locksMetadata);
 
     /// <summary>The lock that a file has, opened with one of its passwords.</summary>
     /// <param name="dict">With everything in it, and no references.</param>
@@ -70,6 +70,7 @@ public sealed class Encryption
             return null;
         bool locksMetadata = dict.Get("EncryptMetadata") is not false;
         var (strings, streams, length) = (Way.Rc4, Way.Rc4, version == 1 ? 5 : (int)PdfValues.Number(dict.Get("Length"), 40) / 8);
+        var attachments = streams;
         if (version >= 4)
         {
             var kinds = dict.Get("CF") as PdfDict;
@@ -83,14 +84,19 @@ public sealed class Encryption
             if (Of("StrF") is not { } forStrings || Of("StmF") is not { } forStreams)
                 return null;
             (strings, streams) = (forStrings, forStreams);
+            // Some lock only what is attached.
+            bool hasOwn = dict.Get("EFF") is PdfName;
+            if ((hasOwn ? Of("EFF") : forStreams) is not { } forAttachments)
+                return null;
+            attachments = forAttachments;
             // Written in bits or in bytes, or left out.
-            double said = PdfValues.Number(((dict.Get("StmF") as PdfName)?.Value is { } own ? kinds?.Get(own) as PdfDict : null)?.Get("Length"));
+            double said = PdfValues.Number(((dict.Get(streams == Way.None && hasOwn ? "EFF" : "StmF") as PdfName)?.Value is { } own ? kinds?.Get(own) as PdfDict : null)?.Get("Length"));
             if (said == 0)
                 said = PdfValues.Number(dict.Get("Length"), 128);
             length = (int)(said <= 32 ? said : said / 8);
         }
 
-        if (version < 5 && length is < 5 or > 16 || version == 5 != (strings == Way.Aes256 || streams == Way.Aes256))
+        if (version < 5 && length is < 5 or > 16 || version == 5 != (strings == Way.Aes256 || streams == Way.Aes256 || attachments == Way.Aes256))
             return null;
         foreach (var bytes in (byte[][])[Encoding.UTF8.GetBytes(password ?? ""), Encoding.Latin1.GetBytes(password ?? ""), Prepare(password ?? "")])
         {
@@ -98,7 +104,7 @@ public sealed class Encryption
                 : OldKey(revision, length, o.Bytes, u.Bytes, (int)(long)PdfValues.Number(dict.Get("P")), id, locksMetadata, Pad(bytes))
                 ?? OldKey(revision, length, o.Bytes, u.Bytes, (int)(long)PdfValues.Number(dict.Get("P")), id, locksMetadata, UserPassword(revision, length, o.Bytes, Pad(bytes)));
             if (key is not null)
-                return new Encryption(dict, id, key, strings, streams, locksMetadata);
+                return new Encryption(dict, id, key, strings, streams, attachments, locksMetadata);
         }
 
         return null;
@@ -224,8 +230,8 @@ public sealed class Encryption
         public byte[] Encrypt(byte[] text) => Do(all._strings, text, true);
 
         /// <param name="about">What the file says about the stream, because some are never locked.</param>
-        public byte[] Encrypt(byte[] data, PdfDict about) => IsOpen(about) ? data : Do(all._streams, data, true);
-        public byte[] Decrypt(byte[] data, PdfDict about) => IsOpen(about) ? data : Do(all._streams, data, false);
+        public byte[] Encrypt(byte[] data, PdfDict about) => IsOpen(about) ? data : Do(WayOf(about), data, true);
+        public byte[] Decrypt(byte[] data, PdfDict about) => IsOpen(about) ? data : Do(WayOf(about), data, false);
 
         /// <summary>The value with all its strings opened. Streams open themselves when they are read.</summary>
         public object? Decrypt(object? value) => value switch
@@ -244,6 +250,8 @@ public sealed class Encryption
                 open[key] = IsSignature(dict, key) ? value : Decrypt(value);
             return open;
         }
+
+        private Way WayOf(PdfDict about) => about.IsName("Type", "EmbeddedFile") || !about.ContainsKey("Type") && about.ContainsKey("Params") ? all._attachments : all._streams;
 
         private bool IsOpen(PdfDict about) =>
             about.IsName("Type", "XRef") || !all._locksMetadata && about.IsName("Type", "Metadata")

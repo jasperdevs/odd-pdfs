@@ -367,6 +367,7 @@ public sealed class PdfFile
         public PdfDict? Dict(object? value) => Get(value) switch { PdfDict dict => dict, PdfStream stream => stream.Dict, _ => null };
         public PdfArray? Array(object? value) => Get(value) as PdfArray;
         public string? Text(object? value) => file.Text(Get(value));
+        public byte[] Unpack(PdfStream stream) => Filters.Decode(stream, Get).Data;
 
         /// <summary>A copy of this object that may be changed and takes its place.</summary>
         public object? Change(PdfRef reference)

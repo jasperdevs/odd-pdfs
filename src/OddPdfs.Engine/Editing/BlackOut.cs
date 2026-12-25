@@ -28,8 +28,9 @@ public static partial class BlackOut
                     image.Pixels.AsSpan((y * image.Width + x) * 4, 3).Clear();
         }
 
-        var words = view.GetText(index).Words().Where(word => !IsCovered(word.Area, areas)).ToList();
-        var links = view.GetLinks(index).Where(link => link.Page >= 0 && !areas.Any(area => area.Touches(link.Area))).ToList();
+        var text = view.GetText(index);
+        var words = text.WordPlaces().Where(word => !IsCovered(text, word, areas)).Select(word => (text.Text.Substring(word.Start, word.Length), word.Area)).ToList();
+        var links = view.GetLinks(index).Where(link => (link.Page >= 0 || link.Address is not null) && !areas.Any(area => area.Touches(link.Area))).ToList();
 
         Fields.Forget(edit, new HashSet<int> { page.Number });
         var flat = new PageShape(shape.Width, shape.Height, 0, 0, 0);
@@ -48,36 +49,48 @@ public static partial class BlackOut
             dict["Annots"] = new PdfArray(links.Where(link => link.Page < pages.Count).Select(link =>
             {
                 var area = flat.ToFile(link.Area);
-                return (object?)edit.Add(new PdfDict
+                var made = new PdfDict
                 {
                     ["Type"] = new PdfName("Annot"),
                     ["Subtype"] = new PdfName("Link"),
                     ["Rect"] = PdfArray.Numbers(area.Left, area.Top, area.Right, area.Bottom),
-                    ["Border"] = PdfArray.Of(0L, 0L, 0L),
-                    ["Dest"] = PdfArray.Of(pages[link.Page], new PdfName("Fit"))
-                });
+                    ["Border"] = PdfArray.Of(0L, 0L, 0L)
+                };
+                // An address that tells too much is taken out later, like everywhere in the file.
+                if (link.Page >= 0)
+                    made["Dest"] = PdfArray.Of(pages[link.Page], new PdfName("Fit"));
+                else
+                    made["A"] = new PdfDict { ["S"] = new PdfName("URI"), ["URI"] = PdfString.Text(link.Address!) };
+                return (object?)edit.Add(made);
             }));
         edit.Set(page, dict);
         PageContent.AppendWords(edit, page, flat, words);
     }
 
     /// <summary>A word goes when one of its letters does. The line above, whose letters only just reach into the area, stays.</summary>
-    internal static bool IsCovered(RectD word, IReadOnlyList<RectD> areas) =>
-        areas.Any(area => area.Touches(word) && area.Intersect(word) is var shared && (shared.Height > word.Height * 0.2 || shared.Height > area.Height * 0.5));
+    internal static bool IsCovered(PageText text, (int Start, int Length, RectD Area) word, IReadOnlyList<RectD> areas)
+    {
+        static bool Most(double shared, double one, double other) => shared > one * 0.2 || shared > other * 0.5;
+        foreach (var area in areas)
+        {
+            if (!area.Touches(word.Area))
+                continue;
+            if (Most(area.Intersect(word.Area).Height, word.Area.Height, area.Height))
+                return true;
+            // Text can go up the page or across it, where the height of the word says nothing.
+            for (int i = word.Start; i < word.Start + word.Length; i++)
+                if (area.Touches(text.Areas[i]) && area.Intersect(text.Areas[i]) is var shared && Most(shared.Height, text.Areas[i].Height, area.Height) && Most(shared.Width, text.Areas[i].Width, area.Width))
+                    return true;
+        }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"[\p{L}\p{M}\p{N}]+")]
-    private static partial System.Text.RegularExpressions.Regex LettersAndDigits();
-
-    /// <summary>The words in a text, without what is between them.</summary>
-    internal static IEnumerable<string> Split(string text) => LettersAndDigits().Matches(text).Select(word => word.Value);
+        return false;
+    }
 
     /// <summary>
     /// What a file says about itself in other places can repeat what was blacked out: its title and keywords, bookmarks,
     /// attachments, the description for screen readers, scripts, and what the program that made it left behind.
     /// </summary>
-    /// <param name="removed">The texts that were blacked out.</param>
-    /// <param name="words">The words that can't be read anywhere any more.</param>
-    public static void Everywhere(PdfFile.Edit edit, IReadOnlyList<string> removed, IReadOnlySet<string> words)
+    internal static void Everywhere(PdfFile.Edit edit, Secrets secrets)
     {
         foreach (var key in edit.Trailer.Keys.Where(key => key is not ("Root" or "ID" or "Size")).ToList())
             edit.Trailer.Remove(key);
@@ -93,6 +106,9 @@ public static partial class BlackOut
 
         if (edit.Dict(catalog.Get("AcroForm"))?.ContainsKey("XFA") == true)
             edit.ChangeIn<PdfDict>(catalog, "AcroForm").Remove("XFA");
+        // This one is only for making new text in fields. A picture in it belongs to nothing that is shown.
+        if (edit.Dict(edit.Dict(catalog.Get("AcroForm"))?.Get("DR")) is { } fonts && fonts.Keys.Any(key => key is not ("Font" or "Encoding")))
+            edit.ChangeIn<PdfDict>(catalog, "AcroForm")["DR"] = new PdfDict { ["Font"] = PdfValues.Clone(fonts.Get("Font")), ["Encoding"] = PdfValues.Clone(fonts.Get("Encoding")) };
         foreach (var page in Pages.List(edit.File))
         {
             if (edit.Dict(page) is not { } dict || dict.Keys.All(PageKeys.Contains))
@@ -103,8 +119,9 @@ public static partial class BlackOut
         }
 
         ForgetWhatNobodySees(edit);
-
-        new Cleaner(edit, removed, words).Clean();
+        // Other pages can still hold the pictures of one that was blacked out.
+        Unused.Forget(edit, Pages.List(edit.File), isStrict: true);
+        new Cleaner(edit, secrets).Clean();
     }
 
     /// <summary>What a file needs to be shown. Anything else can hold everything, so it goes.</summary>
@@ -133,31 +150,21 @@ public static partial class BlackOut
     }
 
     /// <summary>Goes through everything that is left, and takes out what was blacked out wherever it is written again.</summary>
-    private sealed class Cleaner(PdfFile.Edit edit, IReadOnlyList<string> removed, IReadOnlySet<string> words)
+    private sealed class Cleaner(PdfFile.Edit edit, Secrets secrets)
     {
-        private const string Black = "\u2588\u2588\u2588";
-        private readonly List<System.Text.RegularExpressions.Regex> _texts = [.. removed.Select(Plain).Where(text => text.Length >= 2).Distinct().OrderByDescending(text => text.Length)
-            // A short one can be a part of many other words.
-            .Select(text => string.Join(@"\s+", text.Split(' ').Select(System.Text.RegularExpressions.Regex.Escape)))
-            .Select(text => new System.Text.RegularExpressions.Regex(text.Length < 5 ? $@"(?<![\p{{L}}\p{{N}}]){text}(?![\p{{L}}\p{{N}}])" : text, System.Text.RegularExpressions.RegexOptions.IgnoreCase))];
         private readonly Dictionary<string, PdfArray?> _places = [];
+        private readonly Dictionary<string, string> _states = [];
         private readonly HashSet<int> _seen = [];
         private readonly Queue<(PdfRef Reference, bool IsDrawn)> _waiting = new();
 
-        private static string Plain(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-
-        private string Clean(string text)
-        {
-            foreach (var secret in _texts)
-                text = secret.Replace(text, Black);
-            return LettersAndDigits().Replace(text, word => words.Contains(word.Value) ? Black : word.Value);
-        }
-
-        private bool IsSecret(string text) => Clean(text) != text;
+        private string Clean(string text) => secrets.Clean(text);
+        private bool IsSecret(string text) => secrets.IsIn(text);
 
         public void Clean()
         {
             CleanPlaces();
+            foreach (var page in Pages.List(edit.File))
+                CleanContent(page);
             _waiting.Enqueue((edit.File.CatalogRef, false));
             _seen.Add(edit.File.CatalogRef.Number);
             while (_waiting.TryDequeue(out var next))
@@ -205,6 +212,96 @@ public static partial class BlackOut
                 edit.ChangeIn<PdfDict>(catalog, "Names")["Dests"] = new PdfDict { ["Names"] = new PdfArray(all.SelectMany(item => (object?[])[item.Name, item.Place])) };
         }
 
+        /// <summary>What a page draws can have words beside it that say what it is, for screen readers.</summary>
+        private void CleanContent(PdfRef page)
+        {
+            if (edit.Dict(page) is not { } dict)
+                return;
+            // One may begin in one part and end in the next.
+            using var all = new MemoryStream();
+            foreach (var part in (edit.Get(dict.Get("Contents")) switch { PdfArray many => many, PdfStream one => PdfArray.Of(one), _ => [] }).Select(edit.Get).OfType<PdfStream>())
+            {
+                all.Write(edit.Unpack(part));
+                all.WriteByte((byte)'\n');
+            }
+
+            if (CleanMarks(all.ToArray()) is { } clean)
+                edit.ChangeDict(page)["Contents"] = edit.Add(PdfStream.Packed(clean));
+        }
+
+        /// <returns>Null when nothing had to be changed.</returns>
+        private byte[]? CleanMarks(byte[] content)
+        {
+            if (content.AsSpan().IndexOf("BDC"u8) < 0 && content.AsSpan().IndexOf("DP"u8) < 0)
+                return null;
+            var lexer = new Lexer(content);
+            using var clean = new MemoryStream();
+            int done = 0;
+            (object? Value, long From, long To) last = default;
+            while (true)
+            {
+                lexer.SkipSpace();
+                long from = lexer.Position;
+                object? item;
+                try
+                {
+                    item = lexer.Read(false);
+                }
+                catch (PdfFormatException)
+                {
+                    break;
+                }
+
+                if (ReferenceEquals(item, Lexer.EndOfFile))
+                    break;
+                if (item is Lexer.Keyword { Text: "ID" })
+                    PageContent.SkipInlinePicture(lexer);
+                else if (item is Lexer.Keyword { Text: "BDC" or "DP" } && last.Value is PdfDict about && Clean(about, false) is var other && !ReferenceEquals(about, other))
+                {
+                    clean.Write(content, done, (int)last.From - done);
+                    PdfWriter.Write(clean, other);
+                    done = (int)last.To;
+                }
+
+                last = (item, from, lexer.Position);
+            }
+
+            if (done == 0)
+                return null;
+            clean.Write(content, done, content.Length - done);
+            return clean.ToArray();
+        }
+
+        /// <summary>What a choice is called when it is chosen, which is also the name of its picture.</summary>
+        private string StateOf(string name)
+        {
+            if (!IsSecret(name))
+                return name;
+            if (!_states.TryGetValue(name, out var other))
+                _states[name] = other = "Choice" + (_states.Count + 1);
+            return other;
+        }
+
+        /// <summary>The pictures of a choice, by names that say nothing.</summary>
+        private object? WithPlainStates(object? looks)
+        {
+            if (edit.Dict(looks) is not { } dict || !dict.Values.Any(look => edit.Get(look) is PdfDict states && states.Keys.Any(IsSecret)))
+                return looks;
+            var plain = new PdfDict();
+            foreach (var (kind, look) in dict)
+            {
+                plain[kind] = look;
+                if (edit.Get(look) is not PdfDict states)
+                    continue;
+                var own = new PdfDict();
+                foreach (var (name, picture) in states)
+                    own[StateOf(name)] = picture;
+                plain[kind] = own;
+            }
+
+            return plain;
+        }
+
         /// <param name="isDrawn">It belongs to how something looks, where strings are not text.</param>
         /// <returns>The same one when nothing had to be changed.</returns>
         private object? Clean(object? value, bool isDrawn)
@@ -225,6 +322,14 @@ public static partial class BlackOut
                     return Clean(dict, isDrawn);
                 case PdfStream stream:
                     var about = Clean(stream.Dict, true);
+                    if ((stream.Dict.IsName("Subtype", "Form") || stream.Dict.ContainsKey("PatternType")) && CleanMarks(edit.Unpack(stream)) is { } content)
+                    {
+                        about = new PdfDict(about);
+                        about.Remove("Filter");
+                        about.Remove("DecodeParms");
+                        return PdfStream.Packed(content, about);
+                    }
+
                     return ReferenceEquals(about, stream.Dict) ? value : stream.With(about);
                 default:
                     return value;
@@ -255,6 +360,9 @@ public static partial class BlackOut
                     case "Metadata" or "PieceInfo" or "AA" or "JS" or "EF" or "RF" or "AF" or "RV" or "RC" when !isDrawn || key is "Metadata" or "PieceInfo" or "AF":
                         Set(key, null);
                         continue;
+                    case "V" or "DV" or "AS" when edit.Get(value) is PdfName { Value: var state } && IsSecret(state):
+                        Set(key, new PdfName(StateOf(state)));
+                        continue;
                     // Text that stands on a page is for whoever looks at the pages. It is said where that is still the case.
                     case "V" when (isField || isWidget) && !isPassword && field?.Value != "Sig":
                     case "Contents" when isWritten:
@@ -263,7 +371,7 @@ public static partial class BlackOut
                     case "V" when field?.Value == "Sig":
                         Set(key, null);
                         continue;
-                    case "DA" or "DS" or "M" or "CreationDate" or "ModDate" or "ID" or "MK":
+                    case "DA" or "DS" or "M" or "CreationDate" or "ModDate" or "ID":
                         continue;
                     case "NM":
                         Set(key, null);
@@ -280,7 +388,7 @@ public static partial class BlackOut
                         continue;
                 }
 
-                var clean = Clean(value, key != "Properties" && (isDrawn || key is "Resources" or "AP"));
+                var clean = Clean(key == "AP" ? WithPlainStates(value) : value, key != "Properties" && (isDrawn || key is "Resources" or "AP"));
                 if (!ReferenceEquals(clean, value))
                     Set(key, clean);
             }

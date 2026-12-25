@@ -265,7 +265,7 @@ internal sealed partial class FileView
         Reader.Tool = Tool.Select;
         Say(Ui.Count(count, "1 place blacked out. Save to keep it.", "{0} places blacked out. Save to keep it."));
         if (left.Count > 0)
-            Question.Tell(Owner, "The same text is still in the file", left.Count == 1 ? Ui.T("It is also on page {0}, where you did not mark it.", left[0] + 1) : Ui.T("It is also on these pages, where you did not mark it: {0}.", PageRanges.Write(left)));
+            Question.Tell(Owner, "Some of this text is still in the file", left.Count == 1 ? Ui.T("It, or a part of it, is also on page {0}, where you did not mark it.", left[0] + 1) : Ui.T("It, or a part of it, is also on these pages, where you did not mark it: {0}.", PageRanges.Write(left)));
         return true;
     }
 

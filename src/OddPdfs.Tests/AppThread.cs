@@ -47,8 +47,12 @@ internal static class AppThread
         };
     }
 
+    private static readonly Lock OneAtATime = new();
+
     public static void Run(Action test)
     {
+        // A test that waits lets the thread go on, and another one would change the look of its windows.
+        using var _ = OneAtATime.EnterScope();
         Exception? problem = null;
         Dispatcher.Invoke(() =>
         {

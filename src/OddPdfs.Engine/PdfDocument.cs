@@ -391,20 +391,30 @@ public sealed class PdfDocument : IDisposable
         var view = View;
         var texts = new List<string>();
         var readable = new Dictionary<int, string>();
-        var (gone, left) = (new HashSet<string>(StringComparer.CurrentCultureIgnoreCase), new HashSet<string>(StringComparer.CurrentCultureIgnoreCase));
+        var (gone, left) = (new HashSet<string>(), new HashSet<string>());
         for (int page = 0; page < pages.Count; page++)
         {
             var places = areas.GetValueOrDefault(page) ?? [];
-            var words = view.GetText(page).Words().ToList();
+            var text = view.GetText(page);
+            var words = text.WordPlaces().Select(word => (Text: text.Text.Substring(word.Start, word.Length), IsGone: Editing.BlackOut.IsCovered(text, word, places), Place: word)).ToList();
             foreach (var place in places)
-                texts.Add(string.Join(' ', words.Where(word => place.Contains(word.Area.Middle)).Select(word => word.Text)));
-            readable[page] = string.Join(' ', words.Where(word => !Editing.BlackOut.IsCovered(word.Area, places)).Select(word => word.Text));
+                texts.Add(string.Join(' ', words.Where(word => word.IsGone && Editing.BlackOut.IsCovered(text, word.Place, [place])).Select(word => word.Text)));
+            // Also over the end of a line, where one place ends and the next begins.
+            for (int i = 0, end; i < words.Count; i = end + 1)
+            {
+                for (end = i; end < words.Count && words[end].IsGone; end++) { }
+                if (end > i + 1)
+                    texts.Add(string.Join(' ', words[i..end].Select(word => word.Text)));
+            }
+
+            readable[page] = string.Join(' ', words.Where(word => !word.IsGone).Select(word => word.Text));
             // On a page that becomes a picture, nothing of these is left.
             if (places.Count == 0)
                 readable[page] += "\n" + string.Join('\n', GetNotes(page).Where(note => note.Kind == NoteKind.Text).Select(note => note.Text));
-            foreach (var (text, area) in words)
-                foreach (var part in Editing.BlackOut.Split(text))
-                    (Editing.BlackOut.IsCovered(area, places) ? gone : left).Add(part);
+            var each = words.Select(word => (word.Text, word.IsGone)).ToList();
+            foreach (var (word, isGone) in each.Concat(Secrets.Joined(each)))
+                foreach (var part in Secrets.Split(word))
+                    (isGone ? gone : left).Add(Secrets.Fold(part));
         }
 
         foreach (var field in GetFields().Where(field => !areas.ContainsKey(field.Page) && field.Kind is FieldKind.Text or FieldKind.List or FieldKind.Combo && !field.IsPassword))
@@ -412,8 +422,12 @@ public sealed class PdfDocument : IDisposable
 
         // What can still be read somewhere is no secret. Everything else may not be repeated by a bookmark.
         gone.ExceptWith(left);
+        var seen = readable.Values.Select(text => Secrets.Fold(text)).ToList();
+        var names = Secrets.Names(texts).Distinct().Where(name => Secrets.Fold(name) is { Length: >= 6 } folded && !seen.Any(text => text.Contains(folded, StringComparison.Ordinal))).ToList();
         Change(name, edit =>
         {
+            // Every page by itself, so that nothing of one is left in the lists above it.
+            Pages.Set(edit, pages);
             int done = 0;
             foreach (var (page, places) in areas)
             {
@@ -421,12 +435,32 @@ public sealed class PdfDocument : IDisposable
                 progress?.Report((double)++done / areas.Count);
             }
 
-            Editing.BlackOut.Everywhere(edit, texts, gone);
+            Editing.BlackOut.Everywhere(edit, new Secrets([.. texts, .. names], gone));
         }, isFinal: true);
 
-        string Plain(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        var said = texts.Select(Plain).Where(text => text.Count(char.IsLetterOrDigit) >= 3).ToHashSet();
-        return [.. readable.Where(page => Plain(page.Value) is var text && said.Any(one => text.Contains(one, StringComparison.CurrentCultureIgnoreCase))).Select(page => page.Key)];
+        foreach (var (page, text) in TextOfLooks([.. Enumerable.Range(0, pages.Count).Where(page => !areas.ContainsKey(page))]))
+            readable[page] += "\n" + text;
+        var tells = Secrets.Reader(texts);
+        return [.. readable.Where(page => tells(page.Value)).Select(page => page.Key).Order()];
+    }
+
+    /// <summary>What stamps, fields and other notes show on these pages. It is read from the pages with all of them made a part of them.</summary>
+    private List<(int Page, string Text)> TextOfLooks(IReadOnlyList<int> among)
+    {
+        var from = Copy();
+        var pages = Pages.List(from);
+        var wanted = among.Where(page => (from.Array(from.Dict(pages[page])?.Get("Annots")) ?? []).Any(note => from.Dict(note) is { } dict && !dict.IsName("Subtype", "Link") && !dict.IsName("Subtype", "Popup"))).ToList();
+        if (wanted.Count == 0)
+            return [];
+        using var flat = Create((edit, made) =>
+        {
+            foreach (var page in Pages.Import(edit, from, wanted))
+            {
+                Notes.Flatten(edit, page, isAll: true);
+                made.Add(page);
+            }
+        });
+        return [.. wanted.Select((page, i) => (page, flat.View.GetText(i).Text))];
     }
 
     // Saving it

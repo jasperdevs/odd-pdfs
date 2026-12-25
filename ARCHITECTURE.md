@@ -39,7 +39,7 @@ Two halves that know the same file.
 
 ### Black-out
 
-Drawing over something or taking letters out of a page leaves traces: other letters move, a font lists what is missing, a picture is only cut. So a page with a black-out is drawn as a picture of 300 dpi with the black in it, and only that goes into the file. Words that don't touch the black are written behind it, so they can still be searched. Notes, form entries, attachments of the page, metadata, thumbnails and older versions inside of the file go as well. Undo ends at saving. `EditingTests` looks for the words in every form in the raw bytes and unpacked streams of the result.
+Drawing over something or taking letters out of a page leaves traces: other letters move, a font lists what is missing, a picture is only cut. So a page with a black-out is drawn as a picture of 300 dpi with the black in it, and only that goes into the file. Words that don't touch the black are written behind it, so they can still be searched. Notes, form entries, attachments of the page, metadata, thumbnails and older versions inside of the file go as well. The same happens everywhere else in the file: `Secrets` finds the text in bookmarks, form fields, and descriptions, also with other hyphens, spaces, or accents. `Unused` takes the pictures of that page out of lists that pages share. Then the pages, stamps, and fields that are left are read once more, and the app says where a part of the text still stands. Undo ends at saving. `EditingTests` and `ReviewTests` look for the words in every form in the raw bytes and unpacked streams of the result.
 
 ### Text
 

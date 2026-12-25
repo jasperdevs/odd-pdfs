@@ -12,7 +12,8 @@ internal sealed class Nesting(IByteSource source, string? password, PdfFile? fil
 {
     /// <summary>In bytes that have to be read. Large plans have some ten million.</summary>
     private const double Most = 2e9;
-    private readonly Dictionary<int, double> _known = [];
+    private readonly Dictionary<(int, int), double> _known = [];
+    private readonly Dictionary<(int, int), double[]> _letters = [];
     private List<PdfRef>? _pages;
 
     /// <param name="count">How many pages there are. When it is not the same here, the file is broken, and nothing is said about it.</param>
@@ -31,10 +32,10 @@ internal sealed class Nesting(IByteSource source, string? password, PdfFile? fil
                 return true;
             var parts = file.Resolve(page.Get("Contents")) is PdfArray many ? many.Select(file.Resolve).OfType<PdfStream>() : file.Resolve(page.Get("Contents")) is PdfStream one ? [one] : [];
             var resources = file.Dict(Pages.Inherit(file.Resolve, page, "Resources"));
-            double work = parts.Sum(part => Work(part, resources, 0));
+            double work = parts.Sum(part => Work(part, resources, _pages[index].Number, 0));
             foreach (var note in file.Array(page.Get("Annots")) ?? [])
                 if (file.Dict(file.Dict(note)?.Get("AP"))?.Get("N") is { } look)
-                    work += Work(look, 0);
+                    work += Work(look, resources, _pages[index].Number, 0);
             return work < Most;
         }
         catch (Exception ex) when (ex is PdfFormatException or IOException or InvalidDataException)
@@ -43,20 +44,25 @@ internal sealed class Nesting(IByteSource source, string? password, PdfFile? fil
         }
     }
 
-    private double Work(object? value, int depth)
+    /// <param name="around">What it draws with when it has no list of its own.</param>
+    /// <param name="from">The number of the object that this list belongs to.</param>
+    private double Work(object? value, PdfDict? around, int from, int depth)
     {
+        if (file!.Resolve(value) is not PdfStream stream)
+            return 0;
+        var own = file.Dict(stream.Dict.Get("Resources"));
         if (value is not PdfRef { Number: var number })
-            return file!.Resolve(value) is PdfStream own ? Work(own, file.Dict(own.Dict.Get("Resources")), depth) : 0;
-        if (_known.TryGetValue(number, out double known))
+            return Work(stream, own ?? around, from, depth);
+        if (own is not null)
+            from = number;
+        if (_known.TryGetValue((number, from), out double known))
             return known;
         // One that uses itself is stopped by PDFium.
-        _known[number] = 0;
-        if (file!.Resolve(value) is PdfStream stream)
-            _known[number] = Work(stream, file.Dict(stream.Dict.Get("Resources")), depth);
-        return _known[number];
+        _known[(number, from)] = 0;
+        return _known[(number, from)] = Work(stream, own ?? around, from, depth);
     }
 
-    private double Work(PdfStream content, PdfDict? resources, int depth)
+    private double Work(PdfStream content, PdfDict? resources, int from, int depth)
     {
         const double each = 500;
         double work = each + content.Length;
@@ -67,25 +73,131 @@ internal sealed class Nesting(IByteSource source, string? password, PdfFile? fil
         {
             foreach (var (name, item) in file!.Dict(resources.Get(kind)) ?? [])
                 if (find(item) is { } part)
-                    parts[name] = parts.GetValueOrDefault(name) + Work(part, depth + 1);
+                    parts[name] = parts.GetValueOrDefault(name) + Work(part, resources, from, depth + 1);
         }
 
         Add("XObject", item => file!.Dict(item)?.IsName("Subtype", "Form") == true ? item : null);
         Add("Pattern", item => file!.Resolve(item) is PdfStream ? item : null);
         Add("ExtGState", item => file!.Dict(file.Dict(item)?.Get("SMask"))?.Get("G"));
-        if (parts.Count == 0)
+        var fonts = new Dictionary<string, double[]>();
+        foreach (var (name, item) in file!.Dict(resources.Get("Font")) ?? [])
+            if (file.Dict(item) is { } font && font.IsName("Subtype", "Type3"))
+                fonts[name] = Letters(font, item is PdfRef reference ? reference.Number : from, resources, from, depth + 1);
+        if (parts.Count == 0 && fonts.Count == 0)
             return work;
-        ReadOnlySpan<byte> data = file!.Unpack(content);
+        ReadOnlySpan<byte> data = file.Unpack(content);
         work = each + data.Length;
-        while (data.IndexOf((byte)'/') is >= 0 and var at)
+        double[]? now = null;
+        while (data.IndexOfAny("/(<"u8) is >= 0 and var at)
         {
+            byte sign = data[at];
             data = data[(at + 1)..];
             int length = 0;
-            while (length < data.Length && !Lexer.IsSpace(data[length]) && !Lexer.IsDelimiter(data[length]))
-                length++;
-            if (parts.TryGetValue(Encoding.Latin1.GetString(data[..length]), out double more))
-                work += more;
+            if (sign == '/')
+            {
+                while (length < data.Length && !Lexer.IsSpace(data[length]) && !Lexer.IsDelimiter(data[length]))
+                    length++;
+                var name = Unused.NameOf(data[..length]);
+                if (parts.TryGetValue(name, out double more))
+                    work += more;
+                if (fonts.TryGetValue(name, out var letters))
+                    now = letters;
+            }
+            else if (now is not null)
+                work += sign == '(' ? Text(data, now, out length) : Hex(data, now, out length);
             data = data[length..];
+        }
+
+        return work;
+    }
+
+    /// <summary>In some fonts every letter is a drawing like a page. How much work each of them is.</summary>
+    private double[] Letters(PdfDict font, int number, PdfDict around, int from, int depth)
+    {
+        var own = file!.Dict(font.Get("Resources"));
+        if (own is not null)
+            from = number;
+        if (_letters.TryGetValue((number, from), out var known))
+            return known;
+        var work = _letters[(number, from)] = new double[256];
+        var drawings = file.Dict(font.Get("CharProcs"));
+        if (drawings is null || depth > 60)
+            return work;
+        var found = drawings.ToDictionary(item => item.Key, item => Work(item.Value, own ?? around, from, depth));
+        // Without its own table nobody here knows which letter is meant.
+        double[] all = new double[256];
+        Array.Fill(all, found.Values.DefaultIfEmpty().Max());
+        if (file.Array(file.Dict(font.Get("Encoding"))?.Get("Differences")) is { } table)
+        {
+            long code = 0;
+            foreach (var item in table.Select(file.Resolve))
+            {
+                if (item is PdfName letter)
+                {
+                    if (code is >= 0 and < 256)
+                        all[code] = found.GetValueOrDefault(letter.Value);
+                    code++;
+                }
+                else
+                    code = (long)PdfValues.Number(item);
+            }
+        }
+
+        all.CopyTo(work, 0);
+        return work;
+    }
+
+    private static double Text(ReadOnlySpan<byte> data, double[] letters, out int length)
+    {
+        double work = 0;
+        int open = 1;
+        for (length = 0; length < data.Length; length++)
+        {
+            int c = data[length];
+            if (c == '(')
+                open++;
+            else if (c == ')' && --open == 0)
+                break;
+            else if (c == '\\' && length + 1 < data.Length)
+            {
+                c = data[++length];
+                if (c is >= '0' and <= '7')
+                {
+                    c -= '0';
+                    for (int i = 0; i < 2 && length + 1 < data.Length && data[length + 1] is >= (byte)'0' and <= (byte)'7'; i++)
+                        c = c * 8 + data[++length] - '0';
+                }
+            }
+
+            work += letters[c & 255];
+        }
+
+        return work;
+    }
+
+    private static double Hex(ReadOnlySpan<byte> data, double[] letters, out int length)
+    {
+        double work = 0;
+        length = 0;
+        // Two of them are the beginning of a list.
+        if (data is [(byte)'<', ..])
+        {
+            length = 1;
+            return 0;
+        }
+
+        for (int high = -1; length < data.Length && data[length] != '>'; length++)
+        {
+            if (!char.IsAsciiHexDigit((char)data[length]))
+                continue;
+            int digit = Convert.ToInt32(((char)data[length]).ToString(), 16);
+            if (high < 0)
+                high = digit;
+            else
+            {
+                work += letters[high * 16 + digit];
+                high = -1;
+            }
         }
 
         return work;

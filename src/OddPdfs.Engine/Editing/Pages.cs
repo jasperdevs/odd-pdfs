@@ -260,6 +260,47 @@ public static class Pages
         Link(edit, root, [.. before, .. all]);
     }
 
+    /// <summary>Brings along what is attached to a file, when all of it comes. A second one with the same name gets another one.</summary>
+    private static void AdoptAttachments(PdfFile.Edit edit, PdfFile from, Func<object?, object?> copy)
+    {
+        List<(PdfString Name, object? File)> ListOf(Func<object?, object?> get, PdfDict catalog)
+        {
+            var found = new List<(PdfString, object?)>();
+            var seen = new HashSet<int>();
+            void Walk(object? node, int depth)
+            {
+                if (node is PdfRef { Number: var number } && !seen.Add(number) || get(node) is not PdfDict dict || depth > 32)
+                    return;
+                var names = get(dict.Get("Names")) as PdfArray ?? [];
+                for (int i = 0; i + 1 < names.Count; i += 2)
+                    if (get(names[i]) is PdfString name && get(names[i + 1]) is PdfDict)
+                        found.Add((name, names[i + 1]));
+                foreach (var kid in get(dict.Get("Kids")) as PdfArray ?? [])
+                    Walk(kid, depth + 1);
+            }
+
+            Walk((get(catalog.Get("Names")) as PdfDict)?.Get("EmbeddedFiles"), 0);
+            return found;
+        }
+
+        var theirs = ListOf(from.Resolve, from.Catalog);
+        if (theirs.Count == 0)
+            return;
+        var all = ListOf(edit.Get, edit.Catalog);
+        var known = all.Select(item => item.Name.ToString()).ToHashSet();
+        foreach (var (name, file) in theirs)
+        {
+            string free = name.ToString();
+            for (int i = 2; !known.Add(free); i++)
+                free = $"{Path.GetFileNameWithoutExtension(name.ToString())} {i}{Path.GetExtension(name.ToString())}";
+            all.Add((free == name.ToString() ? name : PdfString.Text(free), copy(file)));
+        }
+
+        // Readers look for a name in this order.
+        all.Sort((one, other) => one.Name.Bytes.AsSpan().SequenceCompareTo(other.Name.Bytes));
+        edit.ChangeIn<PdfDict>(edit.Catalog, "Names")["EmbeddedFiles"] = new PdfDict { ["Names"] = new PdfArray(all.SelectMany(item => (object?[])[item.Name, item.File])) };
+    }
+
     /// <summary>What nothing may lead to when the file is written: pages that are no longer in it.</summary>
     public static HashSet<int> Removed(PdfFile file)
     {
@@ -395,6 +436,10 @@ public static class Pages
 
         Fields.Adopt(edit, from, result, value => Copy(value), Finish);
         AdoptOutline(edit, from, allowed, allowed.Count == all.Count, value => Copy(value));
+        if (allowed.Count == all.Count)
+            AdoptAttachments(edit, from, value => Copy(value));
+        else
+            Unused.Forget(edit, result, isStrict: false);
         Finish();
 
         // Layers, so that what was hidden stays hidden.

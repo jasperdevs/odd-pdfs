@@ -280,8 +280,9 @@ public sealed unsafe class PdfView : IDisposable
                     uint code = Pdfium.FPDFText_GetUnicode(text, i);
                     if (code is 0 or 0xFFFE or 0xFFFF)
                         continue;
-                    // A line break inside of a word, which PDFium marks like this.
-                    if (code == 2)
+                    // A word that goes on in the next line. PDFium marks it like this, and leaves the line break out.
+                    bool isBroken = code == 2;
+                    if (isBroken)
                         code = '-';
                     var area = default(RectD);
                     Pdfium.RectF box;
@@ -293,6 +294,11 @@ public sealed unsafe class PdfView : IDisposable
                     // Some letters take two places, also when PDFium already gives them as two.
                     string letter = code > 0xFFFF && code <= 0x10FFFF ? char.ConvertFromUtf32((int)code) : ((char)code).ToString();
                     letters.Add(new(letter, area, span, piece, Pdfium.FPDFText_IsGenerated(text, i) == 1));
+                    if (isBroken)
+                    {
+                        letters.Add(new("\r", default, default, piece, true));
+                        letters.Add(new("\n", default, default, piece, true));
+                    }
                 }
 
                 return TextRepair.Apply(letters);
