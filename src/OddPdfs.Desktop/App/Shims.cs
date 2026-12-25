@@ -36,3 +36,20 @@ namespace OddSnap.Services
             .Select(folder => Path.Combine(folder, name)).FirstOrDefault(File.Exists);
     }
 }
+
+namespace OddSnap.Services
+{
+    // What OddSnap's reader of text on a Mac hands over. Its other half is about screenshots.
+    internal interface ITextReader
+    {
+        string LanguageTag { get; }
+        bool IsRightToLeft { get; }
+        int MaxImageDimension { get; }
+        Task<ReadText> ReadAsync(System.Drawing.Bitmap picture, ref byte[] staging);
+    }
+
+    internal sealed record ReadText(string Text, IReadOnlyList<ReadLine> Lines);
+    internal sealed record ReadLine(string Text, IReadOnlyList<ReadWord> Words);
+    internal readonly record struct ReadWord(string Text, RectangleD Bounds);
+    internal readonly record struct RectangleD(double X, double Y, double Width, double Height);
+}

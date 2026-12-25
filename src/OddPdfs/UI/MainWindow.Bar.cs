@@ -1,0 +1,302 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OddPdfs.Engine;
+using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+using OddPdfs.Services;
+using OddSnap.Helpers;
+using OddSnap.Services;
+using OddSnap.UI;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using Cursor = System.Windows.Input.Cursor;
+using Cursors = System.Windows.Input.Cursors;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using MenuItem = System.Windows.Controls.MenuItem;
+using Orientation = System.Windows.Controls.Orientation;
+using TextBlock = System.Windows.Controls.TextBlock;
+using TextBox = Wpf.Ui.Controls.TextBox;
+using VerticalAlignment = System.Windows.VerticalAlignment;
+
+namespace OddPdfs.UI;
+
+internal sealed partial class MainWindow
+{
+    private static readonly (Tool Tool, string Icon, string Name)[] Shapes =
+        [(Tool.Rectangle, Icons.Rectangle, "Rectangle"), (Tool.Oval, Icons.Oval, "Oval"), (Tool.Line, Icons.Line, "Line"), (Tool.Arrow, Icons.Arrow, "Arrow")];
+
+    private readonly TextBox _page = new() { Width = 48, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, ClearButtonEnabled = false, TextAlignment = TextAlignment.Center };
+    private readonly TextBlock _pageCount = Ui.Text("", quiet: true);
+    private readonly Dictionary<Tool, ToolButton> _tools = [];
+    private readonly StackPanel _toolRow = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+    private ToolButton _panel = null!, _save = null!, _print = null!, _undo = null!, _redo = null!, _shapes = null!, _sign = null!, _percent = null!, _smaller = null!, _larger = null!, _organize = null!, _search = null!, _toolMenu = null!, _more = null!;
+    private StackPanel _zoomRow = null!, _pageRow = null!;
+
+    private void BuildBar()
+    {
+        _panel = new ToolButton(Icons.Panel, "Side panel", "F4", TogglePanel, turns: true);
+        var open = new ToolButton(Icons.Open, "Open", "Ctrl+O", ChooseFiles);
+        _save = new ToolButton(Icons.Save, "Save", "Ctrl+S", () => _ = Current?.SaveAsync());
+        _print = new ToolButton(Icons.Print, "Print", "Ctrl+P", () => { if (Current is { } view) Printing.Open(view); });
+        _undo = new ToolButton(Icons.Undo, "Undo", "Ctrl+Z", () => Current?.File.Undo(), turns: true);
+        _redo = new ToolButton(Icons.Redo, "Redo", "Ctrl+Y", () => Current?.File.Redo(), turns: true);
+        var left = WindowParts.Row(2, _panel, open, _save, _print, Gap(), _undo, _redo);
+
+        AddTool(Tool.Select, Icons.Select, "Select");
+        AddTool(Tool.Highlight, Icons.Highlight, "Highlight");
+        AddTool(Tool.Pen, Icons.Pen, "Draw");
+        AddTool(Tool.Text, Icons.Text, "Write text");
+        AddTool(Tool.Note, Icons.Note, "Note");
+        _shapes = new ToolButton(Icons.Shapes, "Shapes", null, () => { if (Current is { } view) view.Reader.Tool = Tool.Rectangle; }) { IsTool = true, Margin = new Thickness(0, 0, 2, 0) };
+        _toolRow.Children.Add(_shapes);
+        _sign = new ToolButton(Icons.Sign, "Sign", null, () => { if (Current is { } view) Signing.ShowMenu(view, _sign); }) { Margin = new Thickness(0, 0, 2, 0) };
+        _toolRow.Children.Add(_sign);
+        AddTool(Tool.BlackOut, Icons.BlackOut, "Black out");
+        _toolMenu = new ToolButton(Icons.Pen, "Tools", null, opens: true) { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center };
+        _toolMenu.Click += ShowToolMenu;
+
+        _page.Named(T("Page"));
+        _pageCount.VerticalAlignment = VerticalAlignment.Center;
+        _pageCount.TextWrapping = TextWrapping.NoWrap;
+        _page.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+                ShowPage();
+            else if (e.Key != Key.Enter)
+                return;
+            else if (Current is { } view && int.TryParse(_page.Text, out int page))
+                view.Reader.JumpTo(Math.Clamp(page, 1, view.File.PageCount) - 1);
+            e.Handled = true;
+            Current?.Reader.KeyTarget.Focus();
+            ShowPage();
+        };
+        _page.GotKeyboardFocus += (_, _) => _page.SelectAll();
+        _page.LostKeyboardFocus += (_, _) => ShowPage();
+        _pageRow = WindowParts.Row(6, _page, _pageCount);
+        _smaller = new ToolButton(Icons.ZoomOut, "Zoom out", "Ctrl+-", () => Current?.Reader.Step(false));
+        _larger = new ToolButton(Icons.ZoomIn, "Zoom in", "Ctrl++", () => Current?.Reader.Step(true));
+        _percent = new ToolButton(null, "100%") { MinWidth = 60 };
+        _percent.ToolTip = T("Zoom");
+        _percent.Click += ShowZoomMenu;
+        _zoomRow = WindowParts.Row(0, _smaller, _percent, _larger);
+        _organize = new ToolButton(Icons.Pages, "Arrange pages", null, () => Current?.Organize(!Current.IsOrganizing)) { IsTool = true };
+        _search = new ToolButton(Icons.Search, "Search", "Ctrl+F", () => Current?.ShowSearch());
+        _more = new ToolButton(Icons.More, "More", null);
+        _more.Click += ShowMore;
+        var right = WindowParts.Row(2, _pageRow, Gap(), _zoomRow, Gap(), _organize, _search, _more);
+
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.Children.Add(left);
+        row.Children.Add(new Grid { Children = { _toolRow, _toolMenu } }.At(column: 1));
+        row.Children.Add(right.At(column: 2));
+        _bar.Padding = new Thickness(8, 4, 8, 6);
+        _bar.BorderThickness = new Thickness(0, 0, 0, 1);
+        _bar.SetResourceReference(Border.BorderBrushProperty, "DividerStrokeColorDefaultBrush");
+        _bar.Child = row;
+    }
+
+    private static Border Gap() => new() { Width = 8 };
+
+    private void AddTool(Tool tool, string icon, string name)
+    {
+        var button = new ToolButton(icon, name, clicked: () =>
+        {
+            if (Current is not { } view)
+                return;
+            if (view.IsOrganizing)
+                view.Organize(false);
+            // A second click lets go of it.
+            view.Reader.Tool = view.Reader.Tool == tool ? Tool.Select : tool;
+        })
+        { IsTool = true, Margin = new Thickness(0, 0, 2, 0) };
+        _tools[tool] = button;
+        _toolRow.Children.Add(button);
+    }
+
+    /// <summary>In a narrow window the least needed go first. All of it is also in the menu or has a key.</summary>
+    private void FitBar()
+    {
+        double width = ActualWidth / Math.Max(0.5, UiScale.Current);
+        static Visibility If(bool shows) => shows ? Visibility.Visible : Visibility.Collapsed;
+        _toolRow.Visibility = If(width >= 960);
+        _toolMenu.Visibility = If(width < 960);
+        _undo.Visibility = _redo.Visibility = If(width >= 640);
+        _print.Visibility = If(width >= 700);
+        _smaller.Visibility = _larger.Visibility = If(width >= 760);
+    }
+
+    private void ShowPage()
+    {
+        if (Current is not { } view)
+            return;
+        if (!_page.IsKeyboardFocusWithin)
+            _page.Text = (view.Reader.CurrentPage + 1).ToString(System.Globalization.CultureInfo.CurrentCulture);
+        _pageCount.Text = "/ " + view.File.PageCount.ToString(System.Globalization.CultureInfo.CurrentCulture);
+    }
+
+    private void ShowTabs() => _tabs.Show([.. _views.Select(view => (view.File.Title, view.File.Document.Path, view.File.Document.IsUnsaved || view.File.MarkCount > 0))], Current is null ? -1 : _views.IndexOf(Current));
+
+    /// <summary>Shows what can be done now.</summary>
+    private void Update()
+    {
+        ShowTabs();
+        var view = Current;
+        Title = view is null ? AppIdentity.Name : view.File.Title + " - " + AppIdentity.Name;
+        _start.Visibility = view is null ? Visibility.Visible : Visibility.Collapsed;
+        _bar.Visibility = view is null ? Visibility.Collapsed : Visibility.Visible;
+        Cursor = _opening > 0 ? Cursors.Wait : null;
+        if (view is null)
+            return;
+        var document = view.File.Document;
+        _bar.IsEnabled = !view.IsBusy;
+        _save.IsEnabled = document.IsUnsaved || view.File.MarkCount > 0 || document.Path is null;
+        _undo.IsEnabled = document.CanUndo;
+        _redo.IsEnabled = document.CanRedo;
+        _undo.ToolTip = Tip("Undo", document.UndoName, "Ctrl+Z");
+        _redo.ToolTip = Tip("Redo", document.RedoName, "Ctrl+Y");
+        _panel.IsOn = SettingsStore.Now.ShowsPanel;
+        _organize.IsOn = view.IsOrganizing;
+        foreach (var (tool, button) in _tools)
+            button.IsOn = !view.IsOrganizing && (tool == view.Reader.Tool || tool == Tool.Highlight && view.Reader.Tool is Tool.Underline or Tool.StrikeOut && tool == Tool.Highlight);
+        _shapes.IsOn = !view.IsOrganizing && view.Reader.Tool is Tool.Rectangle or Tool.Oval or Tool.Line or Tool.Arrow;
+        _toolMenu.IsOn = view.Reader.Tool != Tool.Select;
+        _percent.Label = Math.Round(view.Reader.Percent).ToString(System.Globalization.CultureInfo.CurrentCulture) + "%";
+        ShowPage();
+
+        static string Tip(string what, string? name, string key) => $"{T(what)}{(name is null ? "" : ": " + name)} ({HotkeyFormatter.Shown(key)})";
+    }
+
+    private void TogglePanel()
+    {
+        SettingsStore.Now.ShowsPanel = !SettingsStore.Now.ShowsPanel;
+        SettingsStore.Save();
+        Current?.ShowPanel();
+        Update();
+    }
+
+    // Menus
+
+    private static ContextMenu Menu(UIElement from) => new() { PlacementTarget = from, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+
+    private static void Open(ContextMenu menu)
+    {
+        LocalizationService.ApplyTo(menu);
+        menu.IsOpen = true;
+    }
+
+    private static MenuItem Checked(MenuItem item, bool isOn)
+    {
+        item.IsCheckable = true;
+        item.IsChecked = isOn;
+        return item;
+    }
+
+    private void ShowZoomMenu()
+    {
+        if (Current is not { } view)
+            return;
+        var menu = Menu(_percent);
+        double now = view.Reader.Zoom;
+        menu.Items.Add(Checked(FileView.Entry("Fit width", () => view.Reader.Zoom = Reader.FitWidth, "Ctrl+0"), now == Reader.FitWidth));
+        menu.Items.Add(Checked(FileView.Entry("Whole page", () => view.Reader.Zoom = Reader.FitPage, "Ctrl+2"), now == Reader.FitPage));
+        menu.Items.Add(new Separator());
+        foreach (int percent in (int[])[50, 75, 100, 125, 150, 200, 400])
+            menu.Items.Add(Checked(FileView.Entry(percent + "%", () => view.Reader.Zoom = percent, percent == 100 ? "Ctrl+1" : null), now == percent));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Checked(FileView.Entry("Two pages side by side", () =>
+        {
+            SettingsStore.Now.TwoPages = view.Reader.TwoPages = !view.Reader.TwoPages;
+            SettingsStore.Save();
+        }), view.Reader.TwoPages));
+        Open(menu);
+    }
+
+    private void ShowToolMenu()
+    {
+        if (Current is not { } view)
+            return;
+        var menu = Menu(_toolMenu);
+        foreach (var (tool, button) in _tools)
+        {
+            menu.Items.Add(Checked(FileView.Entry(button.Name, button.Press), view.Reader.Tool == tool));
+            if (tool != Tool.Note)
+                continue;
+            foreach (var (shape, _, name) in Shapes)
+                menu.Items.Add(Checked(FileView.Entry(name, () => view.Reader.Tool = shape), view.Reader.Tool == shape));
+        }
+
+        menu.Items.Add(FileView.Entry("Sign", () => Signing.ShowMenu(view, _toolMenu)));
+        Open(menu);
+    }
+
+    private void ShowTabMenu(int index)
+    {
+        var view = _views[index];
+        var menu = new ContextMenu { PlacementTarget = _tabs };
+        menu.Items.Add(FileView.Entry("Close", () => _ = CloseAsync(view), "Ctrl+W"));
+        menu.Items.Add(FileView.Entry("Close others", async () =>
+        {
+            foreach (var other in _views.Where(other => other != view).ToList())
+                if (!await CloseAsync(other))
+                    return;
+        }, isEnabled: _views.Count > 1));
+        if (view.File.Document.Path is { } path)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(FileView.Entry("Show in folder", () => FileActions.ShowInFolder(path)));
+            menu.Items.Add(FileView.Entry("Copy path", () => _ = Copying.SetText(path)));
+        }
+
+        Open(menu);
+    }
+
+    private void ShowMore()
+    {
+        if (Current is not { } view)
+            return;
+        var menu = Menu(_more);
+        void Add(string name, Action act, string? key = null) => menu.Items.Add(FileView.Entry(name, act, key));
+        Add("Save as...", () => _ = view.SaveAsync(asNew: true), "Ctrl+Shift+S");
+        Add("Print...", () => Printing.Open(view), "Ctrl+P");
+        Add("Make smaller...", () => SmallerDialog.Open(view));
+        Add("Password...", () => LockDialog.Open(view));
+        menu.Items.Add(new Separator());
+        Add("Arrange pages", () => view.Organize(true));
+        Add("Turn this page", () => view.TurnCurrent(90), "Ctrl+R");
+        Add("Split...", () => SplitDialog.Open(view));
+        Add("Merge with other files...", () => MergeDialog.Open(this, view));
+        Add("Save pages as pictures...", () => PicturesDialog.Open(view));
+        menu.Items.Add(new Separator());
+        Add("Make scanned pages searchable...", () => ScanDialog.Open(view));
+        Add("Add a picture...", () => Signing.AddPicture(view));
+        Add("Make notes and forms fixed", view.Flatten);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Checked(FileView.Entry("Dark pages", () =>
+        {
+            SettingsStore.Now.DarkPages = SettingsStore.Now.DarkPages == DarkPages.Off ? DarkPages.On : DarkPages.Off;
+            SettingsStore.SaveAndTell();
+        }), SettingsStore.Now.DarkPages != DarkPages.Off));
+        Add("About this file", () => AboutFileDialog.Open(view), "Ctrl+D");
+        Add("Settings", ShowSettings);
+        Open(menu);
+    }
+
+    public void ShowSettings() => SettingsWindow.Open(this);
+
+    private void ShowUpdates() => SettingsWindow.Open(this, SettingsWindow.UpdatesTab);
+
+    /// <summary>A button beside the tabs. It interrupts nobody.</summary>
+    public void ShowUpdate(string version)
+    {
+        _update.ToolTip = Ui.T("Version {0} is here", version);
+        _update.Visibility = Visibility.Visible;
+    }
+}

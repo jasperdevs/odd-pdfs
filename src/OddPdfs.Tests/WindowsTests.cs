@@ -1,0 +1,90 @@
+using System.Drawing.Printing;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OddPdfs.Engine;
+using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Tests;
+using OddPdfs.Engine.Viewing;
+using OddPdfs.Services;
+using OddPdfs.UI;
+
+namespace OddPdfs.Desktop.Tests;
+
+/// <summary>What only Windows does, or does its own way.</summary>
+public sealed class WindowsTests
+{
+    [Fact]
+    public void Pages_are_drawn_for_the_printer_as_large_as_they_are()
+    {
+        using var document = Samples.Open(Samples.Pages("One", "Two", "Three"));
+        PrintDocument print;
+        try
+        {
+            print = Printing.Prepare(document.View, "Test", new PrinterSettings(), [0, 2], null, CancellationToken.None);
+            if (!print.PrinterSettings.IsValid)
+                return; // a computer without any printer
+        }
+        catch (InvalidPrinterException)
+        {
+            return;
+        }
+
+        var preview = new PreviewPrintController();
+        print.PrintController = preview;
+        print.Print();
+        var pages = preview.GetPreviewPageInfo();
+        Assert.Equal(2, pages.Length);
+        Assert.All(pages, page => Assert.True(page.PhysicalSize.Width > page.PhysicalSize.Height, "a wide page is printed on wide paper"));
+    }
+
+    [Fact]
+    public async Task Text_in_a_picture_is_read_and_becomes_searchable()
+    {
+        var languages = TextReading.Languages();
+        if (languages.FirstOrDefault(language => language.Tag.StartsWith("en", StringComparison.OrdinalIgnoreCase)) is not { Tag: { } tag })
+            return; // not every Windows has it
+        using var written = Samples.Open(Samples.Pages("Garden invoice 2026"));
+        byte[] picture = Pictures.ToPng(written.View.DrawPage(0, 300 / 72d));
+        using var scan = PdfDocument.Create((edit, pages) => pages.Add(Pictures.AddPage(edit, picture, PictureSheet.SameAsPicture)!.Value));
+        Assert.True(Scans.IsScan(scan.View, 0));
+        var words = await ScanDialog.ReadPagesAsync(scan.View, [0], tag, null, CancellationToken.None);
+        var shape = scan.View.GetShape(0);
+        scan.Change("Text", edit => Scans.AddWords(edit, scan.PageList[0], shape, words[0]));
+        Assert.Contains("Garden", scan.TextOf(0));
+        Assert.False(Scans.IsScan(scan.View, 0));
+        var found = scan.View.GetText(0);
+        var hit = found.Find("invoice", false, false).Single();
+        var area = found.LinesOf(hit.Start, hit.Length)[0];
+        // The same place as in the page that it was a picture of, in parts of the page.
+        var (width, height) = scan.View.GetSize(0);
+        var before = written.View.GetText(0);
+        var there = before.LinesOf(before.Text.IndexOf("invoice", StringComparison.Ordinal), 7)[0];
+        Assert.InRange(area.Middle.X / width, there.Left / 400, there.Right / 400);
+        Assert.InRange(area.Middle.Y / height, there.Top / 300, there.Bottom / 300);
+    }
+
+    [Fact]
+    public void Pictures_that_only_Windows_opens_become_pages()
+    {
+        var pixels = new byte[40 * 20 * 4];
+        Array.Fill(pixels, (byte)200);
+        var image = BitmapSource.Create(40, 20, 96, 96, PixelFormats.Bgra32, null, pixels, 160);
+        using var stream = new MemoryStream();
+        new TiffBitmapEncoder { Frames = { BitmapFrame.Create(image) } }.Save(stream);
+        var read = PictureKinds.Read(stream.ToArray());
+        Assert.NotNull(read);
+        Assert.Equal((40, 20), (read.Width, read.Height));
+        Assert.Null(PictureKinds.Read([1, 2, 3, 4]));
+    }
+
+    [Fact]
+    public void Letters_of_every_alphabet_have_an_outline() => AppThread.Run(() =>
+    {
+        foreach (string text in new[] { "Garden", "Привет", "שלום", "مرحبا", "日本語", "ไทย" })
+        {
+            string path = Letters.OutlineOf(text, Letters.Handwriting[0].Family, 40);
+            Assert.True(path.Length > 50, text);
+            Assert.False(string.IsNullOrEmpty(Letters.ToPdf(path, 50)), text);
+        }
+    });
+}

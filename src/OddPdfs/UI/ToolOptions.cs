@@ -27,7 +27,7 @@ namespace OddPdfs.UI;
 internal sealed class ToolOptions : Border
 {
     private static readonly string[] MarkColors = ["#FFD84D", "#A6E36B", "#7FD3FF", "#FF9EC4", "#FFB26B"];
-    private static readonly string[] PenColors = ["#1A1A1A", "#C8202F", "#0B57D0", "#137A3F", "#E4570F", "#7B2FBE"];
+    private static readonly string[] PenColors = ["#1A1A1A", "#E03131", "#0B57D0", "#137A3F", "#E4570F", "#7B2FBE"];
 
     private readonly FileView _view;
 

@@ -240,7 +240,7 @@ internal sealed class SidePanel : Grid
     private void Follow(OutlineItem item)
     {
         if (item.Page >= 0)
-            _reader.GoTo(item.Page, item.Y is { } y ? Math.Clamp(y / Math.Max(1, _file.Document.View.GetSize(item.Page).Height), 0, 1) : 0);
+            _reader.JumpTo(item.Page, item.Y is { } y ? Math.Clamp(y / Math.Max(1, _file.Document.View.GetSize(item.Page).Height), 0, 1) : 0);
         else if (item.Address is { } address)
             Ui.OpenAddress(address);
     }
@@ -285,8 +285,7 @@ internal sealed class SidePanel : Grid
     private async Task SearchAsync(string wanted, bool whole, bool exact, bool stay, CancellationToken stop)
     {
         _count.Text = Ui.T("Searching...");
-        // From where someone is to the end, and then from the start.
-        int count = _file.PageCount, start = Math.Clamp(_reader.CurrentPage, 0, Math.Max(0, count - 1)), done = 0;
+        int count = _file.PageCount, start = _reader.CurrentPage, done = 0;
         bool hasGone = stay;
         while (done < count)
         {
@@ -301,8 +300,7 @@ internal sealed class SidePanel : Grid
                     var until = Environment.TickCount64 + 80;
                     while (done < count && Environment.TickCount64 < until && !stop.IsCancellationRequested)
                     {
-                        int page = (start + done) % count;
-                        done++;
+                        int page = done++;
                         var text = view.GetText(page);
                         var hits = text.Find(wanted, whole, exact);
                         if (hits.Count > 0)
@@ -332,22 +330,24 @@ internal sealed class SidePanel : Grid
 
             if (some.Count > 0)
             {
-                if (!hasGone)
+                _reader.ShowHits(_hits);
+                // The first one from where someone is.
+                if (!hasGone && _order.FindIndex(hit => hit.Page >= start) is >= 0 and var next)
                 {
                     hasGone = true;
-                    _reader.ShowHits(_hits);
-                    Go(1);
+                    GoTo(next);
                 }
-                else
+                else if (_at >= 0)
                 {
-                    _reader.ShowHits(_hits);
-                    if (_at >= 0)
-                        _reader.ShowHit(_order[_at].Page, _order[_at].Index);
+                    _reader.ShowHit(_order[_at].Page, _order[_at].Index);
                 }
             }
 
             ShowCount(done < count);
         }
+
+        if (!hasGone && _order.Count > 0)
+            GoTo(0);
 
         _blackOut.Visibility = _order.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -369,12 +369,11 @@ internal sealed class SidePanel : Grid
         text.Inlines.Add(new System.Windows.Documents.Run(around[..at]));
         text.Inlines.Add(new System.Windows.Documents.Run(around.Substring(at, Math.Min(length, around.Length - at))) { FontWeight = FontWeights.SemiBold });
         text.Inlines.Add(new System.Windows.Documents.Run(around[Math.Min(around.Length, at + length)..]));
-        text.MaxHeight = 40;
         LocalizationService.SetIsLeftToRight(text, true);
         var number = Ui.Text((page + 1).ToString(System.Globalization.CultureInfo.CurrentCulture), Sizes.SmallText, quiet: true);
         number.Margin = new Thickness(8, 1, 0, 0);
         int row = _order.Count - 1;
-        _found.Children.Add(new RowButton(new DockPanel { Children = { number.Docked(Dock.Right), text } }, Ui.T("Page {0}", page + 1) + ": " + around, () => GoTo(row)));
+        _found.Children.Add(new RowButton(new DockPanel { Children = { number.Docked(Dock.Right), new Border { MaxHeight = 38, ClipToBounds = true, Child = text } } }, Ui.T("Page {0}", page + 1) + ": " + around, () => GoTo(row)));
     }
 
     private void ShowCount(bool goesOn)

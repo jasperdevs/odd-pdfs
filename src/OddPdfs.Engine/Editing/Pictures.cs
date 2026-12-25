@@ -29,18 +29,22 @@ public static class Pictures
             return (edit.Add(new PdfStream(dict, picture)), jpeg.Width, jpeg.Height, jpeg.Turn, jpeg.Dpi);
         }
 
-        Raw? raw = null;
+        var raw = Read(picture);
+        return raw is null ? null : (Add(edit, raw), raw.Width, raw.Height, 0, raw.Dpi);
+    }
+
+    /// <summary>Opens a picture of any kind that is known here. Null when it is none.</summary>
+    public static Raw? Read(byte[] picture)
+    {
         try
         {
             var read = ImageResult.FromMemory(picture, ColorComponents.RedGreenBlueAlpha);
-            raw = new Raw(read.Width, read.Height, read.Data, PngDpi(picture));
+            return new Raw(read.Width, read.Height, read.Data, PngDpi(picture));
         }
         catch (Exception)
         {
-            raw = OtherKinds?.Invoke(picture);
+            return OtherKinds?.Invoke(picture);
         }
-
-        return raw is null ? null : (Add(edit, raw), raw.Width, raw.Height, 0, raw.Dpi);
     }
 
     internal static PdfDict About(int width, int height, string colors) => new()
@@ -161,6 +165,37 @@ public static class Pictures
         return page;
     }
 
+    /// <summary>How far to turn it to the right so that it is upright, as the camera noted it.</summary>
+    public static int TurnOf(byte[] picture) => picture is [0xFF, 0xD8, ..] ? ReadJpeg(picture)?.Turn ?? 0 : 0;
+
+    public static Raw Turn(Raw picture, int degrees)
+    {
+        if (degrees % 360 == 0)
+            return picture;
+        var (width, height) = degrees % 180 == 0 ? (picture.Width, picture.Height) : (picture.Height, picture.Width);
+        var from = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, int>(picture.Rgba);
+        var pixels = new byte[picture.Rgba.Length];
+        var to = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, int>(pixels.AsSpan());
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                var (fromX, fromY) = degrees switch { 90 => (y, picture.Height - 1 - x), 180 => (picture.Width - 1 - x, picture.Height - 1 - y), _ => (picture.Width - 1 - y, x) };
+                to[y * width + x] = from[fromY * picture.Width + fromX];
+            }
+
+        return new Raw(width, height, pixels, picture.Dpi);
+    }
+
+    /// <param name="longest">What the longer side may be.</param>
+    public static Raw Shrink(Raw picture, int longest)
+    {
+        double scale = (double)longest / Math.Max(picture.Width, picture.Height);
+        if (scale >= 1)
+            return picture;
+        int width = Math.Max(1, (int)(picture.Width * scale)), height = Math.Max(1, (int)(picture.Height * scale));
+        return new Raw(width, height, Smaller.Resize(picture.Rgba, picture.Width, picture.Height, 4, width, height), picture.Dpi * scale);
+    }
+
     // Reading what a picture says about itself
 
     internal sealed record Jpeg(int Width, int Height, int Parts, bool IsAdobe, int Turn, double Dpi);
@@ -249,6 +284,14 @@ public static class Pictures
     {
         using var output = new MemoryStream();
         new StbImageWriteSharp.ImageWriter().WritePng(Rgb(image), image.Width, image.Height, StbImageWriteSharp.ColorComponents.RedGreenBlue, output);
+        return output.ToArray();
+    }
+
+    /// <summary>With what can be seen through.</summary>
+    public static byte[] ToPng(Raw picture)
+    {
+        using var output = new MemoryStream();
+        new StbImageWriteSharp.ImageWriter().WritePng(picture.Rgba, picture.Width, picture.Height, StbImageWriteSharp.ColorComponents.RedGreenBlueAlpha, output);
         return output.ToArray();
     }
 

@@ -105,7 +105,7 @@ internal sealed partial class FileView : Grid
         Reader.LinkFollowed += Follow;
         Reader.NoteWanted += WriteNote;
         Reader.MenuWanted += ShowMenu;
-        Panel.Pages.Opened += page => Reader.GoTo(page);
+        Panel.Pages.Opened += page => Reader.JumpTo(page);
         Hook(Panel.Pages);
         ShowPanel();
         Panel.Pages.Current = 0;
@@ -307,7 +307,7 @@ internal sealed partial class FileView : Grid
     {
         if (link.Page >= 0)
         {
-            Reader.GoTo(link.Page, link.Y is { } y ? Math.Clamp(y / Math.Max(1, File.Document.View.GetSize(link.Page).Height), 0, 1) : 0);
+            Reader.JumpTo(link.Page, link.Y is { } y ? Math.Clamp(y / Math.Max(1, File.Document.View.GetSize(link.Page).Height), 0, 1) : 0);
             return;
         }
 

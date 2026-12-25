@@ -75,6 +75,8 @@ internal class Dialog : Window
     {
         Status.Visibility = Status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Body.Children.Add(Status);
+        if (about is FrameworkElement first)
+            first.HorizontalAlignment = System.Windows.HorizontalAlignment.Left;
         _footer = WindowParts.Footer(about, answers);
         _layout.Children.Add(_footer.Docked(Dock.Bottom));
         _layout.Children.Add(Body);
@@ -110,6 +112,14 @@ internal class Dialog : Window
         return box;
     }
 
+    protected static System.Windows.Controls.CheckBox Check(string text)
+    {
+        var box = new System.Windows.Controls.CheckBox { Content = T(text), FontSize = Sizes.Text, Margin = new Thickness(0, 12, 0, 0) };
+        if (OperatingSystem.IsWindows())
+            box.Padding = new Thickness(0, box.Padding.Top, 0, box.Padding.Bottom);
+        return box;
+    }
+
     protected static TextBox Entry(string text = "", string placeholder = "") =>
         new() { Text = text, PlaceholderText = placeholder.Length > 0 ? T(placeholder) : "", ClearButtonEnabled = false, FontSize = Sizes.Text };
 }
@@ -139,6 +149,8 @@ internal sealed class Question : Dialog
 
     /// <summary>For tests, which answer by themselves.</summary>
     internal static Func<string, string, string[], int>? AnswerInstead { get; set; }
+
+    internal static Question ForTest(Window? owner, string title, string message, params string[] answers) => new(owner, title, message, answers);
 
     /// <param name="answers">From the one that does nothing to the one that is meant.</param>
     /// <returns>Which one, or 0 when the window was closed.</returns>

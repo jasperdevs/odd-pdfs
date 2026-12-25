@@ -199,6 +199,13 @@ internal sealed class PageGrid : Grid
         return new Rect(Whole(cell.X + (cell.Width - width) / 2), Whole(cell.Y + Gap / 2 + (PictureHeight - height) / 2), width, height);
     }
 
+    /// <summary>The middle of a page as it is shown now. For tests.</summary>
+    internal Point OnScreen(int page)
+    {
+        var cell = CellOf(page);
+        return new Point(cell.X + cell.Width / 2, cell.Y + cell.Height / 2 - _scroller.VerticalOffset);
+    }
+
     private int? PageAt(Point p)
     {
         for (int page = FirstVisible; page <= LastVisible; page++)
@@ -562,12 +569,13 @@ internal sealed class PageGrid : Grid
         }
     }
 
-    private sealed class Sheet : FrameworkElement
+    private sealed class Sheet : Panel
     {
         private readonly PageGrid _grid;
 
         public Sheet(PageGrid grid)
         {
+            Background = System.Windows.Media.Brushes.Transparent; // without one, the mouse goes through it on Linux and macOS
             _grid = grid;
             Focusable = true;
             FocusVisualStyle = null;

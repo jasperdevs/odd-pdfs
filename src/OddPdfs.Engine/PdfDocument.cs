@@ -358,6 +358,48 @@ public sealed class PdfDocument : IDisposable
         }
     }
 
+    /// <summary>The file as it is now, without a password: for printing and for other programs that only read it.</summary>
+    public void WriteUnlocked(Stream output)
+    {
+        lock (_gate)
+            PdfWriter.WriteAll(File, output, null, Pages.Removed(File));
+    }
+
+    /// <summary>How the file would be if it was made smaller this way. The file itself stays as it is.</summary>
+    public IByteSource TrySmaller(SmallerOptions options, IProgress<double>? progress = null, CancellationToken stop = default)
+    {
+        var file = Copy();
+        var edit = file.Begin();
+        Smaller.Apply(edit, options, progress, stop);
+        edit.Commit();
+        stop.ThrowIfCancellationRequested();
+        return TemporaryFile.Write(output => PdfWriter.WriteAll(file, output, null, Pages.Removed(file)));
+    }
+
+    /// <summary>How large it would be if it was saved now.</summary>
+    public long Measure()
+    {
+        using var counter = new CountingStream();
+        Write(counter);
+        return counter.Length;
+    }
+
+    private sealed class CountingStream : Stream
+    {
+        private long _length;
+        public override void Write(byte[] buffer, int offset, int count) => _length += count;
+        public override void Write(ReadOnlySpan<byte> buffer) => _length += buffer.Length;
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => _length;
+        public override long Position { get => _length; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
     /// <summary>Whether the file is not as it was when it was opened, because of another program.</summary>
     public bool IsChangedOnDisk()
     {

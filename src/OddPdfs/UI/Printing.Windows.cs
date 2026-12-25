@@ -1,0 +1,119 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Printing;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using OddPdfs.Engine.Viewing;
+using OddSnap.Services;
+
+namespace OddPdfs.UI;
+
+/// <summary>Prints with the window that Windows has for it.</summary>
+internal static class Printing
+{
+    private sealed class Owner(nint handle) : System.Windows.Forms.IWin32Window
+    {
+        public nint Handle => handle;
+    }
+
+    public static void Open(FileView view)
+    {
+        if (!view.File.May(Rights.Print) || view.File.Window is not { } window)
+            return;
+        int count = view.File.PageCount, current = view.Reader.CurrentPage;
+        using var dialog = new System.Windows.Forms.PrintDialog { UseEXDialog = true, AllowSomePages = true, AllowCurrentPage = true, AllowPrintToFile = false };
+        dialog.PrinterSettings.MinimumPage = dialog.PrinterSettings.FromPage = 1;
+        dialog.PrinterSettings.MaximumPage = dialog.PrinterSettings.ToPage = count;
+        try
+        {
+            if (dialog.ShowDialog(new Owner(new WindowInteropHelper(window).Handle)) != System.Windows.Forms.DialogResult.OK)
+                return;
+        }
+        catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception)
+        {
+            AppDiagnostics.LogError("print.dialog", ex);
+            Question.Tell(window, "Nothing can be printed", ex.Message);
+            return;
+        }
+
+        var settings = dialog.PrinterSettings;
+        int[] pages = settings.PrintRange switch
+        {
+            PrintRange.SomePages => [.. Enumerable.Range(Math.Clamp(settings.FromPage, 1, count) - 1, Math.Max(1, Math.Clamp(settings.ToPage, 1, count) - Math.Clamp(settings.FromPage, 1, count) + 1))],
+            PrintRange.CurrentPage => [current],
+            _ => [.. Enumerable.Range(0, count)],
+        };
+        _ = PrintAsync(view, settings, pages);
+    }
+
+    private static async Task PrintAsync(FileView view, PrinterSettings settings, int[] pages)
+    {
+        try
+        {
+            var pdf = view.File.Document.View;
+            string name = view.File.Title;
+            if (await view.Busy(Ui.T("Printing..."), (progress, stop) =>
+            {
+                using var document = Prepare(pdf, name, settings, pages, progress, stop);
+                document.Print();
+                stop.ThrowIfCancellationRequested();
+                return (object)true;
+            }, canStop: true) is not null)
+                view.Say(Ui.T("Sent to the printer"));
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.LogError("print", ex);
+            Question.Tell(view.File.Window, "Printing did not work", ex.Message);
+        }
+    }
+
+    /// <summary>Every page as large as the paper allows, but never larger than it is.</summary>
+    internal static PrintDocument Prepare(PdfView view, string name, PrinterSettings settings, IReadOnlyList<int> pages, IProgress<double>? progress, CancellationToken stop)
+    {
+        var document = new PrintDocument { DocumentName = name, PrinterSettings = settings, PrintController = new StandardPrintController() };
+        int at = 0;
+        document.QueryPageSettings += (_, e) =>
+        {
+            var (width, height) = view.GetSize(pages[at]);
+            e.PageSettings.Landscape = width > height;
+            // The paper with the size of the page, if the printer has it.
+            var (small, large) = (Math.Min(width, height) / 72 * 100, Math.Max(width, height) / 72 * 100);
+            if (settings.PaperSizes.Cast<PaperSize>().FirstOrDefault(paper => paper.Kind != PaperKind.Custom && Math.Abs(paper.Width - small) < 8 && Math.Abs(paper.Height - large) < 8) is { } fitting)
+                e.PageSettings.PaperSize = fitting;
+        };
+        document.PrintPage += (_, e) =>
+        {
+            if (stop.IsCancellationRequested)
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            var graphics = e.Graphics!;
+            var (width, height) = view.GetSize(pages[at]);
+            var paper = e.PageBounds;
+            // What the printer can't reach.
+            var free = RectangleF.FromLTRB(e.PageSettings.HardMarginX, e.PageSettings.HardMarginY, paper.Width - e.PageSettings.HardMarginX, paper.Height - e.PageSettings.HardMarginY);
+            double w = width / 72 * 100, h = height / 72 * 100;
+            double shrink = w <= paper.Width + 1 && h <= paper.Height + 1 ? 1 : Math.Min(free.Width / w, free.Height / h);
+            double dpi = Math.Clamp(Math.Max(graphics.DpiX, graphics.DpiY), 150, 300);
+            var picture = view.DrawPage(pages[at], Math.Min(dpi / 72 * shrink, Math.Sqrt(80e6 / Math.Max(1, width * height))), forPrinting: true);
+            using var bitmap = new Bitmap(picture.Width, picture.Height, PixelFormat.Format32bppRgb);
+            var data = bitmap.LockBits(new Rectangle(0, 0, picture.Width, picture.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+            for (int y = 0; y < picture.Height; y++)
+                Marshal.Copy(picture.Pixels, y * picture.Width * 4, data.Scan0 + y * data.Stride, picture.Width * 4);
+            bitmap.UnlockBits(data);
+            graphics.PageUnit = GraphicsUnit.Display;
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            // Drawing starts where the printer can reach, and not at the edge of the paper.
+            float left = (float)((paper.Width - w * shrink) / 2) - e.PageSettings.HardMarginX, top = (float)((paper.Height - h * shrink) / 2) - e.PageSettings.HardMarginY;
+            graphics.DrawImage(bitmap, new RectangleF(left, top, (float)(w * shrink), (float)(h * shrink)));
+            progress?.Report((at + 1d) / pages.Count);
+            e.HasMorePages = ++at < pages.Count;
+        };
+        return document;
+    }
+}

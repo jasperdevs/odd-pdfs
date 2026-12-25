@@ -25,7 +25,7 @@
     <SharedCode Include="$(Shared)Presentation\*.cs" Exclude="$(Shared)Presentation\*.Windows.cs;$(Shared)Presentation\FlatPopup.cs" />
     <!-- These tell the system the name of the program, so they are compiled with ours. See NameFiles below. -->
     <NamedCode Include="$(SharedDesktop)Platform\Linux\LinuxDesktop.cs;$(SharedDesktop)Platform\Linux\Portal.cs;$(SharedDesktop)Platform\Systems.cs" />
-    <NotShared Include="@(NamedCode);$(SharedDesktop)Platform\Linux\PulseSound.cs;$(SharedDesktop)Platform\Mac\MacDesktopSound.cs;$(SharedDesktop)Platform\Mac\MacSound.cs;$(SharedDesktop)Platform\Mac\MacTextReader.cs" />
+    <NotShared Include="@(NamedCode);$(SharedDesktop)Platform\Linux\PulseSound.cs;$(SharedDesktop)Platform\Mac\MacDesktopSound.cs;$(SharedDesktop)Platform\Mac\MacSound.cs" />
     <SharedCode Include="$(Shared)UI\Motion.cs;$(Shared)UI\WindowParts.cs;$(Shared)UI\WindowPlacement.cs;$(Shared)UI\WheelScrolling.cs;$(Shared)UI\ThemedConfirmDialog.cs;$(Shared)UI\UiScale.cs;$(Shared)UI\PopupWindowHelper.cs" />
     <SharedCode Include="$(Shared)Services\LocalizationService.cs;$(Shared)Services\HttpContentReader.cs;$(Shared)Helpers\HotkeyFormatter.cs" />
     <SharedCode Include="$(SharedDesktop)Presentation\*.cs;$(SharedDesktop)Native\*.cs;$(SharedDesktop)Platform\**\*.cs;$(SharedDesktop)UI\OddSnapWindowChrome.cs;$(SharedDesktop)Services\LocalizationService.Desktop.cs" Exclude="@(NotShared)" />
@@ -72,6 +72,7 @@
     <EmbeddedResource Include="$(Shared)App.xaml" LogicalName="Xaml/App.xaml" />
     <EmbeddedResource Include="$(Own)Assets\*.png;$(Own)Assets\*.ico" LogicalName="Assets/%(Filename)%(Extension)" />
     <Content Include="$(Own)Localization\*.json" Link="Localization\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(Own)Assets\Fonts\*.*" Link="Assets\Fonts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Localization\*.json" LogicalName="Localization/%(Filename)%(Extension)" />
   </ItemGroup>
 

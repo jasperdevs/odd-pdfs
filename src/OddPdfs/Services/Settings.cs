@@ -42,7 +42,7 @@ public sealed class Settings
     public double DefaultZoom { get; set; }
     public bool TwoPages { get; set; }
     public string MarkColor { get; set; } = "#FFD84D";
-    public string PenColor { get; set; } = "#C8202F";
+    public string PenColor { get; set; } = "#E03131";
     public string TextColor { get; set; } = "#1A1A1A";
     public double PenWidth { get; set; } = 2;
     public double TextSize { get; set; } = 12;
@@ -127,7 +127,7 @@ internal static class SettingsStore
         Changed?.Invoke();
     }
 
-    private static bool IsSame(string a, string b) => string.Equals(a, b, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+    public static bool IsSame(string a, string b) => string.Equals(a, b, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     public static RecentFile? Find(string path) => Now.Recent.Find(file => IsSame(file.Path, path));
 

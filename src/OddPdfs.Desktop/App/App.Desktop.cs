@@ -25,6 +25,18 @@ public partial class App
         ApplyFluentControlTheme();
     }
 
+    /// <summary>A Mac does not start a program again for a file, it tells the one that runs.</summary>
+    static partial void WatchSystem(Action<string[]> opened)
+    {
+        if (Avalonia.Application.Current?.TryGetFeature(typeof(Avalonia.Controls.ApplicationLifetimes.IActivatableLifetime)) is not Avalonia.Controls.ApplicationLifetimes.IActivatableLifetime lifetime)
+            return;
+        lifetime.Activated += (_, e) =>
+        {
+            if (e is Avalonia.Controls.ApplicationLifetimes.FileActivatedEventArgs files)
+                opened([.. files.Files.Select(file => file.Path is { IsFile: true } path ? path.LocalPath : "").Where(path => path.Length > 0)]);
+        };
+    }
+
     /// <summary>The controls look like those of the system, in its light or dark mode and its accent.</summary>
     internal static void ApplyFluentControlTheme()
     {

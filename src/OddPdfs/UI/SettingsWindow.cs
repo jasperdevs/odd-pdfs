@@ -1,0 +1,376 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using OddPdfs.Engine;
+using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+using OddPdfs.Services;
+using OddSnap.Helpers;
+using OddSnap.Services;
+using OddSnap.UI;
+using ComboBox = System.Windows.Controls.ComboBox;
+using FontFamily = System.Windows.Media.FontFamily;
+using HorizontalAlignment = System.Windows.HorizontalAlignment;
+using Image = System.Windows.Controls.Image;
+using Orientation = System.Windows.Controls.Orientation;
+using Size = System.Windows.Size;
+using TextBlock = System.Windows.Controls.TextBlock;
+using TextBox = Wpf.Ui.Controls.TextBox;
+using VerticalAlignment = System.Windows.VerticalAlignment;
+
+namespace OddPdfs.UI;
+
+/// <summary>Rows with a title, what it does, and something to change it with. Settings and the first start are made of them.</summary>
+internal static class SettingRows
+{
+    public static Border Card(string? icon, string title, string about, FrameworkElement? control)
+    {
+        var name = Ui.Text(Ui.T(title));
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0), Children = { name } };
+        if (about.Length > 0)
+        {
+            var line = Ui.Text(Ui.T(about), Sizes.SmallText, quiet: true);
+            line.Margin = new Thickness(0, 2, 0, 0);
+            texts.Children.Add(line);
+        }
+
+        var row = new DockPanel { MinHeight = 44 };
+        if (icon is not null)
+            row.Children.Add(new IconView(icon) { Margin = new Thickness(0, 0, 16, 0) }.Docked(Dock.Left));
+        if (control is not null)
+        {
+            control.VerticalAlignment = VerticalAlignment.Center;
+            if (AutomationProperties.GetName(control) is null or "")
+                AutomationProperties.SetName(control, Ui.T(title));
+            row.Children.Add(control.Docked(Dock.Right));
+        }
+
+        row.Children.Add(texts);
+        var card = new Border { CornerRadius = new CornerRadius(ToolButton.ControlRadius), BorderThickness = new Thickness(1), Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 0, 4), Child = row };
+        card.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
+        card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+        return card;
+    }
+
+    public static Wpf.Ui.Controls.ToggleSwitch Switch(bool isOn, Action<bool> set)
+    {
+        var button = new Wpf.Ui.Controls.ToggleSwitch { IsChecked = isOn };
+        button.Click += (_, _) =>
+        {
+            set(button.IsChecked == true);
+            SettingsStore.SaveAndTell();
+        };
+        return button;
+    }
+
+    public static ComboBox Choice(int selected, string[] names, Action<int> set, double width = 190)
+    {
+        var box = new ComboBox { Width = width, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text };
+        foreach (string name in names)
+            box.Items.Add(name);
+        box.SelectedIndex = selected;
+        box.SelectionChanged += (_, _) =>
+        {
+            if (box.SelectedIndex < 0)
+                return;
+            set(box.SelectedIndex);
+            SettingsStore.SaveAndTell();
+        };
+        return box;
+    }
+
+    public static Border DarkPagesRow() => Card(Icons.Moon, "Dark pages", "Easier on the eyes at night. Pictures keep their colors, and the file stays as it is.",
+        Choice((int)SettingsStore.Now.DarkPages, [Ui.T("Off"), Ui.T("When the app is dark"), Ui.T("Always")], index => SettingsStore.Now.DarkPages = (DarkPages)index));
+
+    public static Border NameRow()
+    {
+        var box = new TextBox { Text = SettingsStore.Now.Author, Width = 190, FontSize = Sizes.Text, ClearButtonEnabled = false, PlaceholderText = Ui.T("Nobody") };
+        box.LostKeyboardFocus += (_, _) => { SettingsStore.Now.Author = box.Text.Trim(); SettingsStore.Save(); };
+        box.TextChanged += (_, _) => SettingsStore.Now.Author = box.Text.Trim();
+        return Card(Icons.Note, "Your name", "Written on your notes, so that others see who they are from.", box);
+    }
+}
+
+internal sealed class SettingsWindow : Window
+{
+    private static SettingsWindow? _open;
+
+    private readonly StackPanel _page = new() { Margin = new Thickness(28, 8, 28, 28) };
+    private readonly List<ToolButton> _tabs = [];
+    private readonly StackPanel _menu = new();
+
+    internal SettingsWindow()
+    {
+        Title = Ui.T("Settings");
+        Width = 860;
+        Height = 620;
+        MinWidth = 640;
+        MinHeight = 420;
+        FontFamily = UiChrome.UiFontFamily;
+        SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        SetResourceReference(ForegroundProperty, "TextFillColorPrimaryBrush");
+        var logo = new Image { Source = AppLogo.Picture, Width = 36, Height = 36 };
+        var head = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 16),
+            Children = { logo, new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(AppIdentity.Name, bold: true), Ui.Text(Ui.T("Version {0}", Updates.Version), Sizes.SmallText, quiet: true) } } },
+        };
+        _menu.Children.Add(head);
+        Tab(Icons.Settings, "General", General);
+        Tab(Icons.Document, "Reading", Reading);
+        Tab(Icons.Refresh, "Updates", UpdatesPage);
+        Tab(Icons.Info, "About", About);
+        var side = new Border { Width = 220, Padding = new Thickness(12, 8, 8, 0), Child = _menu };
+        var layout = new DockPanel { Children = { side.Docked(Dock.Left), new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = _page } } };
+        Content = layout;
+        LocalizationService.ApplyTo(this);
+        WindowReveal.ShowWhenDrawn(this);
+        UiScale.ApplyToWindow(this, layout, scaleWindowBounds: true);
+        OddSnapWindowChrome.BlendTitleBar(this);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase)
+                Close();
+        };
+        Closed += (_, _) =>
+        {
+            SettingsStore.Save();
+            _open = null;
+        };
+        Show(0);
+    }
+
+    public const int UpdatesTab = 2;
+
+    public static void Open(Window owner, int tab = 0)
+    {
+        if (_open is not null)
+        {
+            if (tab > 0)
+                _open.Show(tab);
+            _open.Activate();
+            return;
+        }
+
+        _open = new SettingsWindow { Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        _open.Show(tab);
+        _open.Show();
+    }
+
+    private readonly List<Action> _fill = [];
+
+    private void Tab(string icon, string name, Action fill)
+    {
+        int number = _tabs.Count;
+        var text = Ui.Text(Ui.T(name));
+        text.VerticalAlignment = VerticalAlignment.Center;
+        var tab = new RowButton(new DockPanel { Children = { new IconView(icon) { Margin = new Thickness(4, 0, 14, 0) }.Docked(Dock.Left), text } }, Ui.T(name), () => Show(number)) { Margin = new Thickness(0, 0, 0, 4), MinHeight = 36 };
+        _tabs.Add(tab);
+        _fill.Add(fill);
+        _menu.Children.Add(tab);
+    }
+
+    internal void Show(int number)
+    {
+        for (int i = 0; i < _tabs.Count; i++)
+            _tabs[i].IsOn = i == number;
+        _page.Children.Clear();
+        var title = Ui.Text(_tabs[number].Name, Sizes.Title, bold: true);
+        title.Margin = new Thickness(0, 0, 0, 16);
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
+        _page.Children.Add(title);
+        _fill[number]();
+        LocalizationService.ApplyTo(_page);
+    }
+
+    private void Add(UIElement element) => _page.Children.Add(element);
+    private void Heading(string text) => Add(new Border { Margin = new Thickness(0, 16, 0, 8), Child = Ui.Text(Ui.T(text), bold: true) });
+
+    private void General()
+    {
+        var now = SettingsStore.Now;
+        var languages = LocalizationService.Languages.Where(language => language.Code == LocalizationService.DefaultLanguageCode || LocalizationService.HasInterfaceTranslations(language.Code)).ToList();
+        if (languages.Count > 1)
+            Add(SettingRows.Card(Icons.Globe, "Language", "", SettingRows.Choice(1 + languages.FindIndex(language => language.Code == now.Language), [Ui.T("As the system"), .. languages.Select(language => language.NativeName)], index =>
+            {
+                now.Language = index == 0 ? LocalizationService.AutoLanguageCode : languages[index - 1].Code;
+                LocalizationService.ApplyCurrentCulture(now.Language);
+            })));
+        double[] scales = [0.8, 0.9, 1, 1.1, 1.25, 1.5];
+        Add(SettingRows.Card(Icons.ZoomIn, "Size of the app", "Buttons and texts, not the pages.", SettingRows.Choice(Array.FindIndex(scales, scale => scale >= now.Scale - 0.01), [.. scales.Select(scale => Math.Round(scale * 100) + "%")], index =>
+        {
+            now.Scale = scales[index];
+            UiScale.Set(now.Scale);
+        }, 120)));
+        Add(SettingRows.NameRow());
+        Heading("Files");
+        Add(SettingRows.Card(Icons.Documents, "Open the files from last time", "They are there again when the app starts.", SettingRows.Switch(now.ReopenFiles, on => now.ReopenFiles = on)));
+        Add(SettingRows.Card(Icons.Folder, "Remember files", "For the list on the start page, and to go on at the page where you were. The list stays on this computer.", SettingRows.Switch(now.RememberFiles, on =>
+        {
+            now.RememberFiles = on;
+            if (!on)
+                now.Recent.Clear();
+        })));
+    }
+
+    private void Reading()
+    {
+        var now = SettingsStore.Now;
+        Add(SettingRows.DarkPagesRow());
+        double[] zooms = [Reader.FitWidth, Reader.FitPage, 100, 125, 150];
+        Add(SettingRows.Card(Icons.FitWidth, "Size of pages in new files", "", SettingRows.Choice(Math.Max(0, Array.IndexOf(zooms, now.DefaultZoom)), [Ui.T("As wide as the window"), Ui.T("Whole page"), "100%", "125%", "150%"], index => now.DefaultZoom = zooms[index])));
+        Add(SettingRows.Card(Icons.Pages, "Two pages side by side", "", SettingRows.Switch(now.TwoPages, on => now.TwoPages = on)));
+    }
+
+    // Updates
+
+    private void UpdatesPage()
+    {
+        var now = SettingsStore.Now;
+        var status = Ui.Text(Ui.T("Version {0}", Updates.Version));
+        var detail = Ui.Text("", Sizes.SmallText, quiet: true);
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var button = WindowParts.Answer("Check now", () => { });
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { status, detail } };
+        button.VerticalAlignment = VerticalAlignment.Center;
+        var card = SettingRows.Card(null, "", "", null);
+        card.Child = new DockPanel { MinHeight = 44, Children = { button.Docked(Dock.Right), texts } };
+        Add(card);
+        var updating = new UpdateRunner(status, detail, button);
+        button.Click += (_, _) => _ = updating.NextAsync();
+        Add(SettingRows.Card(Icons.Refresh, "Look for updates by itself", "Once a day, from GitHub. Nothing is installed without asking.", SettingRows.Switch(now.CheckForUpdates, on => now.CheckForUpdates = on)));
+        Add(SettingRows.Card(Icons.New, "Show what's new after an update", "", SettingRows.Switch(now.ShowNewsAfterUpdate, on => now.ShowNewsAfterUpdate = on)));
+    }
+
+    private void About()
+    {
+        Add(SettingRows.Card(Icons.Globe, "Website", "", Link("Open", AppIdentity.Website)));
+        Add(SettingRows.Card(Icons.Bug, "Report a bug or ask for something", "On GitHub. Please don't attach files with anything private in them.", Link("Open", AppIdentity.Issues)));
+        Add(SettingRows.Card(Icons.Heart, "Support it", "OddPDFs is free and stays free.", Link("Open", AppIdentity.Website + "donate/")));
+        Add(SettingRows.Card(Icons.Folder, "Log of problems", "What went wrong, without names or contents of your files.", Do("Show", () =>
+        {
+            Directory.CreateDirectory(AppStoragePaths.LogDirectory);
+            FileActions.ShowInFolder(AppStoragePaths.LogDirectory);
+        })));
+        var license = Ui.Text(Ui.T("OddPDFs is open source under the GPL 3.0. It draws pages with PDFium and uses other open source parts, which are listed on GitHub."), Sizes.SmallText, quiet: true);
+        license.Margin = new Thickness(0, 12, 0, 0);
+        Add(license);
+
+        static Wpf.Ui.Controls.Button Do(string name, Action act) => WindowParts.Answer(name, act);
+        static Wpf.Ui.Controls.Button Link(string name, string address) => Do(name, () => Ui.OpenAddress(address));
+    }
+}
+
+/// <summary>Looks for a newer version, loads it and starts it, one click after the other.</summary>
+internal sealed class UpdateRunner(TextBlock status, TextBlock detail, Wpf.Ui.Controls.Button button)
+{
+    private Velopack.UpdateInfo? _found;
+    private CancellationTokenSource? _loading;
+    private bool _isLoaded;
+
+    public async Task NextAsync()
+    {
+        if (_loading is { } running)
+        {
+            running.Cancel();
+            return;
+        }
+
+        try
+        {
+            if (_isLoaded && _found is not null)
+            {
+                OddSnap.App.RestartForUpdate(_found);
+                return;
+            }
+
+            if (_found is not null)
+            {
+                using var loading = _loading = new CancellationTokenSource();
+                button.Content = Ui.T("Cancel");
+                await Updates.LoadAsync(_found, percent => status.Dispatcher.BeginInvoke(() => status.Text = Ui.T("Loading... {0}%", percent)), loading.Token);
+                _loading = null;
+                _isLoaded = true;
+                status.Text = Ui.T("Version {0} is ready", _found.TargetFullRelease.Version);
+                detail.Text = Ui.T("The app closes, updates and starts again.");
+                button.Content = Ui.T("Restart now");
+                return;
+            }
+
+            if (!Updates.CanUpdate)
+            {
+                status.Text = Ui.T("This copy can't update itself");
+                detail.Text = Ui.T("Get the newest version from the website.");
+                button.Content = Ui.T("Website");
+                button.Click += (_, _) => Ui.OpenAddress(AppIdentity.Website + "downloads/");
+                return;
+            }
+
+            button.IsEnabled = false;
+            status.Text = Ui.T("Checking...");
+            _found = await Updates.FindAsync();
+            status.Text = _found is null ? Ui.T("You have the newest version, {0}", Updates.Version) : Ui.T("Version {0} is here", _found.TargetFullRelease.Version);
+            detail.Text = "";
+            button.Content = Ui.T(_found is null ? "Check now" : "Update");
+        }
+        catch (OperationCanceledException)
+        {
+            _loading = null;
+            status.Text = Ui.T("Not updated");
+            button.Content = Ui.T("Update");
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.LogWarning("update", ex.Message);
+            _loading = null;
+            status.Text = Ui.T("That did not work");
+            detail.Text = Ui.T("Check your internet connection and try again.");
+            button.Content = Ui.T(_found is null ? "Check now" : "Update");
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
+    }
+}
+
+/// <summary>The first start: one page, and everything on it can stay as it is.</summary>
+internal sealed class SetupWindow : Window
+{
+    internal SetupWindow()
+    {
+        Title = AppIdentity.Name;
+        Width = 520;
+        SizeToContent = SizeToContent.Height;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        FontFamily = UiChrome.UiFontFamily;
+        SetResourceReference(BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        SetResourceReference(ForegroundProperty, "TextFillColorPrimaryBrush");
+        var logo = new Image { Source = AppLogo.Picture, Width = 56, Height = 56, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 16) };
+        var title = Ui.Text(Ui.T("Welcome to {0}", AppIdentity.Name), Sizes.Title, bold: true);
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
+        var about = Ui.Text(Ui.T("Read, sign, arrange and black out PDFs. Your files stay on this computer: no account, no uploads."), quiet: true);
+        about.Margin = new Thickness(0, 4, 0, 20);
+        var body = new StackPanel { Margin = new Thickness(32, 16, 32, 0), Children = { logo, title, about, SettingRows.DarkPagesRow(), SettingRows.NameRow(),
+            SettingRows.Card(Icons.Refresh, "Look for updates by itself", "Once a day, from GitHub. Nothing is installed without asking.", SettingRows.Switch(SettingsStore.Now.CheckForUpdates, on => SettingsStore.Now.CheckForUpdates = on)) } };
+        var done = WindowParts.Answer("Start", Close, does: true, cancels: true);
+        done.IsDefault = true;
+        var layout = new DockPanel { Children = { WindowParts.Footer(null, done).Docked(Dock.Bottom), body } };
+        Content = layout;
+        LocalizationService.ApplyTo(this);
+        WindowReveal.ShowWhenDrawn(this);
+        UiScale.ApplyToWindow(this, layout, scaleWindowBounds: true);
+        OddSnapWindowChrome.BlendTitleBar(this);
+        Closed += (_, _) =>
+        {
+            SettingsStore.Now.IsSetUp = true;
+            SettingsStore.Save();
+        };
+    }
+}

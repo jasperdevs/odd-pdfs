@@ -48,9 +48,44 @@ jobs:
           dotnet build src/OddPdfs.Cli -v q
           scripts/check-files.sh
 
-      - name: Build the app for Windows
+      - name: Test the windows of Windows
         if: runner.os == 'Windows'
-        run: dotnet build src/OddPdfs/OddPdfs.csproj
+        env:
+          ODDPDFS_TEST_PICTURES: ${{ github.workspace }}/pictures
+        run: dotnet test src/OddPdfs.Tests/OddPdfs.Tests.csproj --logger "console;verbosity=normal"
 
-      - name: Build the app for Linux and macOS
-        run: dotnet build src/OddPdfs.Desktop/OddPdfs.Desktop.csproj
+      - name: Test the windows of Linux and macOS
+        env:
+          ODDPDFS_TEST_PICTURES: ${{ github.workspace }}/pictures
+        run: dotnet test src/OddPdfs.Desktop.Tests/OddPdfs.Desktop.Tests.csproj --logger "console;verbosity=normal"
+
+      # The real app on the real system, with a file in it, and a picture of the screen.
+      - name: Start the app
+        shell: bash
+        env:
+          ODDPDFS_CHECK_SECONDS: 8
+        run: |
+          mkdir -p pictures
+          case "$RUNNER_OS" in
+            Windows)
+              dotnet build src/OddPdfs/OddPdfs.csproj -c Release -v q -o out
+              (sleep 7; pwsh -NoProfile -File scripts/screen.ps1 pictures/screen.png) &
+              scripts/check-app.sh out/OddPDFs.exe "$RUNNER_TEMP/data" "samples/Garden guide.pdf" ;;
+            macOS)
+              dotnet build src/OddPdfs.Desktop/OddPdfs.Desktop.csproj -c Release -v q -o out
+              (sleep 7; screencapture -x pictures/screen.png) &
+              scripts/check-app.sh out/OddPDFs "$RUNNER_TEMP/data" "samples/Garden guide.pdf" ;;
+            Linux)
+              sudo apt-get install -y -qq xvfb imagemagick openbox libice6 libsm6 libfontconfig1 > /dev/null
+              dotnet build src/OddPdfs.Desktop/OddPdfs.Desktop.csproj -c Release -v q -o out
+              export SHOT="$PWD/pictures/screen.png" DATA="$RUNNER_TEMP/data"
+              xvfb-run -a -s "-screen 0 1440x900x24" bash -c 'openbox & (sleep 7; import -window root "$SHOT") & scripts/check-app.sh out/OddPDFs "$DATA" "samples/Garden guide.pdf"' ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 7

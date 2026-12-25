@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="OddPdfs.Engine.Tests" />
+    <InternalsVisibleTo Include="OddPdfs.Desktop.Tests" />
+    <InternalsVisibleTo Include="OddPdfs.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- Built without V8, so no script in a PDF can ever run. -->

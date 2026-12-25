@@ -309,6 +309,10 @@ internal sealed partial class Reader
             return;
         }
 
+        if (e.ChangedButton == MouseButton.XButton1)
+            GoBack();
+        else if (e.ChangedButton == MouseButton.XButton2)
+            GoForward();
         if (e.ChangedButton != MouseButton.Left)
             return;
         _dragPage = page;

@@ -59,6 +59,21 @@ internal sealed partial class Reader
         return brush;
     }
 
+    /// <summary>Whether every page in the window is drawn as sharp as it gets, and not enlarged from a smaller picture.</summary>
+    internal bool IsSharp
+    {
+        get
+        {
+            var (first, last) = VisiblePages();
+            for (int page = first; page <= last; page++)
+            {
+                if ((_file.Renderer.Get(page, PictureKind.Detail) ?? _file.Renderer.Get(page, PictureKind.Page)) is not { } picture || picture.Scale < _scale * Dpi * 0.99)
+                    return false;
+            }
+            return _sizes.Length > 0;
+        }
+    }
+
     private void Draw(DrawingContext drawing, Size size)
     {
         drawing.DrawRectangle(Paint(Desk), null, new Rect(size));
@@ -204,33 +219,49 @@ internal sealed partial class Reader
         }
     }
 
-    private void DrawStroke(DrawingContext drawing, Pen pen, List<PointD> stroke, Rect place)
+    private void DrawStroke(DrawingContext drawing, Pen pen, List<PointD> stroke, Rect place) =>
+        DrawLine(drawing, pen, [.. stroke.Select(p => new Point(place.X + p.X * _scale, place.Y + p.Y * _scale))]);
+
+    /// <summary>A line drawn by hand, round where the mouse only gave corners. The engine writes it the same way.</summary>
+    internal static void DrawLine(DrawingContext drawing, Pen pen, IReadOnlyList<Point> stroke)
     {
-        Point In(PointD p) => new(place.X + p.X * _scale, place.Y + p.Y * _scale);
+        if (stroke.Count == 0)
+            return;
         if (stroke.Count == 1)
         {
-            drawing.DrawEllipse(pen.Brush, null, In(stroke[0]), pen.Thickness / 2, pen.Thickness / 2);
+            drawing.DrawEllipse(pen.Brush, null, stroke[0], pen.Thickness / 2, pen.Thickness / 2);
             return;
         }
 
         var geometry = new StreamGeometry();
         using (var context = geometry.Open())
         {
-            context.BeginFigure(In(stroke[0]), false, false);
-            foreach (var point in stroke.Skip(1))
-                context.LineTo(In(point), true, true);
+            context.BeginFigure(stroke[0], false, false);
+            for (int i = 0; i < stroke.Count - 1; i++)
+            {
+                Point before = stroke[Math.Max(0, i - 1)], from = stroke[i], to = stroke[i + 1], after = stroke[Math.Min(stroke.Count - 1, i + 2)];
+                Point a = new(from.X + (to.X - before.X) / 6, from.Y + (to.Y - before.Y) / 6), b = new(to.X - (after.X - from.X) / 6, to.Y - (after.Y - from.Y) / 6);
+                // In short straight pieces: the Toolkit has no curves here.
+                int pieces = Math.Clamp((int)((to - from).Length / 3), 1, 24);
+                for (int piece = 1; piece <= pieces; piece++)
+                {
+                    double t = (double)piece / pieces, u = 1 - t;
+                    context.LineTo(new Point(u * u * u * from.X + 3 * u * u * t * a.X + 3 * u * t * t * b.X + t * t * t * to.X, u * u * u * from.Y + 3 * u * u * t * a.Y + 3 * u * t * t * b.Y + t * t * t * to.Y), true, true);
+                }
+            }
         }
 
         drawing.DrawGeometry(null, pen, geometry);
     }
 
     /// <summary>The part of the pages that can be seen. All it does is hand on what happens.</summary>
-    private sealed class PageSurface : FrameworkElement
+    private sealed class PageSurface : System.Windows.Controls.Panel
     {
         private readonly Reader _reader;
 
         public PageSurface(Reader reader)
         {
+            Background = System.Windows.Media.Brushes.Transparent; // without one, the mouse goes through it on Linux and macOS
             _reader = reader;
             Focusable = true;
             FocusVisualStyle = null;

@@ -55,9 +55,12 @@ internal sealed partial class Reader : Grid
     private Size _room;
     private bool _twoPages = SettingsStore.Now.TwoPages, _isActive = true;
 
+    static partial void HideCorner(ScrollViewer scroller);
+
     public Reader(OpenFile file)
     {
         _file = file;
+        HideCorner(_scroller);
         ClipToBounds = true;
         LocalizationService.SetIsLeftToRight(this, true);
         _surface = new PageSurface(this);
@@ -305,6 +308,8 @@ internal sealed partial class Reader : Grid
             LayOut();
             UpdateLayout();
             GoTo(wanted.Page, wanted.Down);
+            Ask();
+            Moved?.Invoke();
             return;
         }
 
@@ -321,6 +326,7 @@ internal sealed partial class Reader : Grid
         _zoom = zoom;
         _fitted = _current = Math.Clamp(page, 0, Math.Max(0, _sizes.Length - 1));
         _wantedPlace = (_current, down);
+        Resized();
     }
 
     /// <param name="down">How far down the page, from 0 to 1.</param>
@@ -365,6 +371,47 @@ internal sealed partial class Reader : Grid
             var (page, at) = PageAt(new Point(_scroller.ViewportWidth / 2, 24));
             return _current != page && _scroller.VerticalOffset + _scroller.ViewportHeight >= _extentHeight - 1 ? (_current, 0) : (page, Math.Clamp(at.Y / Math.Max(1, _sizes[page].Height), 0, 1));
         }
+    }
+
+    // Back to where someone came from
+
+    private readonly List<(int Page, double Down)> _before = [], _after = [];
+
+    /// <summary>Goes to a page from far away, as a link does, and remembers the way back.</summary>
+    public void JumpTo(int page, double down = 0)
+    {
+        var here = Place;
+        if (here.Page != page || Math.Abs(here.Down - down) > 0.3)
+        {
+            _before.Add(here);
+            _after.Clear();
+            if (_before.Count > 100)
+                _before.RemoveAt(0);
+        }
+
+        GoTo(page, down);
+    }
+
+    public void GoBack() => Return(_before, _after);
+    public void GoForward() => Return(_after, _before);
+
+    private void Return(List<(int Page, double Down)> from, List<(int Page, double Down)> to)
+    {
+        if (from.Count == 0)
+            return;
+        var (page, down) = from[^1];
+        from.RemoveAt(from.Count - 1);
+        to.Add(Place);
+        page = Math.Clamp(page, 0, Math.Max(0, _sizes.Length - 1));
+        GoTo(page);
+        ScrollBy(0, down * PlaceOf(page).Height);
+    }
+
+    /// <summary>Where a place of a page is in <see cref="KeyTarget"/> now. For tests.</summary>
+    internal Point OnScreen(int page, double x, double y)
+    {
+        var place = PlaceInView(page);
+        return new Point(place.X + x * _scale, place.Y + y * _scale);
     }
 
     private void ScrollBy(double x, double y)
@@ -525,7 +572,8 @@ internal sealed partial class Reader : Grid
         {
             foreach (UIElement child in Children)
                 child.Measure(child is PageSurface ? new Size(Math.Max(0, reader._scroller.ViewportWidth), Math.Max(0, reader._scroller.ViewportHeight)) : new Size(double.PositiveInfinity, double.PositiveInfinity));
-            return new Size(reader._extentWidth, reader._extentHeight);
+            // A page that was made as wide as the window may be a part of a pixel wider, which is nothing to scroll.
+            return new Size(reader._extentWidth <= reader._scroller.ViewportWidth + 2 ? 0 : reader._extentWidth, reader._extentHeight);
         }
 
         protected override Size ArrangeOverride(Size finalSize)
