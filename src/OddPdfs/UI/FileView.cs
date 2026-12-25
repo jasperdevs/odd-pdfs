@@ -38,6 +38,8 @@ internal sealed partial class FileView : Grid
     private readonly System.Windows.Threading.DispatcherTimer _messageEnd = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly Grid _content = new();
     private readonly Border _splitter;
+    private readonly DockPanel _middle = new();
+    private double _head;
     private PageGrid? _organizer;
     private FrameworkElement? _organizerSide;
     private double _dragFrom, _widthBefore;
@@ -62,7 +64,7 @@ internal sealed partial class FileView : Grid
         _content.ColumnDefinitions.Add(_panelColumn);
         _content.ColumnDefinitions.Add(new ColumnDefinition());
         _panelSide.Child = Panel;
-        _panelSide.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
+        TitleBar.DressSide(_panelSide);
         _content.Children.Add(_panelSide);
 
         _splitter = new Border { Width = 6, HorizontalAlignment = HorizontalAlignment.Right, Background = Brushes.Transparent, Cursor = Cursors.SizeWE };
@@ -78,8 +80,9 @@ internal sealed partial class FileView : Grid
         _splitter.MouseLeftButtonUp += (_, _) => { _splitter.ReleaseMouseCapture(); SettingsStore.Save(); };
         _content.Children.Add(_splitter);
 
-        var middle = new DockPanel { Children = { _options.Docked(Dock.Top), Reader } };
-        _content.Children.Add(middle.At(column: 1));
+        _middle.Children.Add(_options.Docked(Dock.Top));
+        _middle.Children.Add(Reader);
+        _content.Children.Add(_middle.At(column: 1));
         Children.Add(_content);
 
         _message = new Border
@@ -131,10 +134,29 @@ internal sealed partial class FileView : Grid
     public void ShowPanel()
     {
         bool shows = SettingsStore.Now.ShowsPanel && _organizer is null;
-        _panelColumn.Width = new GridLength(shows ? SettingsStore.Now.PanelWidth : 0);
+        PanelRoom = shows ? SettingsStore.Now.PanelWidth + 2 * TitleBar.SideMargin : 0;
+        _panelColumn.Width = new GridLength(PanelRoom);
         _panelSide.Visibility = _splitter.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
         Panel.Pages.PictureWidth = Math.Clamp(SettingsStore.Now.PanelWidth - 72, 100, 300);
         Panel.IsActive = _isActive && shows;
+        PanelMoved?.Invoke();
+    }
+
+    /// <summary>How much of the window the panel takes on the left.</summary>
+    public double PanelRoom { get; private set; }
+    public event Action? PanelMoved;
+
+    /// <summary>What the tabs and the toolbar take at the top, where the panel goes on beside them.</summary>
+    public double Head
+    {
+        get => _head;
+        set
+        {
+            _head = value;
+            _middle.Margin = new Thickness(0, value, 0, 0);
+            if (_organizerSide is not null)
+                _organizerSide.Margin = _middle.Margin;
+        }
     }
 
     public void Say(string text)
@@ -184,10 +206,12 @@ internal sealed partial class FileView : Grid
             Reader.GoTo(page);
         };
         _content.Visibility = Visibility.Collapsed;
-        Reader.IsActive = Panel.IsActive = false;
+        ShowPanel();
+        Reader.IsActive = false;
         var bar = OrganizerBar(_organizer);
         var side = new DockPanel { Children = { bar.Docked(Dock.Top), _organizer } };
         side.Background = Theme.Brush(Reader.Desk);
+        side.Margin = _middle.Margin;
         _organizerSide = side;
         Children.Insert(0, side);
         _organizer.IsActive = _isActive;

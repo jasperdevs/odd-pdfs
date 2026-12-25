@@ -39,7 +39,13 @@ internal static class SettingRows
             texts.Children.Add(line);
         }
 
+#if WINDOWS
         var row = new DockPanel { MinHeight = 44 };
+#else
+        // As in OddSnap: the rows of one group are in one box, and neither system has icons in them.
+        var row = new DockPanel { MinHeight = System.Windows.SystemLook.IsMac ? 28 : 38 };
+        icon = null;
+#endif
         if (icon is not null)
             row.Children.Add(new IconView(icon) { Margin = new Thickness(0, 0, 16, 0) }.Docked(Dock.Left));
         if (control is not null)
@@ -51,10 +57,14 @@ internal static class SettingRows
         }
 
         row.Children.Add(texts);
+#if WINDOWS
         var card = new Border { CornerRadius = new CornerRadius(ToolButton.ControlRadius), BorderThickness = new Thickness(1), Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 0, 4), Child = row };
         card.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
         card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         return card;
+#else
+        return new Border { Style = (Style)System.Windows.Application.Current.FindResource("SettingCard"), Child = row };
+#endif
     }
 
     public static Wpf.Ui.Controls.ToggleSwitch Switch(bool isOn, Action<bool> set)
@@ -150,8 +160,9 @@ internal sealed class SettingsWindow : Window
     private static SettingsWindow? _open;
 
     private readonly StackPanel _page = new() { Margin = new Thickness(28, 8, 28, 28) };
-    private readonly List<ToolButton> _tabs = [];
+    private readonly List<MenuRow> _tabs = [];
     private readonly StackPanel _menu = new();
+    private readonly TextBlock _title = Ui.Text("", Sizes.Title, bold: true);
 
     internal SettingsWindow()
     {
@@ -174,8 +185,28 @@ internal sealed class SettingsWindow : Window
         Tab(Icons.Document, "Reading", Reading);
         Tab(Icons.Refresh, "Updates", UpdatesPage);
         Tab(Icons.Info, "About", About);
+        AutomationProperties.SetHeadingLevel(_title, AutomationHeadingLevel.Level1);
         var side = new Border { Width = 220, Padding = new Thickness(12, 8, 8, 0), Child = _menu };
-        var layout = new DockPanel { Children = { side.Docked(Dock.Left), new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = _page } } };
+        var scrolling = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = _page };
+#if WINDOWS
+        _title.Margin = new Thickness(0, 0, 0, 16);
+        var layout = new DockPanel { Children = { side.Docked(Dock.Left), scrolling } };
+#else
+        // The menu goes up to the top of the window, and the name of the page is in the title bar beside it.
+        bool isMac = System.Windows.SystemLook.IsMac;
+        var (left, _) = TitleBar.Extend(this);
+        TitleBar.DressSide(side, isMenu: true);
+        side.Width = isMac ? 232 : 220;
+        side.Padding = new Thickness(10, isMac ? side.Padding.Top : left > 40 ? TitleBar.Height : 10, 10, 0);
+        _title.FontSize = isMac ? 15 : Sizes.Text;
+        _title.FontWeight = isMac ? FontWeights.SemiBold : FontWeights.Bold;
+        _title.VerticalAlignment = VerticalAlignment.Center;
+        _title.HorizontalAlignment = isMac ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        _title.Margin = new Thickness(34, 0, 34, 0);
+        _title.IsHitTestVisible = false;
+        _page.Margin = new Thickness(24, 4, 24, 24);
+        var layout = new DockPanel { Children = { side.Docked(Dock.Left), new DockPanel { Children = { new Grid { Height = TitleBar.Height, Children = { _title } }.Docked(Dock.Top), scrolling } } } };
+#endif
         Content = layout;
         LocalizationService.ApplyTo(this);
         WindowReveal.ShowWhenDrawn(this);
@@ -216,9 +247,7 @@ internal sealed class SettingsWindow : Window
     private void Tab(string icon, string name, Action fill)
     {
         int number = _tabs.Count;
-        var text = Ui.Text(Ui.T(name));
-        text.VerticalAlignment = VerticalAlignment.Center;
-        var tab = new RowButton(new DockPanel { Children = { new IconView(icon) { Margin = new Thickness(4, 0, 14, 0) }.Docked(Dock.Left), text } }, Ui.T(name), () => Show(number)) { Margin = new Thickness(0, 0, 0, 4), MinHeight = 36 };
+        var tab = new MenuRow(new IconView(icon), Ui.Text(Ui.T(name)), Ui.T(name), () => Show(number));
         _tabs.Add(tab);
         _fill.Add(fill);
         _menu.Children.Add(tab);
@@ -229,16 +258,26 @@ internal sealed class SettingsWindow : Window
         for (int i = 0; i < _tabs.Count; i++)
             _tabs[i].IsOn = i == number;
         _page.Children.Clear();
-        var title = Ui.Text(_tabs[number].Name, Sizes.Title, bold: true);
-        title.Margin = new Thickness(0, 0, 0, 16);
-        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
-        _page.Children.Add(title);
+        _title.Text = _tabs[number].Name;
+#if WINDOWS
+        _page.Children.Add(_title);
+#endif
         _fill[number]();
         LocalizationService.ApplyTo(_page);
     }
 
     private void Add(UIElement element) => _page.Children.Add(element);
-    private void Heading(string text) => Add(new Border { Margin = new Thickness(0, 16, 0, 8), Child = Ui.Text(Ui.T(text), bold: true) });
+    private void Heading(string text)
+    {
+        var heading = Ui.Text(Ui.T(text), bold: true);
+        heading.Margin = new Thickness(0, 16, 0, 8);
+#if !WINDOWS
+        heading.Margin = new Thickness(0, 20, 0, 8);
+        heading.Padding = new Thickness(System.Windows.SystemLook.IsMac ? 10 : 0, 0, 0, 0);
+#endif
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        Add(heading);
+    }
 
     private void General()
     {
@@ -317,6 +356,59 @@ internal sealed class SettingsWindow : Window
 
         static Wpf.Ui.Controls.Button Do(string name, Action act) => WindowParts.Answer(name, act);
         static Wpf.Ui.Controls.Button Link(string name, string address) => Do(name, () => Ui.OpenAddress(address));
+    }
+}
+
+/// <summary>A page in the menu of the settings, as each system has it.</summary>
+internal sealed class MenuRow : ToolButton
+{
+    private readonly IconView _icon;
+    private readonly TextBlock _text;
+#if WINDOWS
+    private readonly Border _mark = new() { Width = 3, Height = 16, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(-8, 0, 0, 0), IsHitTestVisible = false };
+#endif
+
+    public MenuRow(IconView icon, TextBlock text, string name, Action clicked) : base(new Grid(), name, clicked)
+    {
+        (_icon, _text) = (icon, text);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        text.TextWrapping = TextWrapping.NoWrap;
+        text.TextTrimming = TextTrimming.CharacterEllipsis;
+        var row = (Grid)Child!;
+#if WINDOWS
+        const bool isMac = false;
+        Margin = new Thickness(0, 0, 0, 4);
+        _mark.SetResourceReference(BackgroundProperty, "AccentFillColorDefaultBrush");
+        row.Children.Add(_mark);
+#else
+        bool isMac = System.Windows.SystemLook.IsMac;
+        Margin = new Thickness(0, 0, 0, isMac ? 0 : 2);
+#endif
+        Height = isMac ? 32 : 36;
+        Padding = new Thickness(8, 0, 8, 0);
+        icon.Margin = new Thickness(isMac ? 0 : 4, 0, isMac ? 10 : 14, 0);
+        row.Children.Add(new DockPanel { Children = { icon.Docked(Dock.Left), text } });
+        Show();
+    }
+
+    protected override void Show()
+    {
+        if (_icon is null)
+            return; // still being made
+#if WINDOWS
+        base.Show();
+        _mark.Visibility = IsOn ? Visibility.Visible : Visibility.Hidden;
+#else
+        // A Mac has its own accent color on the page that is open, GNOME a shade.
+        bool isAccent = IsOn && System.Windows.SystemLook.IsMac;
+        if (IsOn || IsMouseOver || IsPressed)
+            SetResourceReference(BackgroundProperty, isAccent ? "AccentFillColorDefaultBrush" : IsOn ? "NavSelectedBrush" : "NavHoverBrush");
+        else
+            Background = System.Windows.Media.Brushes.Transparent;
+        string ink = isAccent ? "TextOnAccentFillColorPrimaryBrush" : "TextFillColorPrimaryBrush";
+        _icon.SetResourceReference(IconView.FillProperty, ink);
+        _text.SetResourceReference(TextBlock.ForegroundProperty, ink);
+#endif
     }
 }
 

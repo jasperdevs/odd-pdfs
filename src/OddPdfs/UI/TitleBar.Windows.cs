@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using OddSnap.UI;
 
 namespace OddPdfs.UI;
@@ -15,4 +16,12 @@ internal static class TitleBar
         OddSnapWindowChrome.SetTitleBarHeight(window, Height);
         return (8, 3 * 46 + 40);
     }
+
+    /// <summary>On a Mac the side panel goes up to the top of the window, and its buttons are on it.</summary>
+    public static bool SideReachesTop => false;
+
+    /// <summary>The room around a side panel, on every side.</summary>
+    public static double SideMargin => 0;
+
+    public static void DressSide(Border side) => side.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorBaseBrush");
 }

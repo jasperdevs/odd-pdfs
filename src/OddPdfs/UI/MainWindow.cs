@@ -27,7 +27,10 @@ internal sealed partial class MainWindow : Window
     private readonly StartPage _start = new();
     private readonly Border _bar = new();
     private readonly Grid _files = new();
-    private readonly DockPanel _layout = new();
+    private readonly Grid _layout = new();
+    private readonly Border _head = new();
+    private readonly DockPanel _top;
+    private readonly double _buttonsLeft;
     private readonly List<FileView> _views = [];
     private readonly ToolButton _update;
     private bool _isClosing, _mayClose;
@@ -51,14 +54,19 @@ internal sealed partial class MainWindow : Window
 
         var (left, right) = TitleBar.Extend(this);
         _update = new ToolButton(Icons.Refresh, "Update", null, ShowUpdates, showText: true) { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) };
-        var top = new DockPanel { Height = TitleBar.Height, Children = { _update.Docked(Dock.Right), _tabs } };
-        top.Margin = new Thickness(left, 0, right, 0);
-        LocalizationService.SetIsLeftToRight(top, true);
+        _top = new DockPanel { Height = TitleBar.Height, Children = { _update.Docked(Dock.Right), _tabs } };
+        _top.Margin = new Thickness(_buttonsLeft = left, 0, right, 0);
+        LocalizationService.SetIsLeftToRight(_top, true);
         BuildBar();
-        _layout.Children.Add(top.Docked(Dock.Top));
-        _layout.Children.Add(_bar.Docked(Dock.Top));
+        _head.Child = new StackPanel { Children = { _top, _bar } };
+        _head.VerticalAlignment = VerticalAlignment.Top;
         _files.Children.Add(_start);
-        _layout.Children.Add(_files);
+        _layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _layout.RowDefinitions.Add(new RowDefinition());
+        if (TitleBar.SideReachesTop)
+            Grid.SetRowSpan(_files, 2);
+        _layout.Children.Add(TitleBar.SideReachesTop ? _files : _files.At(row: 1));
+        _layout.Children.Add(_head);
         Content = _layout;
         LocalizationService.ApplyTo(this);
         WindowReveal.ShowWhenDrawn(this);
@@ -104,6 +112,7 @@ internal sealed partial class MainWindow : Window
         };
         PreviewKeyDown += KeyPressed;
         SizeChanged += (_, _) => FitBar();
+        _head.SizeChanged += (_, _) => PlaceBelowHead();
         Theme.Changed += LookChanged;
         SettingsStore.Changed += LookChanged;
         Closed += (_, _) =>
@@ -111,6 +120,7 @@ internal sealed partial class MainWindow : Window
             Theme.Changed -= LookChanged;
             SettingsStore.Changed -= LookChanged;
         };
+        FitHead();
         Update();
     }
 
@@ -123,6 +133,32 @@ internal sealed partial class MainWindow : Window
         foreach (var view in _views)
             view.LookChanged();
         Update();
+    }
+
+    // Where the panel goes up to the top, the tabs and the toolbar are beside it
+
+    private void PlaceBelowHead()
+    {
+        if (!TitleBar.SideReachesTop)
+            return;
+        double height = _head.ActualHeight;
+        _start.Margin = new Thickness(0, height, 0, 0);
+        foreach (var view in _views)
+            view.Head = height;
+    }
+
+    private void FitHead()
+    {
+        if (TitleBar.SideReachesTop)
+        {
+            double side = Current?.PanelRoom ?? 0;
+            _head.Margin = new Thickness(side, 0, 0, 0);
+            _top.Margin = new Thickness(side > 0 ? 8 : _buttonsLeft, 0, _top.Margin.Right, 0);
+            // Without the panel, the tabs and the toolbar are on the glass.
+            _head.SetResourceReference(Border.BackgroundProperty, side > 0 ? "SolidBackgroundFillColorBaseBrush" : "SidebarBackgroundBrush");
+        }
+
+        FitBar();
     }
 
     // Opening
@@ -254,6 +290,8 @@ internal sealed partial class MainWindow : Window
         var view = new FileView(file);
         view.StateChanged += () => { if (view == Current) Update(); else ShowTabs(); };
         view.DocumentMade += (made, title) => Add(made, title);
+        view.PanelMoved += () => { if (view == Current) FitHead(); };
+        view.Head = TitleBar.SideReachesTop ? _head.ActualHeight : 0;
         view.Reader.TwoPages = SettingsStore.Now.TwoPages;
         view.IsActive = false;
         LocalizationService.ApplyTo(view);
@@ -282,6 +320,8 @@ internal sealed partial class MainWindow : Window
             {
                 _start.Refresh();
             }
+
+            FitHead();
         }
 
         Update();

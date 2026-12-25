@@ -180,6 +180,7 @@ internal class ToolButton : Border
     private readonly IconView? _icon;
     private readonly TextBlock? _text;
     private bool _isOn, _isPressed;
+    protected bool IsPressed => _isPressed;
 
     public event Action? Click;
 
@@ -267,7 +268,7 @@ internal class ToolButton : Border
 
     public bool IsTool { get; init; }
 
-    private void Show()
+    protected virtual void Show()
     {
         Opacity = IsEnabled ? 1 : 0.4;
         string? background = _isOn && IsTool ? "AccentFillColorDefaultBrush" : _isPressed ? "SubtleFillColorTertiaryBrush" : IsMouseOver && IsEnabled || _isOn ? "SubtleFillColorSecondaryBrush" : null;

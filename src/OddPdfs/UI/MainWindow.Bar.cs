@@ -124,10 +124,10 @@ internal sealed partial class MainWindow
     /// <summary>In a narrow window the least needed go first. All of it is also in the menu or has a key.</summary>
     private void FitBar()
     {
-        double width = ActualWidth / Math.Max(0.5, UiScale.Current);
+        double width = ActualWidth / Math.Max(0.5, UiScale.Current) - (TitleBar.SideReachesTop ? Current?.PanelRoom ?? 0 : 0);
         static Visibility If(bool shows) => shows ? Visibility.Visible : Visibility.Collapsed;
-        _toolRow.Visibility = If(width >= 960);
-        _toolMenu.Visibility = If(width < 960);
+        _toolRow.Visibility = If(width >= 880);
+        _toolMenu.Visibility = If(width < 880);
         _undo.Visibility = _redo.Visibility = If(width >= 640);
         _print.Visibility = If(width >= 700);
         _smaller.Visibility = _larger.Visibility = If(width >= 760);

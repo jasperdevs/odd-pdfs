@@ -116,11 +116,12 @@ internal static class AppThread
         task.GetAwaiter().GetResult();
     }
 
-    public static void UseLook(bool mac, bool dark)
+    public static void UseLook(bool mac, bool dark, GlassKind? glass = null)
     {
         bool isNew = System.Windows.Application.Current is null || SystemLook.IsMac != mac;
         SystemLook.IsMac = OddSnap.Helpers.HotkeyFormatter.IsMacStyle = mac;
         LocalizationService.ForgetLanguages();
+        Quiet.Glass = glass ?? (mac ? GlassKind.Liquid : GlassKind.None);
         Quiet.IsDark = dark;
         Quiet.Accent = mac ? System.Drawing.Color.FromArgb(0, 122, 255) : System.Drawing.Color.FromArgb(0x35, 0x84, 0xE4);
         if (isNew)
@@ -206,6 +207,9 @@ internal static class AppThread
 
     public static string? Pictures { get; } = Environment.GetEnvironmentVariable("ODDPDFS_TEST_PICTURES") is { Length: > 0 } folder ? Directory.CreateDirectory(folder).FullName : null;
 
+    /// <summary>Pictures are see-through where the glass is, and something else is put behind them.</summary>
+    public static bool KeepsGlassOpen { get; set; }
+
     /// <summary>What a window looks like now, in this many pixels per unit.</summary>
     public static void Save(Window window, string name, double scale = 1.25)
     {
@@ -233,7 +237,13 @@ internal static class AppThread
         using var canvas = new SKCanvas(picture);
         canvas.Clear(SKColors.Transparent);
         canvas.Scale((float)(scale / surface.Scale));
-        surface.Draw(canvas);
+        Glass.Collect(() => surface.Draw(canvas));
+        if (KeepsGlassOpen)
+            return picture;
+        // What the system has behind the glass: here one color, which shows in a picture where the glass is.
+        using var behind = new SKPaint { Color = SystemLook.IsDark ? new SKColor(0x4A, 0x20, 0x26) : new SKColor(0xF3, 0xD9, 0xDC), BlendMode = SKBlendMode.DstOver };
+        canvas.ResetMatrix();
+        canvas.DrawRect(new SKRect(0, 0, picture.Width, picture.Height), behind);
         return picture;
     }
 }
