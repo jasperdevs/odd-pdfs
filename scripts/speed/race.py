@@ -7,7 +7,7 @@ It starts programs, presses keys, and watches the screen. So it only runs on the
   open    from starting the program until the first page of long.pdf is on the screen
   end     from pressing End until the last page is there
   find    from pressing Enter until the page with the word is there, which is the last one
-  turn    from pressing Page down until the picture stands still, the middle of 12
+  turn    from pressing Page down until the last change on the screen, the middle of 12
   merge   20 files with 2,000 pages put together and saved, without a window
 """
 import ctypes, json, os, pathlib, shutil, statistics, subprocess, sys, time
@@ -16,7 +16,7 @@ from ctypes import wintypes
 if os.environ.get("GITHUB_ACTIONS") != "true":
     sys.exit("This presses keys and starts programs, so it only runs on GitHub.")
 
-from PIL import ImageGrab, ImageChops  # noqa: E402
+from PIL import ImageGrab  # noqa: E402
 
 FILES, ODDPDFS, COMMAND, OUT = (pathlib.Path(argument).resolve() for argument in sys.argv[1:5])
 OUT.mkdir(parents=True, exist_ok=True)
@@ -68,14 +68,47 @@ def click_middle():
 
 # The screen
 
+class Header(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("width", wintypes.LONG), ("height", wintypes.LONG), ("planes", wintypes.WORD), ("bits", wintypes.WORD), ("rest", wintypes.DWORD * 6)]
+
+
+class Spot:
+    """A small part of the screen, in the middle of the page in every program. All of the screen takes too long."""
+
+    def __init__(self, width=240, height=160):
+        gdi, self.gdi = ctypes.WinDLL("gdi32"), None
+        for name in ("GetDC",):
+            getattr(user32, name).restype = ctypes.c_void_p
+        for name in ("CreateCompatibleDC", "CreateDIBSection", "SelectObject"):
+            getattr(gdi, name).restype = ctypes.c_void_p
+        self.gdi, self.width, self.height = gdi, width, height
+        self.left, self.top = user32.GetSystemMetrics(0) * 2 // 5, user32.GetSystemMetrics(1) * 2 // 5
+        self.screen = ctypes.c_void_p(user32.GetDC(None))
+        self.memory = ctypes.c_void_p(gdi.CreateCompatibleDC(self.screen))
+        header, bits = Header(ctypes.sizeof(Header), width, -height, 1, 32), ctypes.c_void_p()
+        self.bitmap = ctypes.c_void_p(gdi.CreateDIBSection(self.screen, ctypes.byref(header), 0, ctypes.byref(bits), None, 0))
+        gdi.SelectObject(self.memory, self.bitmap)
+        self.bits = bits
+
+    def look(self):
+        if not self.gdi.BitBlt(self.memory, 0, 0, self.width, self.height, self.screen, self.left, self.top, 0x00CC0020):
+            raise RuntimeError("Windows did not show the screen.")
+        self.gdi.GdiFlush()
+        return ctypes.string_at(self.bits, self.width * self.height * 4)
+
+
+spot = Spot()
+
+
 def picture():
     return ImageGrab.grab()
 
 
 def shows(color):
-    small = picture().resize((128, 96), 0).convert("RGB")
-    near = sum(1 for pixel in small.getdata() if all(abs(a - b) < 40 for a, b in zip(pixel, color)))
-    return near > 128 * 96 * 0.12
+    seen = spot.look()
+    points = range(0, len(seen), 4 * 97)
+    near = sum(1 for at in points if all(abs(seen[at + 2 - part] - color[part]) < 40 for part in range(3)))
+    return near > len(points) * 0.4
 
 
 def wait_for(color, since, most=60):
@@ -85,20 +118,17 @@ def wait_for(color, since, most=60):
     return None
 
 
-def until_still(since, watch=0.9):
-    """When the last change was. The time it takes to take a picture is in it, for everybody alike."""
-    seen = [(0, picture())]
-    while time.perf_counter() - since < watch:
-        now = picture()
-        seen.append(((time.perf_counter() - since) * 1000, now))
-    end = seen[-1][1].convert("RGB")
-    last = None
-    for at, one in seen:
-        difference = ImageChops.difference(one.convert("RGB"), end).convert("L").point(lambda value: 255 if value > 24 else 0)
-        if sum(difference.histogram()[128:]) > 40:
-            last = at
-    later = [at for at, _ in seen if last is not None and at > last]
-    return later[0] if later else None
+def turn_page():
+    """From the key until the last change. Nothing for a page that looks the same there as the one before."""
+    before = spot.look()
+    since = time.perf_counter()
+    press(PAGE_DOWN)
+    last, now = None, before
+    while time.perf_counter() - since < 0.9:
+        seen = spot.look()
+        if seen != now:
+            last, now = (time.perf_counter() - since) * 1000, seen
+    return last
 
 
 # The programs
@@ -116,7 +146,8 @@ def in_new_profile(name):
 
 def programs():
     yield "OddPDFs", ODDPDFS, [], None
-    sumatra = first_of(r"%LOCALAPPDATA%\SumatraPDF\SumatraPDF.exe", r"%ProgramFiles%\SumatraPDF\SumatraPDF.exe", r"%ChocolateyInstall%\lib\sumatrapdf.portable\tools\SumatraPDF.exe", r"%ChocolateyInstall%\bin\SumatraPDF.exe")
+    # The program itself. What Chocolatey puts on the path only starts it.
+    sumatra = next(iter(sorted(pathlib.Path(os.environ["ChocolateyInstall"], "lib").glob("sumatrapdf*/**/SumatraPDF*.exe"))), None)
     if sumatra:
         yield "SumatraPDF", sumatra, [], None
     edge = first_of(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe")
@@ -132,8 +163,10 @@ def version_of(path):
 
 
 def stop(path):
-    subprocess.run(["taskkill", "/F", "/T", "/IM", path.name], capture_output=True)
-    time.sleep(2)
+    # First as a person would, or a browser says the next time that it was closed unexpectedly.
+    for force in ([], ["/F", "/T"]):
+        if subprocess.run(["taskkill", *force, "/IM", path.name], capture_output=True).returncode == 0:
+            time.sleep(3)
 
 
 def maximize():
@@ -148,7 +181,7 @@ def watch_programs():
         results[name] = {"version": version_of(path), "open": [], "end": [], "find": [], "turn": []}
         if profile:
             profiles[name] = in_new_profile(name.replace(" ", ""))
-            if name == "Firefox":
+            if name == "Firefox":  # No questions in front of the page.
                 (profiles[name] / "user.js").write_text('user_pref("browser.aboutwelcome.enabled", false);\nuser_pref("datareporting.policy.dataSubmissionEnabled", false);\nuser_pref("browser.shell.checkDefaultBrowser", false);\nuser_pref("termsofuse.bypassNotification", true);\n')
     for round_ in range(ROUNDS):
         for name, path, options, profile in found:
@@ -166,12 +199,7 @@ def watch_programs():
             picture().save(OUT / f"{name}-{round_}-open.png")
             click_middle()
             time.sleep(0.5)
-            turns = []
-            for _ in range(12):
-                since = time.perf_counter()
-                press(PAGE_DOWN)
-                turns.append(until_still(since))
-            turns = [turn for turn in turns if turn]
+            turns = [turn for turn in (turn_page() for _ in range(12)) if turn]
             result["turn"] = statistics.median(turns) if len(turns) > 6 else None
             since = time.perf_counter()
             press(END, control=True)
@@ -228,7 +256,7 @@ def middle(values):
     return round(statistics.median(values)) if len(values) >= 3 else None
 
 
-windows, commands = watch_programs(), without_windows()
+commands, windows = without_windows(), watch_programs()
 (OUT / "times.json").write_text(json.dumps({"windows": windows, "commands": commands}, indent=1))
 print(f"\n{'':16}{'version':>18}{'open':>8}{'turn':>8}{'end':>8}{'find':>8}")
 for name, one in windows.items():
