@@ -14,9 +14,10 @@ How it is built is in [ARCHITECTURE.md](../ARCHITECTURE.md).
 7. [x] Redaction with proofs
 8. [x] Compress, password, OCR, pictures in/out, print
 9. [x] Settings, first start, updates, What's new
-10. [x] Logo and website; [ ] README with pictures
+10. [x] Logo, website, README with pictures
 11. [x] Packaging, install, update and remove tested in Actions
-12. [ ] Fresh reviewer, fixes, release, report
+12. [x] Fresh reviewer, twelve findings fixed, each with a test in `ReviewTests`
+13. [ ] A second look at the fixes, then the release (a tag `v0.1.0`), then `site/src/data/release.json` to true
 
 ## Later, not in version 1
 - Other languages, once the texts have settled. Every text already goes through `Ui.T`.

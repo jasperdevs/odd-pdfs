@@ -57,7 +57,7 @@ Every claim links to the page it came from. "Unverified" means I could not find 
 - Never changes the original file without asking.
 
 **What they all get wrong**
-- The fast ones only read (SumatraPDF, Evince); the complete ones are huge, paid or nagging (Acrobat, Foxit, PDF-XChange).
+- The fast ones only read (Evince, and SumatraPDF as it is released. Its test version of 3.7 adds forms, redaction, merging, and OCR, and runs on Mac and Linux too: checked December 24, 2026); the complete ones are huge, paid or nagging (Acrobat, Foxit, PDF-XChange).
 - Free tiers hide limits until the last step: watermarks, daily caps, account walls.
 - Redaction is either paid (Acrobat, Foxit Editor) or easy to fake with a black rectangle.
 - Open source tools are split: one app to read, another to reorder, another to sign, another for OCR.

@@ -33,7 +33,9 @@ Two halves that know the same file.
 - A file with a digital signature that only got notes or form entries: they are added at its end, so the signature still counts. Any other change breaks it, and the app asks first.
 - Otherwise the file is written new, with only what is still used in it.
 - Always into a new file next to the old one, which takes its place when it is complete (`SafeFile`). A full disk or a crash leaves the old one as it was. A file that another program changed meanwhile isn't replaced without asking.
-- A locked file stays locked, with AES-256.
+- A locked file keeps its own lock: `Encryption` takes the key from the password that was typed and writes with the same
+  one. So every password goes on working, also those that nobody typed here. New locks are AES-256.
+- From the first change on the app works with a copy, because another program may write into the file meanwhile.
 
 ### Black-out
 
