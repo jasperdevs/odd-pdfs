@@ -354,14 +354,17 @@ internal sealed class SidePanel : Grid
 
     private static (IReadOnlyList<RectD>, string, int, int) Describe(PageText text, int start, int length)
     {
-        const int before = 24, after = 60;
-        int from = Math.Max(0, start - before), to = Math.Min(text.Text.Length, start + length + after);
+        const int room = 24, after = 60;
+        int from = Math.Max(0, start - room), to = Math.Min(text.Text.Length, start + length + after);
         // Not in the middle of a word.
         while (from > 0 && from < start && !char.IsWhiteSpace(text.Text[from - 1]))
             from++;
-        string around = text.Text[from..to].Replace('\r', ' ').Replace('\n', ' ');
-        return (text.LinesOf(start, length), around, start - from, length);
+        // The end of a line can be two characters, and is one space here.
+        string before = OnOneLine(text.Text[from..start]), word = OnOneLine(text.Text[start..(start + length)]);
+        return (text.LinesOf(start, length), before + word + OnOneLine(text.Text[(start + length)..to]), before.Length, word.Length);
     }
+
+    private static string OnOneLine(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
 
     private void AddRow(int page, int index, string around, int at, int length)
     {
@@ -369,11 +372,13 @@ internal sealed class SidePanel : Grid
         text.Inlines.Add(new System.Windows.Documents.Run(around[..at]));
         text.Inlines.Add(new System.Windows.Documents.Run(around.Substring(at, Math.Min(length, around.Length - at))) { FontWeight = FontWeights.SemiBold });
         text.Inlines.Add(new System.Windows.Documents.Run(around[Math.Min(around.Length, at + length)..]));
+        // Two lines, and no part of a third: every system has its own height for a line.
+        text.LineHeight = 18;
         LocalizationService.SetIsLeftToRight(text, true);
         var number = Ui.Text((page + 1).ToString(System.Globalization.CultureInfo.CurrentCulture), Sizes.SmallText, quiet: true);
         number.Margin = new Thickness(8, 1, 0, 0);
         int row = _order.Count - 1;
-        _found.Children.Add(new RowButton(new DockPanel { Children = { number.Docked(Dock.Right), new Border { MaxHeight = 38, ClipToBounds = true, Child = text } } }, Ui.T("Page {0}", page + 1) + ": " + around, () => GoTo(row)));
+        _found.Children.Add(new RowButton(new DockPanel { Children = { number.Docked(Dock.Right), new Border { MaxHeight = 36, ClipToBounds = true, Child = text } } }, Ui.T("Page {0}", page + 1) + ": " + around, () => GoTo(row)));
     }
 
     private void ShowCount(bool goesOn)
