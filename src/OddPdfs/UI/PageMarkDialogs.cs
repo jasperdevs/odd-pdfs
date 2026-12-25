@@ -330,7 +330,7 @@ internal abstract class PageMarkDialog : Dialog
         Close();
         int count = 0;
         if (View.File.Edit("Take it off again", (edit, pages) => count = PageMarks.Remove(edit, pages, _kind)))
-            View.Say(Ui.Count(count, "1 page changed", "{0} pages changed"));
+            View.Say(Ui.Count(count, "Taken off 1 page", "Taken off {0} pages"));
     }
 
     protected static bool MayOpen(FileView view) => view.File.MayStart(Rights.Change);

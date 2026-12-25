@@ -116,7 +116,15 @@ internal sealed partial class Reader
     /// <summary>Whether what can be changed on a page is known. For tests.</summary>
     internal bool KnowsLinesOf(int page) => EditableOf(page) is not null;
 
-    private TextLine? LineToChange(int page, PointD at) => EditableOf(page)?.Lines.LastOrDefault(line => line.Problem != TextProblem.Hidden && line.Area.Grow(1).Contains(at));
+    private TextLine? LineToChange(int page, PointD at)
+    {
+        var lines = EditableOf(page)?.Lines.Where(line => line.Problem != TextProblem.Hidden).ToList() ?? [];
+        // Whoever wants to go on writing clicks behind the last letter, and rarely right on it.
+        return lines.LastOrDefault(line => line.Area.Grow(1).Contains(at))
+            ?? (PieceAt(page, at) is null ? lines.Where(line => new RectD(line.Area.Left - Beside(line) / 2, line.Area.Top, line.Area.Right + Beside(line), line.Area.Bottom).Contains(at)).MinBy(line => Math.Min(Math.Abs(at.X - line.Area.Right), Math.Abs(at.X - line.Area.Left))) : null);
+
+        static double Beside(TextLine line) => Math.Clamp(line.UsualSize, 6, 24);
+    }
 
     /// <param name="typed">What was typed before, when it could not be put there.</param>
     /// <param name="chosen">Which of its letters are chosen then, and otherwise it is the place under the mouse.</param>
@@ -691,12 +699,12 @@ internal sealed partial class Reader
     // Links
 
     /// <summary>Someone drew where a link should be, or clicked one that is there.</summary>
-    public event Action<int, RectD, PageLink?>? LinkWanted;
+    public event Action<int, IReadOnlyList<RectD>, PageLink?>? LinkWanted;
 
     private void PressedToLink(int page, PointD at)
     {
         if (LinksOf(page).LastOrDefault(link => link.Area.Contains(at)) is { } link)
-            LinkWanted?.Invoke(page, link.Area, link);
+            LinkWanted?.Invoke(page, [link.Area], link);
         else if (IsOnPage(page, at))
             Begin(Drag.Box);
     }

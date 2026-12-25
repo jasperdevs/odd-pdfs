@@ -57,6 +57,9 @@ internal static partial class Paragraphs
     [GeneratedRegex(@"\s*(?:[.\u2026\u00B7_] ?){4,}\s*(?=[^\s.\u2026\u00B7_]\S{0,11}$)")]
     private static partial Regex Dots();
 
+    [GeneratedRegex(@"_{4,}\s*$")]
+    private static partial Regex LineToWriteOn();
+
     /// <param name="bounds">From where to where a line can go here: a column, or the whole page between its margins.</param>
     public static List<Paragraph> Build(List<Line> lines, RectD bounds, int page, List<RectD> dots)
     {
@@ -145,7 +148,7 @@ internal static partial class Paragraphs
     private static bool IsNew(List<Line> block, int at, int start, double left, double right, double widest, bool isCentered)
     {
         Line above = block[at - 1], now = block[at];
-        if (now.Mark is not null || ListMarks.IsBox(now.Text) || above.IsBold != now.IsBold || HasDots(above) || HasDots(now))
+        if (now.Mark is not null || ListMarks.IsBox(now.Text) || above.IsBold != now.IsBold || HasDots(above) || HasDots(now) || LineToWriteOn().IsMatch(above.Text))
             return true;
         // The first word would have had room in the line above, so somebody ended that one.
         double word = now.Pieces[0].FirstWord + now.Size * 0.25;

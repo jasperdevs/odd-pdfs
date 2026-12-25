@@ -27,6 +27,9 @@ internal static class Copied
 
     public static string SavedPictures(string file, string pages) => Line(["save-pictures", file, .. pages.Trim().Length > 0 ? ["--pages", string.Concat(pages.Where(letter => letter != ' '))] : (string[])[], "-o", NameOf(file) + " pictures"]);
 
+    public static string Print(string file, string? printer, string pages, int copies, string? sides, string? size) => Line(["print", file, .. printer is not null ? ["--printer", printer] : (string[])[], .. pages.Trim().Length > 0 ? ["--pages", string.Concat(pages.Where(letter => letter != ' '))] : (string[])[],
+        .. copies > 1 ? ["--copies", copies.ToString(CultureInfo.InvariantCulture)] : (string[])[], .. sides is not null ? ["--sides", sides] : (string[])[], .. size is not null ? ["--size", size] : (string[])[]]);
+
     /// <summary>For commands whose dialog knows the options itself.</summary>
     public static string Marks(string command, string file, params IEnumerable<string> options) => Line([command, file, .. options, "-o", NameOf(file) + (command == "sheets" ? " sheets.pdf" : " new.pdf")]);
 

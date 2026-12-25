@@ -1,100 +1,22 @@
 using System.Diagnostics;
-using System.Windows;
-using System.Windows.Controls;
+using System.Text.RegularExpressions;
 using OddPdfs.Commands;
 using OddPdfs.Engine;
-using OddPdfs.Engine.Viewing;
 using OddSnap.Services;
-using OddSnap.UI;
 
 namespace OddPdfs.UI;
 
 /// <summary>Prints with CUPS, which macOS and nearly every Linux have. It takes a PDF as it is.</summary>
-internal static class Printing
+internal static partial class Printing
 {
-    public static void Open(FileView view)
-    {
-        if (view.File.May(Rights.Print))
-            new PrintWindow(view).ShowDialog();
-    }
-
-    internal static Window ForTest(FileView view, string[] printers) => new PrintWindow(view, printers);
-
-    private sealed class PrintWindow : Dialog
-    {
-        private readonly FileView _view;
-        private readonly ComboBox _printer = new() { MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text };
-        private readonly Wpf.Ui.Controls.TextBox _copies = Entry("1"), _pages = Entry("", "All, or 1-3, 5");
-        private readonly ComboBox _sides = Choice(0, "As the printer is set", "One side", "Both sides", "Both sides, turned at the short edge");
-        private readonly Wpf.Ui.Controls.Button _print;
-        private bool _isWorking;
-
-        public PrintWindow(FileView view, string[]? printers = null) : base(view.File.Window, "Print")
-        {
-            _view = view;
-            Body.Children.Add(Labeled("Printer", _printer, top: 0));
-            Body.Children.Add(Labeled("Pages", _pages));
-            _copies.Width = 96;
-            _copies.HorizontalAlignment = HorizontalAlignment.Left;
-            Body.Children.Add(Labeled("Copies", _copies));
-            Body.Children.Add(Labeled("Paper", _sides));
-            _print = WindowParts.Answer("Print", () => _ = PrintAsync(), does: true);
-            _print.IsDefault = true;
-            _print.IsEnabled = false;
-            _pages.TextChanged += (_, _) => Update();
-            _copies.TextChanged += (_, _) => Update();
-            Build(null, WindowParts.Answer("Cancel", Close, cancels: true), _print);
-            Loaded += async (_, _) => Fill(printers ?? await Task.Run(Printers));
-        }
-
-        protected override bool CanClose => !_isWorking;
-
-        private void Fill(string[] printers)
-        {
-            foreach (string printer in printers)
-                _printer.Items.Add(printer);
-            _printer.SelectedIndex = printers.Length > 0 ? 0 : -1;
-            Update();
-        }
-
-        private bool IsRight => _printer.SelectedIndex >= 0 && int.TryParse(_copies.Text, out int copies) && copies is > 0 and < 1000 && (_pages.Text.Trim().Length == 0 || PageRanges.Read(_pages.Text, _view.File.PageCount) is { Count: > 0 });
-
-        private void Update()
-        {
-            _print.IsEnabled = IsRight && !_isWorking;
-            Say(_printer.Items.Count == 0 ? T("No printer was found. Add one in the settings of your system.") : "");
-        }
-
-        private async Task PrintAsync()
-        {
-            int count = _view.File.PageCount;
-            var job = new PrintJob((string)_printer.SelectedItem!, int.Parse(_copies.Text), _pages.Text.Trim().Length > 0 ? PageRanges.Read(_pages.Text, count)! : [.. Enumerable.Range(0, count)],
-                _sides.SelectedIndex > 0 ? ((string[])["one", "both", "short"])[_sides.SelectedIndex - 1] : null, null);
-            _isWorking = true;
-            _print.IsEnabled = false;
-            Say(T("Printing..."), working: true);
-            var document = _view.File.Document;
-            string title = _view.File.Title;
-            try
-            {
-                await Task.Run(() => Send(document, title, job, null, CancellationToken.None));
-                _isWorking = false;
-                Close();
-                _view.Say(T("Sent to the printer"));
-            }
-            catch (Exception ex)
-            {
-                AppDiagnostics.LogError("print", ex);
-                _isWorking = false;
-                _print.IsEnabled = true;
-                Say(Ui.Explain(ex));
-            }
-        }
-    }
+    /// <summary>Only Windows has a window of its own for the settings of a printer.</summary>
+    public const bool HasOwnWindow = false;
+    public static void OpenOwn(FileView view) { }
 
     internal static void Send(PdfDocument document, string title, PrintJob job, IProgress<double>? progress, CancellationToken stop)
     {
-        var arguments = new List<string> { "-n", job.Copies.ToString(System.Globalization.CultureInfo.InvariantCulture), "-t", title, "-o", "fit-to-page" };
+        var arguments = new List<string> { "-n", job.Copies.ToString(System.Globalization.CultureInfo.InvariantCulture), "-t", title };
+        arguments.AddRange(["-o", IsReal(document, job) ? "print-scaling=none" : "fit-to-page"]);
         if (job.Printer is { } printer)
             arguments.AddRange(["-d", printer]);
         if (!job.Pages.SequenceEqual(Enumerable.Range(0, document.View.PageCount)))
@@ -118,6 +40,39 @@ internal static class Printing
             try { File.Delete(path); }
             catch (IOException) { }
         }
+    }
+
+    /// <summary>CUPS makes every page as large as the paper, or none. So a page is only made to fit when it is larger than usual paper.</summary>
+    private static bool IsReal(PdfDocument document, PrintJob job)
+    {
+        if (job.Size is not null)
+            return job.Size == "real";
+        var (width, height) = PaperOf(job.Printer) ?? (595, 792);
+        return job.Pages.All(page => document.View.GetSize(page) is var size && Math.Min(size.Width, size.Height) <= width + 0.8 && Math.Max(size.Width, size.Height) <= height + 0.8);
+    }
+
+    [GeneratedRegex(@"^(?:PageSize|media)/[^:]*:.*\*(\S+)", RegexOptions.Multiline)]
+    private static partial Regex Media();
+
+    /// <summary>The paper that it usually takes, upright and in points. Null when it doesn't say.</summary>
+    internal static (double Width, double Height)? PaperOf(string? printer)
+    {
+        try
+        {
+            return PaperNamed(Media().Match(Run("lpoptions", printer is null ? ["-l"] : ["-p", printer, "-l"])).Groups[1].Value);
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.LogWarning("print.paper", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>The names that printers have for the usual papers, such as "A4" or "na_letter_8.5x11in".</summary>
+    internal static (double Width, double Height)? PaperNamed(string name)
+    {
+        name = name.ToLowerInvariant();
+        return name.Contains("letter") ? (612, 792) : name.Contains("legal") ? (612, 1008) : name.Contains("a4") ? (595.3, 841.9) : name.Contains("a3") ? (841.9, 1190.6) : name.Contains("a5") ? (419.5, 595.3) : name.Contains("tabloid") ? (792, 1224) : null;
     }
 
     /// <summary>The one that is usually used comes first.</summary>

@@ -88,6 +88,13 @@ internal sealed class SidePanel : Grid
                 return;
             }
 
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                LeaveSearch();
+                return;
+            }
+
             if (e.Key != Key.Enter)
                 return;
             e.Handled = true;
@@ -109,7 +116,9 @@ internal sealed class SidePanel : Grid
         _outlineScroll = Scrolling(new Grid { Children = { _outline, _dropMark } });
         Add(PanelPart.Outline, new DockPanel { Children = { chapter.Docked(Dock.Top), _outlineScroll } });
         Add(PanelPart.Search, search);
-        var next = WindowParts.Row(0, new ToolButton(Icons.Up, "Previous note", null, () => GoToNote(-1)), new ToolButton(Icons.Down, "Next note", null, () => GoToNote(1)));
+        var next = WindowParts.Row(0, new ToolButton(Icons.Up, "Previous note", null, () => GoToNote(-1)), new ToolButton(Icons.Down, "Next note", null, () => GoToNote(1)), new ToolButton(Icons.Delete, "Delete all notes", null, () => AllNotesUnwanted?.Invoke()));
+        // Whoever goes through the list and deletes one wants the next one then.
+        _reader.NoteDeleted += note => _nextNote = IsActive && Part == PanelPart.Notes && note.Reference == _atNote ? _noteRows.FindIndex(one => one.Note.Reference == note.Reference) : -1;
         _noteCount.VerticalAlignment = VerticalAlignment.Center;
         _noteHead = new DockPanel { Margin = new Thickness(16, 0, 12, 4), Visibility = Visibility.Collapsed, Children = { next.Docked(Dock.Right), _noteCount } };
         Add(PanelPart.Notes, new DockPanel { Children = { _noteHead.Docked(Dock.Top), Scrolling(_notes) } });
@@ -132,11 +141,8 @@ internal sealed class SidePanel : Grid
             }
             else if (e.Key == Key.Escape)
             {
-                // What was found last is selected then, so that it can be copied or marked with the keys.
                 e.Handled = true;
-                _reader.SelectHit();
-                _wanted.Text = "";
-                _reader.KeyTarget.Focus();
+                LeaveSearch();
             }
         };
         _typing.Tick += (_, _) => Search();
@@ -231,7 +237,11 @@ internal sealed class SidePanel : Grid
         }
 
         if (items.Count == 0)
+        {
             _outline.Children.Add(Empty("This file has no chapters yet. A chapter leads to a place in the file."));
+            _outline.Children.Add(new ToolButton(null, "Make chapters from the headings", clicked: () => ChaptersWanted?.Invoke()) { HasFrame = true, Margin = new Thickness(8, 12, 8, 0), HorizontalAlignment = System.Windows.HorizontalAlignment.Left });
+        }
+
         for (int i = 0; i < items.Count; i++)
             _outline.Children.Add(Chapter(items[i], [i], opened: items.Count == 1));
     }
@@ -510,6 +520,14 @@ internal sealed class SidePanel : Grid
         if (!_replace.IsOn)
             ToggleReplacing();
         (_wanted.Text.Length > 0 ? _instead : _wanted).Focus();
+    }
+
+    /// <summary>What was found last is selected then, so that it can be copied or marked with the keys.</summary>
+    private void LeaveSearch()
+    {
+        _reader.SelectHit();
+        _wanted.Text = "";
+        _reader.KeyTarget.Focus();
     }
 
     private void ToggleReplacing()
@@ -832,6 +850,11 @@ internal sealed class SidePanel : Grid
     }
 
     public event Action<Note>? NoteMenuWanted;
+    public event Action? AllNotesUnwanted;
+    public event Action? ChaptersWanted;
+
+    /// <summary>Which place of the list is shown when it is read again, or -1.</summary>
+    private int _nextNote = -1;
 
     private async Task ReadNotesAsync()
     {
@@ -893,6 +916,9 @@ internal sealed class SidePanel : Grid
         }
 
         ShowNoteCount();
+        if (_nextNote >= 0 && _noteRows.Count > 0)
+            ShowNote(_noteRows[Math.Min(_nextNote, _noteRows.Count - 1)].Note);
+        _nextNote = -1;
     }
 
     internal static (string Icon, string Name) Describe(NoteKind kind) => kind switch

@@ -8,7 +8,8 @@ namespace OddPdfs.Commands;
 /// <param name="Pages">Counted from 0.</param>
 /// <param name="Sides">one, both, or short: turned at the short edge.</param>
 /// <param name="File">For a printer that writes a file instead of using paper.</param>
-public sealed record PrintJob(string? Printer, int Copies, IReadOnlyList<int> Pages, string? Sides, string? File);
+/// <param name="Size">Null for the real size or smaller when it doesn't fit, "real" for always the real size, and "paper" for as large as the paper.</param>
+public sealed record PrintJob(string? Printer, int Copies, IReadOnlyList<int> Pages, string? Sides, string? File, string? Size = null);
 
 /// <summary>
 /// What only the app has: the fonts and the text reader of the system, printers, and updates. On Linux and macOS the

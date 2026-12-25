@@ -185,7 +185,7 @@ internal sealed partial class MainWindow : Window
     /// </summary>
     internal async Task TakeNewerAsync()
     {
-        if (_isLooking || !IsVisible || WindowState == WindowState.Minimized || OwnedWindows.Count > 0 || Current is not { IsBusy: false, IsReading: false, Show: null, IsOrganizing: false } view || IsInWork(view) || view.File.Document is not { Path: { } path } document)
+        if (_isLooking || !IsVisible || WindowState == WindowState.Minimized || OwnedWindows.Count > 0 || MenuSizes.IsMenuOpen || FilePicking.IsOpen || Current is not { IsBusy: false, IsReading: false, Show: null, IsOrganizing: false } view || IsInWork(view) || view.File.Document is not { Path: { } path } document)
             return;
         _isLooking = true;
         try
@@ -232,7 +232,7 @@ internal sealed partial class MainWindow : Window
             }
 
             // Somebody may have begun to work on it meanwhile.
-            if (view != Current || view.IsBusy || IsInWork(view) || IsWorthSaving(view) || document.IsUnsaved || OwnedWindows.Count > 0 || view.IsOrganizing)
+            if (view != Current || view.IsBusy || MenuSizes.IsMenuOpen || FilePicking.IsOpen || IsInWork(view) || IsWorthSaving(view) || document.IsUnsaved || OwnedWindows.Count > 0 || view.IsOrganizing)
             {
                 newer.Dispose();
                 view.SeenOnDisk = default;
@@ -796,7 +796,7 @@ internal sealed partial class MainWindow : Window
             (Key.W or Key.F4, true, false) => () => _ = CloseAsync(view),
             (Key.S, true, false) => () => _ = view.SaveAsync(),
             (Key.S, true, true) => () => _ = view.SaveAsync(asNew: true),
-            (Key.P, true, false) => () => Printing.Open(view),
+            (Key.P, true, false) => () => PrintWindow.Open(view),
             (Key.F, true, false) => () => view.ShowSearch(),
             (Key.F3, false, _) => () => view.Panel.Go(shift ? -1 : 1),
             (Key.Z, true, false) when !isTyping => view.File.Undo,
@@ -813,7 +813,7 @@ internal sealed partial class MainWindow : Window
             // What is selected already is marked right away.
             (var letter, false, false) when IsReadingPages(view) && view.Reader.HasSelection && MarkOf(letter) is { } mark => () => { view.Reader.OfferSelection(false); view.Reader.MarkSelection(mark); },
             (var letter, false, false) when IsReadingPages(view) && ToolOf(letter) is { } tool => () => view.Reader.Tool = view.Reader.Tool == tool ? Tool.Select : tool,
-            (Key.E, true, false) when !isTyping => () => view.Use(view.Reader.Tool == Tool.Edit ? Tool.Select : Tool.Edit),
+            (Key.E, true, false) when !isTyping || view.Panel.IsKeyboardFocusWithin => () => view.Use(view.Reader.Tool == Tool.Edit ? Tool.Select : Tool.Edit),
             (Key.Escape, false, false) when view.IsReading && !isTyping => view.StopReading,
             (Key.OemPlus or Key.Add, true, _) => () => view.Reader.Step(true),
             (Key.OemMinus or Key.Subtract, true, _) => () => view.Reader.Step(false),

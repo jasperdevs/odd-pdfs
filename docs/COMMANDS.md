@@ -33,6 +33,7 @@ Made from the commands themselves. Don't edit it by hand.
 | [`crop`](#crop) | Hides the edges of pages. They stay in the file. |
 | [`stamp`](#stamp) | Puts a word in a frame on a page, such as Paid. |
 | [`add-chapter`](#add-chapter) | Adds a chapter that leads to a page. |
+| [`find-chapters`](#find-chapters) | Makes a chapter of every heading that is found by its look. |
 | [`change-chapter`](#change-chapter) | Renames a chapter, moves it, or lets it lead to another page. |
 | [`delete-chapters`](#delete-chapters) | Deletes chapters from the list. The pages stay. |
 | [`add-link`](#add-link) | Puts a link on a page. |
@@ -776,6 +777,30 @@ oddpdfs add-chapter FILE TITLE
 ```
 oddpdfs add-chapter book.pdf "The end" --page 40 -o book-new.pdf
 oddpdfs add-chapter book.pdf Notes --page 12 --in 2 -o book-new.pdf
+```
+
+## find-chapters
+
+Makes a chapter of every heading that is found by its look.
+
+```
+oddpdfs find-chapters FILE...
+```
+
+| Option | |
+|---|---|
+| `-o, --output PATH` | where the result goes. - writes to a pipe |
+| `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
+| `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |
+| `--yes` | don't ask, the answer is yes |
+| `--dry-run` | show what would happen, and change nothing |
+| `--json` | write the result as JSON, one object on each line |
+| `--quiet` | no progress and no notes, only results and errors |
+| `-h, --help` | show how it works |
+
+```
+oddpdfs find-chapters thesis.pdf -o thesis-chapters.pdf
+oddpdfs find-chapters *.pdf -o chapters/
 ```
 
 ## change-chapter
@@ -1667,6 +1692,7 @@ oddpdfs print FILE...
 | `--pages PAGES` | only these pages, such as 1-3,7 or 5- |
 | `--copies NUMBER` | how many, from 1 to 999 |
 | `--sides one\|both\|short` | one side, both sides, or both sides turned at the short edge |
+| `--size real\|paper` | always the real size, or as large as the paper |
 | `-o, --output PATH` | the file, for a printer that writes one |
 | `--password-file FILE` | the password of the PDF is in this file. - reads the pipe |
 | `--files-from FILE` | take the names from this file, one on each line. - reads a pipe |

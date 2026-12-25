@@ -2,6 +2,7 @@ using System.Globalization;
 using Odd.Commands;
 using OddPdfs.Engine;
 using OddPdfs.Engine.Editing;
+using OddPdfs.Engine.Export;
 using OddPdfs.Engine.Format;
 using OddPdfs.Engine.Viewing;
 using OddPdfs.Services;
@@ -56,6 +57,11 @@ public static partial class PdfCommands
         {
             Options = [Work.Page, new("--in NUMBER", "a part of this chapter. oddpdfs contents lists the numbers"), .. Work.MakesOne],
             Examples = ["add-chapter book.pdf \"The end\" --page 40 -o book-new.pdf", "add-chapter book.pdf Notes --page 12 --in 2 -o book-new.pdf"],
+        },
+        new("find-chapters FILE...", "Makes a chapter of every heading that is found by its look.", run => new Work(run, host).ChangeAsync(Rights.Change, (file, document) => FindChapters(run, file, document)))
+        {
+            Options = Work.Makes,
+            Examples = ["find-chapters thesis.pdf -o thesis-chapters.pdf", "find-chapters *.pdf -o chapters/"],
         },
         new("change-chapter FILE NUMBER", "Renames a chapter, moves it, or lets it lead to another page.", run => ChangeChapter(run, host))
         {
@@ -409,6 +415,17 @@ public static partial class PdfCommands
         else
             Chapters.AddInOrder(edit, document.View.GetOutline(), title, pages[page], page, shape, 0);
     }, onlyNotes: false);
+
+    private static IReadOnlyList<int>? FindChapters(Run run, string file, PdfDocument document)
+    {
+        if (document.View.GetOutline().Count > 0)
+            throw new IOException($"This file has chapters already. {Name} contents lists them, and delete-chapters removes them.");
+        var found = Headings.Find(document.View, ProgressOf(run, file), run.Stop);
+        if (found.Count == 0)
+            throw new IOException("No headings were found.");
+        document.Change("Find chapters", edit => Chapters.AddAll(edit, found, document.PageList, document.View.GetShape));
+        return null;
+    }
 
     private static Task ChangeChapter(Run run, Host host)
     {

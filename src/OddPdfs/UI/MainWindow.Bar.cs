@@ -43,6 +43,8 @@ internal sealed partial class MainWindow
         Tool.Highlight or Tool.Underline or Tool.StrikeOut => Icons.Highlight,
         Tool.Text => Icons.Text,
         Tool.Note => Icons.Note,
+        Tool.Select => Icons.Select,
+        Tool.Hand => Icons.Hand,
         Tool.BlackOut => Icons.BlackOut,
         Tool.Link or Tool.Field or Tool.Place => Icons.Add,
         _ => Shapes.FirstOrDefault(shape => shape.Tool == tool).Icon ?? Icons.Pen
@@ -64,7 +66,7 @@ internal sealed partial class MainWindow
         _panel = new ToolButton(Icons.Panel, "Side panel", "F4", TogglePanel, turns: true);
         var open = new ToolButton(Icons.Open, "Open", "Ctrl+O", ChooseFiles);
         _save = new ToolButton(Icons.Save, "Save", "Ctrl+S", () => _ = Current?.SaveAsync());
-        _print = new ToolButton(Icons.Print, "Print", "Ctrl+P", () => { if (Current is { } view) Printing.Open(view); });
+        _print = new ToolButton(Icons.Print, "Print", "Ctrl+P", () => { if (Current is { } view) PrintWindow.Open(view); });
         _undo = new ToolButton(Icons.Undo, "Undo", "Ctrl+Z", () => { Current?.Reader.EndTyping(); Current?.File.Undo(); }, turns: true);
         _redo = new ToolButton(Icons.Redo, "Redo", "Ctrl+Y", () => Current?.File.Redo(), turns: true);
         var left = WindowParts.Row(2, _panel, open, _save, _print, Gap(), _undo, _redo);
@@ -162,11 +164,14 @@ internal sealed partial class MainWindow
     {
         double width = ActualWidth / Math.Max(0.5, UiScale.Current) - (TitleBar.SideReachesTop ? Current?.PanelRoom ?? 0 : 0);
         static Visibility If(bool shows) => shows ? Visibility.Visible : Visibility.Collapsed;
-        _toolRow.Visibility = If(width >= 980);
-        _toolMenu.Visibility = If(width < 980);
+        // The tools are what someone looks for, so everything that has a key or a place in a menu makes room for them.
+        bool hasTools = width >= 840;
+        _toolRow.Visibility = If(hasTools);
+        _toolMenu.Visibility = If(!hasTools);
         _undo.Visibility = _redo.Visibility = If(width >= 640);
-        _print.Visibility = If(width >= 700);
-        _smaller.Visibility = _larger.Visibility = If(width >= 760);
+        _print.Visibility = If(hasTools ? width >= 912 : width >= 700);
+        _tools[Tool.Hand].Visibility = If(width >= 912);
+        _smaller.Visibility = _larger.Visibility = If(hasTools ? width >= 980 : width >= 760);
     }
 
     private void ShowPage()
@@ -211,7 +216,7 @@ internal sealed partial class MainWindow
         _shapes.IsOn = !view.IsOrganizing && view.Reader.Tool is Tool.Rectangle or Tool.Oval or Tool.Line or Tool.Arrow;
         _add.IsOn = !view.IsOrganizing && view.Reader.Tool is Tool.Link or Tool.Field or Tool.Place;
         _toolMenu.IsOn = !view.IsOrganizing && view.Reader.Tool is not (Tool.Select or Tool.Hand);
-        _toolMenu.IconOutline = _toolMenu.IsOn ? IconOf(view.Reader.Tool) : Icons.Pen;
+        _toolMenu.IconOutline = IconOf(view.Reader.Tool);
         _percent.Label = Math.Round(view.Reader.Percent).ToString(System.Globalization.CultureInfo.CurrentCulture) + "%";
         ShowPage();
 
@@ -371,7 +376,7 @@ internal sealed partial class MainWindow
             FileView.Entry("Save pages as pictures...", () => PicturesDialog.Open(view)),
             FileView.Entry("Copy a part as a picture", () => view.Use(Tool.Snap)),
         ]));
-        Add("Print...", () => Printing.Open(view), "Ctrl+P");
+        Add("Print...", () => PrintWindow.Open(view), "Ctrl+P");
         bool isLow = IsLow;
         MenuItem?[] whole = [FileView.Entry("Merge with other files...", () => MergeDialog.Open(this, view)), FileView.Entry("Make smaller...", () => SmallerDialog.Open(view)), FileView.Entry("Password...", () => LockDialog.Open(view))];
         MenuItem?[] rest = [FileView.Entry("Make scanned pages searchable...", () => ScanDialog.Open(view)), FileView.Entry("Straighten scanned pages", () => _ = view.StraightenScansAsync()), FileView.Entry("Make notes and forms fixed", view.Flatten), CompareMenu(view)];

@@ -511,6 +511,7 @@ internal sealed partial class FileView : Grid
             Add("Highlight", () => Reader.MarkSelection(NoteKind.Highlight));
             Add("Underline", () => Reader.MarkSelection(NoteKind.Underline));
             Add("Strike out", () => Reader.MarkSelection(NoteKind.StrikeOut));
+            Add("Make a link...", Reader.LinkSelection);
             Add("Mark for black-out", () => { Reader.MarkSelection(null); Reader.Tool = Tool.BlackOut; });
             string text = Reader.SelectedText;
             Add("Find in the file", () => { ShowSearch(text); });
@@ -528,7 +529,7 @@ internal sealed partial class FileView : Grid
             Add(link.Page >= 0 ? Ui.T("Go to page {0}", link.Page + 1) : "Open link", () => Follow(link));
             if (link.Address is { } address)
                 Add("Copy address", () => _ = CopyAddressAsync(address));
-            Add("Change link...", () => ChangeLink(page, link.Area, link));
+            Add("Change link...", () => ChangeLink(page, [link.Area], link));
             Add("Remove link", () => RemoveLink(page, link.Area));
             menu.Items.Add(new Separator());
         }

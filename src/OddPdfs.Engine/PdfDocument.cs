@@ -370,6 +370,8 @@ public sealed class PdfDocument : IDisposable
 
     public bool CanUndo => _now > 0;
     public bool CanRedo => _now < _moments.Count - 1;
+    /// <summary>The same object as long as nothing was changed, and again after coming back to it.</summary>
+    public object State => _moments[_now];
     /// <summary>How many changes were made up to now.</summary>
     public int Step => _now;
     public string UndoName => CanUndo ? _moments[_now].Name : "";

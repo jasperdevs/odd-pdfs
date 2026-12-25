@@ -16,6 +16,7 @@ public static partial class PdfCommands
         new("print FILE...", "Prints files.", InApp(host, "Printing", (run, parts) => Print(run, host, parts)))
         {
             Options = [new("--printer NAME", "which printer. The usual one if you don't say"), Work.Pages, new("--copies NUMBER", "how many, from 1 to 999"), new("--sides one|both|short", "one side, both sides, or both sides turned at the short edge"),
+                new("--size real|paper", "always the real size, or as large as the paper"),
                 new("-o, --output PATH", "the file, for a printer that writes one"), Passwords.Option, Option.FilesFrom, Option.Yes, Option.DryRun, Option.Json, Option.Quiet],
             Examples = ["print report.pdf", "print *.pdf --printer Office --sides both", "print report.pdf --pages 1-3 --copies 2"],
         },
@@ -101,7 +102,7 @@ public static partial class PdfCommands
                     string? to = output is null ? null : Path.GetFullPath(output);
                     if (to is not null && File.Exists(to))
                         run.Confirm($"Replace {to}?");
-                    parts.Print(document, file == "-" ? "pipe" : Path.GetFileName(file), new PrintJob(printer, copies, pages, run.Value("--sides"), to), ProgressOf(run, file), run.Stop);
+                    parts.Print(document, file == "-" ? "pipe" : Path.GetFileName(file), new PrintJob(printer, copies, pages, run.Value("--sides"), to, run.Value("--size")), ProgressOf(run, file), run.Stop);
                 }
 
                 run.Result(new PrintedResult(Work.NameOf(file), printer ?? printers[0], pages.Count, copies, isReal), ResultJson.Default.PrintedResult,

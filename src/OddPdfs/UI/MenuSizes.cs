@@ -13,13 +13,17 @@ namespace OddPdfs.UI;
 internal static class MenuSizes
 {
     private static bool _isKnown;
+    private static ContextMenu? _last;
+
+    /// <summary>What it offers is for the file as it is now, so that file must not be exchanged meanwhile.</summary>
+    public static bool IsMenuOpen => _last is { IsOpen: true };
 
     public static void Register()
     {
         if (_isKnown)
             return;
         _isKnown = true;
-        EventManager.RegisterClassHandler(typeof(ContextMenu), ContextMenu.OpenedEvent, new RoutedEventHandler((sender, _) => Scale((ContextMenu)sender)));
+        EventManager.RegisterClassHandler(typeof(ContextMenu), ContextMenu.OpenedEvent, new RoutedEventHandler((sender, _) => Scale(_last = (ContextMenu)sender)));
         EventManager.RegisterClassHandler(typeof(ToolTip), ToolTip.OpenedEvent, new RoutedEventHandler((sender, _) => Scale((ToolTip)sender)));
         EventManager.RegisterClassHandler(typeof(MenuItem), MenuItem.SubmenuOpenedEvent, new RoutedEventHandler((sender, _) => ScaleList((MenuItem)sender)));
     }

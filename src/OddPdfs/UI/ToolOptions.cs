@@ -510,18 +510,50 @@ internal sealed class ToolOptions : Border
     {
         // One that was pulled larger has a size of its own.
         double[] sizes = [.. TextSizes.Append(now > 0 ? Math.Round(now, 1) : 12).Distinct().Order()];
-        var box = MenuSizes.Follow(new ComboBox { Width = 84, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text });
+        var box = MenuSizes.Follow(new ComboBox { Width = 84, MinHeight = Sizes.ControlHeight, FontSize = Sizes.Text, IsEditable = true, IsTextSearchEnabled = false });
         foreach (double size in sizes)
             box.Items.Add(size.ToString(System.Globalization.CultureInfo.CurrentCulture));
         box.SelectedIndex = Math.Max(0, Array.FindIndex(sizes, size => size >= Math.Round(now, 1)));
-        box.SelectionChanged += (_, _) =>
+        double chosen = sizes[box.SelectedIndex];
+        // One of the list, or any other that is typed. While it is typed, "1" is not meant yet when it becomes "18".
+        void Take()
         {
-            if (box.SelectedIndex < 0)
+            bool isSize = double.TryParse(box.Text, System.Globalization.CultureInfo.CurrentCulture, out double size) && size is >= 1 and <= 400;
+            if (!isSize || Math.Abs(size - chosen) < 0.01)
+            {
+                box.Text = chosen.ToString(System.Globalization.CultureInfo.CurrentCulture);
                 return;
-            choose(sizes[box.SelectedIndex]);
+            }
+
+            chosen = size;
+            choose(size);
             SettingsStore.Save();
+        }
+
+        box.DropDownClosed += (_, _) => Take();
+        box.LostKeyboardFocus += (_, _) => { if (!box.IsKeyboardFocusWithin && !box.IsDropDownOpen) Take(); };
+        box.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Enter || box.IsDropDownOpen)
+                return;
+            e.Handled = true;
+            Take();
         };
         AutomationProperties.SetName(box, T("Text size"));
+        // The keys are in the field inside of it, so that one needs the name too.
+        box.Loaded += (_, _) => Name(box);
+        static void Name(DependencyObject inside)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(inside); i++)
+            {
+                var child = VisualTreeHelper.GetChild(inside, i);
+                if (child is System.Windows.Controls.TextBox field)
+                    AutomationProperties.SetName(field, T("Text size"));
+                else
+                    Name(child);
+            }
+        }
+
         row.Children.Add(box);
     }
 

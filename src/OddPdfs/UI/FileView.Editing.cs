@@ -36,6 +36,8 @@ internal sealed partial class FileView
             LocalizationService.ApplyTo(menu);
             menu.IsOpen = true;
         };
+        Panel.ChaptersWanted += () => _ = FindChaptersAsync();
+        Panel.AllNotesUnwanted += () => _ = DeleteAllNotesAsync();
         Reader.SnapWanted += (page, area) => _ = SnapAsync(page, area);
     }
 
@@ -232,7 +234,67 @@ internal sealed partial class FileView
 
     // Links
 
-    private void ChangeLink(int page, RectD area, PageLink? link)
+    internal async Task FindChaptersAsync()
+    {
+        if (!File.MayStart(Rights.Change))
+            return;
+        var document = File.Document;
+        try
+        {
+            if (await Busy(T("Looking for headings..."), (progress, stop) => Headings.Find(document.View, progress, stop), canStop: true) is not { } found)
+                return;
+            if (found.Count == 0)
+                Say(T("No headings were found. They are larger or bolder than the other text."));
+            else if (File.Edit("Make chapters from the headings", (edit, pages) => Chapters.AddAll(edit, found, pages, document.View.GetShape)))
+                Say(Ui.Count(found.Count, "1 chapter added", "{0} chapters added"));
+        }
+        catch (Exception ex) when (ex is IOException or PdfFormatException or OutOfMemoryException or InvalidOperationException or ArgumentException)
+        {
+            AppDiagnostics.LogError("chapters", ex);
+            Question.Tell(Owner, "That did not work", Ui.Explain(ex));
+        }
+    }
+
+    /// <summary>For a copy without any remarks, such as the one that is handed in.</summary>
+    internal async Task DeleteAllNotesAsync()
+    {
+        if (!File.MayStart(Rights.Annotate, onlyNotes: true))
+            return;
+        var document = File.Document;
+        List<Note> all;
+        try
+        {
+            all = await Task.Run(() => Enumerable.Range(0, document.View.PageCount).SelectMany(document.GetNotes).ToList());
+        }
+        catch (Exception ex) when (ex is PdfFormatException or ObjectDisposedException)
+        {
+            AppDiagnostics.LogWarning("notes.all", ex.Message);
+            return;
+        }
+
+        // Somebody who signed and wrote on the pages wants to keep that, and only the remarks should go.
+        var remarks = all.Where(note => note.Kind is not (NoteKind.Text or NoteKind.Picture)).ToList();
+        int added = all.Count - remarks.Count;
+        if (all.Count == 0)
+            return;
+        string about = string.Join("\n", new[]
+        {
+            remarks.Count > 0 ? Ui.Count(remarks.Count, "There is 1 note or mark.", "There are {0} notes and marks.") : "",
+            added > 0 ? Ui.Count(added, "There is 1 text, signature, or picture that was added.", "There are {0} texts, signatures, and pictures that were added.") : "",
+        }.Where(line => line.Length > 0));
+        int answer = remarks.Count > 0 && added > 0 ? Question.Ask(Owner, "Delete all notes?", about, "Cancel", "Delete everything", "Only notes and marks") : Question.Ask(Owner, "Delete all notes?", about, "Cancel", "Delete");
+        if (answer <= 0 || document != File.Document)
+            return;
+        var gone = remarks.Count > 0 && added > 0 && answer == 2 ? remarks : all;
+        if (File.Edit("Delete all notes", (edit, pages) =>
+            {
+                foreach (var note in gone)
+                    Notes.Delete(edit, pages[note.Page], note.Reference);
+            }, Rights.Annotate, onlyNotes: true))
+            Say(Ui.Count(gone.Count, "1 note deleted", "{0} notes deleted"));
+    }
+
+    private void ChangeLink(int page, IReadOnlyList<RectD> areas, PageLink? link)
     {
         if (!File.MayStart(Rights.Change) || LinkDialog.Ask(Owner, link, File.PageCount, page) is not { } wanted)
             return;
@@ -240,14 +302,22 @@ internal sealed partial class FileView
         var shape = view.GetShape(page);
         if (wanted.IsRemoved)
         {
-            RemoveLink(page, area);
+            RemoveLink(page, areas[0]);
             return;
         }
 
         if (wanted.Address is { } address)
-            File.Edit("Link", (edit, pages) => Links.Add(edit, pages[page], shape, area, address));
+            File.Edit("Link", (edit, pages) =>
+            {
+                foreach (var area in areas)
+                    Links.Add(edit, pages[page], shape, area, address);
+            });
         else if (wanted.Page is { } target)
-            File.Edit("Link", (edit, pages) => Links.Add(edit, pages[page], shape, area, pages[target], view.GetShape(target)));
+            File.Edit("Link", (edit, pages) =>
+            {
+                foreach (var area in areas)
+                    Links.Add(edit, pages[page], shape, area, pages[target], view.GetShape(target));
+            });
     }
 
     private void RemoveLink(int page, RectD area)

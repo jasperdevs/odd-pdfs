@@ -175,6 +175,22 @@ public static class Chapters
         return path;
     }
 
+    /// <summary>Makes a chapter of every heading, behind those that are there.</summary>
+    public static void AddAll(PdfFile.Edit edit, IReadOnlyList<Export.Heading> headings, IReadOnlyList<PdfRef> pages, Func<int, PageShape> shapeOf)
+    {
+        var root = Read(edit);
+        var above = new List<(int Level, Node Node)>();
+        foreach (var heading in headings)
+        {
+            var made = new Node(edit.Add(new PdfDict { ["Title"] = PdfString.Text(heading.Title), ["Dest"] = Target(pages[heading.Page], shapeOf(heading.Page), Math.Max(0, heading.Y - 8)) })) { IsOpen = false };
+            above.RemoveAll(other => other.Level >= heading.Level);
+            (above.Count > 0 ? above[^1].Node : root).Children.Add(made);
+            above.Add((heading.Level, made));
+        }
+
+        Write(edit, root);
+    }
+
     /// <summary>Behind the last chapter of the first level that begins before it, so that the list stays in order.</summary>
     /// <param name="outline">The chapters as they are now.</param>
     public static IReadOnlyList<int> AddInOrder(PdfFile.Edit edit, IReadOnlyList<Viewing.OutlineItem> outline, string title, PdfRef page, int number, PageShape shape, double y)

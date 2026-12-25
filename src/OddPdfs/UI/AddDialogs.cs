@@ -111,7 +111,7 @@ internal sealed class LinkDialog : Dialog
         _addressPart.Visibility = isAddress ? Visibility.Visible : Visibility.Collapsed;
         _pagePart.Visibility = isAddress ? Visibility.Collapsed : Visibility.Visible;
         _save.IsEnabled = isAddress ? Links.Address(_address.Text) is not null : Page is not null;
-        Say(!isAddress && Page is null ? Ui.T("This file has the pages 1 to {0}.", _pages) : "");
+        Say(isAddress ? _address.Text.Trim().Any(char.IsWhiteSpace) ? Ui.T("An address has no spaces.") : "" : Page is null ? Ui.T("This file has the pages 1 to {0}.", _pages) : "");
     }
 
     private int? Page => int.TryParse(_page.Text, out int page) && page >= 1 && page <= _pages ? page - 1 : null;

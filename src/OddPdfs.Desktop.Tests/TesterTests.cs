@@ -194,11 +194,26 @@ public sealed partial class UseTests
 
         // And with the choice in the bar.
         var sizes = Inside<System.Windows.Controls.ComboBox>(window).First(box => System.Windows.Automation.AutomationProperties.GetName(box) == "Text size");
+        sizes.IsDropDownOpen = true;
         sizes.SelectedIndex = sizes.Items.IndexOf("10");
+        sizes.IsDropDownOpen = false;
         Wait(200);
         Assert.Equal(10, Assert.Single(NotesIn(view.File.Document, 1)).Size);
+
         Assert.NotNull(view.Reader.SelectedNote);
         Save(window, "use-text-look");
+
+        // Any other size is typed, and counts with Enter and not before.
+        sizes = Inside<System.Windows.Controls.ComboBox>(window).First(box => System.Windows.Automation.AutomationProperties.GetName(box) == "Text size");
+        var field = Inside<System.Windows.Controls.TextBox>(sizes).First();
+        field.Focus();
+        field.SelectAll();
+        Type(window, "13");
+        Assert.Equal(10, Assert.Single(NotesIn(view.File.Document, 1)).Size);
+        Press(window, PhysicalKey.Enter);
+        Wait(200);
+        Assert.Equal(13, Assert.Single(NotesIn(view.File.Document, 1)).Size);
+        Press(window, PhysicalKey.Z, CommandKey);
         Press(window, PhysicalKey.Z, CommandKey);
         Wait(200);
         Assert.Equal(after.Size, Assert.Single(NotesIn(view.File.Document, 1)).Size);
@@ -1565,5 +1580,178 @@ public sealed partial class UseTests
         // The green hill of the cover.
         ClickPage(view, 0, 100, view.File.Document.View.GetShape(0).Height - 60);
         Until(() => view.SaidLast.StartsWith("This is drawn", StringComparison.Ordinal), "the reason");
+    }));
+
+    [Fact]
+    public void All_notes_go_at_once_and_what_was_signed_can_stay() => Use(() => With(Copy(), (window, view) =>
+    {
+        int before = Enumerable.Range(0, view.File.PageCount).Sum(page => NotesIn(view.File.Document, page).Count);
+        view.File.Edit("Add", (edit, pages) =>
+        {
+            for (int page = 0; page < 3; page++)
+            {
+                var shape = view.File.Document.View.GetShape(page);
+                Notes.Shape(edit, pages[page], shape, NoteKind.Rectangle, new PointD(100, 100), new PointD(200, 150), new Ink(200, 0, 0), 2);
+                if (page == 1)
+                    Notes.Write(edit, pages[page], shape, new RectD(100, 300, 300, 320), "Signed by Ada", new Ink(0, 0, 0), 12);
+            }
+        });
+        List<Note> Now() => [.. Enumerable.Range(0, view.File.PageCount).SelectMany(page => NotesIn(view.File.Document, page))];
+        Assert.Equal(before + 4, Now().Count);
+        int texts = Now().Count(note => note.Kind is NoteKind.Text or NoteKind.Picture);
+        try
+        {
+            Question.AnswerInstead = (_, _, answers) => { Assert.Equal(3, answers.Length); return 0; };
+            Finish(view.DeleteAllNotesAsync());
+            Assert.Equal(before + 4, Now().Count);
+            Question.AnswerInstead = (_, _, _) => 2;
+            Finish(view.DeleteAllNotesAsync());
+            Assert.Equal(texts, Now().Count);
+            Assert.All(Now(), note => Assert.True(note.Kind is NoteKind.Text or NoteKind.Picture));
+            view.File.Undo();
+            Assert.Equal(before + 4, Now().Count);
+            Question.AnswerInstead = (_, _, _) => 1;
+            Finish(view.DeleteAllNotesAsync());
+            Assert.Empty(Now());
+            view.File.Undo();
+        }
+        finally
+        {
+            Question.AnswerInstead = null;
+        }
+    }));
+
+    [Fact]
+    public void After_a_deleted_note_the_next_one_of_the_list_is_chosen() => Use(() => With(Write("Notes.pdf", Samples.Pages("One", "Two", "Three")), (window, view) =>
+    {
+        view.File.Edit("Add", (edit, pages) =>
+        {
+            for (int page = 0; page < 3; page++)
+                Notes.Shape(edit, pages[page], view.File.Document.View.GetShape(page), NoteKind.Rectangle, new PointD(100, 100), new PointD(200, 150), new Ink(200, 0, 0), 2);
+        });
+        view.Panel.Show(PanelPart.Notes);
+        Until(() => Inside<ToolButton>(view.Panel).Any(button => button.Name == "Next note" && button.IsVisible), "the notes");
+        Click(Inside<ToolButton>(view.Panel).First(button => button.Name == "Next note"));
+        Wait(100);
+        view.Reader.KeyTarget.Focus();
+        for (int left = 2; left > 0; left--)
+        {
+            Press(window, PhysicalKey.Delete);
+            Until(() => view.Reader.SelectedNote is not null, "the next note");
+            Assert.Equal(left, Enumerable.Range(0, 3).Sum(page => NotesIn(view.File.Document, page).Count));
+        }
+    }));
+
+    [Fact]
+    public void Selected_text_becomes_a_link() => Use(() => With(Write("Links.pdf", Samples.Pages("Visit the garden")), (window, view) =>
+    {
+        try
+        {
+            LinkDialog.AnswerInstead = _ => ("https://example.com/", null, false);
+            Go(view, 0);
+            view.Reader.KeyTarget.Focus();
+            view.Reader.SelectAll();
+            view.Reader.LinkSelection();
+            Assert.Equal("https://example.com/", Assert.Single(view.File.Document.View.GetLinks(0)).Address);
+        }
+        finally
+        {
+            LinkDialog.AnswerInstead = null;
+        }
+    }));
+
+    [Fact]
+    public void Headings_become_chapters() => Use(() => With(Write("Report.pdf", Headed()), (window, view) =>
+    {
+        view.Panel.Show(PanelPart.Outline);
+        Wait(100);
+        Click(Inside<ToolButton>(view.Panel).First(button => button.Name == "Make chapters from the headings"));
+        Until(() => view.File.Document.View.GetOutline().Count > 0, "the chapters");
+        Assert.Equal(["The garden", "Water", "Light"], view.File.Document.View.GetOutline().Select(chapter => chapter.Title));
+        view.File.Undo();
+        Assert.Empty(view.File.Document.View.GetOutline());
+    }));
+
+    private static byte[] Headed()
+    {
+        const string body = "Most of the beds got water twice a week, and that was enough for all of them this year.";
+        var sheet = new Sheet().Text(26, 64, 90, "The garden");
+        double at = 130;
+        foreach (string heading in (string[])["Water", "Light"])
+        {
+            sheet.Text(16, 64, at += 40, heading);
+            for (int i = 0; i < 5; i++)
+                sheet.Text(11, 64, at += 16, body);
+        }
+
+        return sheet.Pdf();
+    }
+
+    /// <summary>What a menu offers is for the file that is shown, so another one must not take its place meanwhile.</summary>
+    [Fact]
+    public void A_newer_file_waits_until_the_menu_is_closed() => Use(() =>
+    {
+        string path = Write("Menu.pdf", Samples.Pages("Old"));
+        var window = OpenWindow(path);
+        var view = window.Current!;
+        Wait(200);
+        Click(Button(window, "More"));
+        Wait(100);
+        Assert.True(MenuSizes.IsMenuOpen);
+        File.WriteAllBytes(path, Samples.Pages("New", "Second"));
+        for (int i = 0; i < 3; i++)
+            Finish(window.TakeNewerAsync());
+        Assert.Same(view, window.Current);
+        Press(window, PhysicalKey.Escape);
+        Until(() => !MenuSizes.IsMenuOpen, "the menu to close");
+        for (int i = 0; i < 3; i++)
+            Finish(window.TakeNewerAsync());
+        Assert.NotSame(view, window.Current);
+        CloseWithoutSaving(window);
+    });
+
+    [Fact]
+    public void A_size_that_was_only_tried_leaves_no_gap() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.Reader.Tool = Tool.Edit;
+        Until(() => view.Reader.KnowsLinesOf(1), "the lines");
+        List<(string, double)> Now() => [.. view.File.Document.GetTextLines(1).Select(line => (line.Text, Math.Round(line.Area.Top, 1)))];
+        var before = Now();
+        var line = view.File.Document.GetTextLines(1).First(line => line.Text.StartsWith("This guide", StringComparison.Ordinal));
+        ClickPage(view, 1, line.Area.Middle.X, line.Area.Middle.Y);
+        Inside<System.Windows.Controls.TextBox>(view.Reader).First(box => box.Text == line.Text).Select(5, 5);
+        view.Reader.StyleLine(new TextStyle { Size = 40 });
+        Assert.NotEqual(before, Now());
+        view.Reader.StyleLine(new TextStyle { Size = line.UsualSize });
+        Assert.Equal(before, Now());
+    }));
+
+    [Fact]
+    public void The_print_window_shows_the_page_on_its_paper() => Use(() => With(Write("Print.pdf", Samples.Pages("One", "Two", "Three")), (window, view) =>
+    {
+        var dialog = PrintWindow.ForTest(view, ["Office"]);
+        dialog.Show();
+        Until(() => dialog.IsReady, "the preview");
+        var print = Inside<Wpf.Ui.Controls.Button>(dialog).First(button => button.Content as string == "Print");
+        Assert.True(print.IsEnabled);
+        var pages = Inside<System.Windows.Controls.TextBox>(dialog).First(box => System.Windows.Automation.AutomationProperties.GetName(box) == "Pages");
+        pages.Text = "5-300, abc";
+        Wait(50);
+        Assert.False(print.IsEnabled);
+        Assert.Contains(Inside<System.Windows.Controls.TextBlock>(dialog), text => text.Text == "These page numbers don't fit this file.");
+        pages.Text = "2-3";
+        Wait(100);
+        Assert.True(print.IsEnabled);
+        Save(dialog, "print-window");
+        dialog.Close();
+
+        // Small pages keep their size, and larger ones are made to fit.
+        Assert.Equal(1, PrintWindow.ScaleOn((300, 400), (595, 842), (580, 830), null));
+        Assert.Equal(0.5, PrintWindow.ScaleOn((1190, 1684), (595, 842), (595, 842), null), 0.01);
+        Assert.Equal(1, PrintWindow.ScaleOn((1190, 1684), (595, 842), (595, 842), "real"));
+        Assert.Equal(2, PrintWindow.ScaleOn((297.5, 421), (595, 842), (595, 842), "paper"), 0.01);
+        foreach (string? size in (string?[])[null, "real", "paper"])
+            Assert.InRange(PrintWindow.Draw(view.File.Document.View, 0, (300, 300), size, 200, 200).PixelWidth, 199, 200);
     }));
 }

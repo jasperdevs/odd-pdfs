@@ -11,7 +11,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | All open files | A command takes the files it is given, so it has no list of open ones. |
 | Remove from list, Clear list | `oddpdfs recent --remove` and `oddpdfs recent --clear`. `oddpdfs recent` shows the list. |
 | Save, Save as | `-o` in every command that makes a file. |
-| Print | `oddpdfs print`, and `oddpdfs printers` for the names. |
+| Print, This page | `oddpdfs print`, and `oddpdfs printers` for the names. |
 | About this file, Name, Folder, Size, Pages, Page size, Made with, Created, Changed, Password, Not allowed, Digital signature | `oddpdfs info`. The title, author, subject, and keywords are changed with `oddpdfs about`. |
 | Copy, Select all | `oddpdfs text` |
 | Search, Find in the file, Match case, Whole words, Next, Previous | `oddpdfs find`, with `--exact` and `--whole-words` |
@@ -23,8 +23,9 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Crop pages, Crop all pages, Cut off white edges, Show whole pages again | `oddpdfs crop`, with `--area`, `--white`, or `--whole` |
 | Chapter, Add a chapter, Add a chapter in it | `oddpdfs add-chapter`, with `--in` for a part of another one |
 | Rename, Let it lead to where I am, Move up, Move down, Move into the one above, Move out | `oddpdfs change-chapter` |
+| Make chapters from the headings | `oddpdfs find-chapters` |
 | Delete chapter | `oddpdfs delete-chapters` |
-| Link, Change link | `oddpdfs add-link`, after `oddpdfs delete-links` when there is one already |
+| Link, Change link, Make a link | `oddpdfs add-link`, after `oddpdfs delete-links` when there is one already |
 | Copy address | `oddpdfs links` prints the addresses |
 | Remove link | `oddpdfs delete-links` |
 | Form fields, Choices | `oddpdfs add-field` and `oddpdfs change-field` |
@@ -35,7 +36,7 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Up, Down, Remove, Add files, Add pages | The order of the files in `oddpdfs merge` and `oddpdfs add` |
 | Split | `oddpdfs split` |
 | Extract, Extract to a new file | `oddpdfs extract` |
-| Delete | `oddpdfs delete` for pages, and `oddpdfs delete-notes` for notes |
+| Delete, Delete all notes | `oddpdfs delete` for pages, and `oddpdfs delete-notes` for notes. All of them go with `--all`. |
 | Duplicate | `oddpdfs duplicate` |
 | Copy pages, Paste pages | `oddpdfs extract` for the pages, and `oddpdfs add` puts them into another file |
 | Turn this page, Turn left, Turn right | `oddpdfs turn` |
@@ -74,8 +75,8 @@ names of the menus, buttons, tools, and settings. It fails when one of them is n
 | Copy as a table | `oddpdfs export` with a name that ends with `.csv` |
 | Compare with another file, Another file | `oddpdfs compare` |
 | Move to a new window | This only arranges the windows. |
-| Select, Tools, Add, More, Back, Side panel, Close, Close others, Keyboard shortcuts | These only arrange the window. |
-| Zoom in, Zoom out, Fit width, Whole page, Larger pictures, Smaller pictures | These only change what you see in the window. |
+| Select, Tools, Add, More, Back, Side panel, Close, Close others, Keyboard shortcuts, More settings of the printer | These only arrange the window, or open another one. |
+| Zoom in, Zoom out, Fit width, Whole page, Larger pictures, Smaller pictures, Previous page, Next page | These only change what you see in the window. |
 | Show in folder, Copy path | Every command writes the whole path of what it made. |
 | Log of problems | The window writes this file. A command says right away what is wrong. |
 | GitHub, Website, Discord, Support it | These are pages on the internet, and need a browser. |

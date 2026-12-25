@@ -167,9 +167,7 @@ public sealed class LookTests
         Look("sign-draw", () => SignatureDialog.ForTest(0, ""));
         Look("sign-type", () => SignatureDialog.ForTest(1, "Ada Example"));
         Look("sign-photo", () => SignatureDialog.ForTest(2, ""));
-#if !WPF
-        Look("print", () => Printing.ForTest(view, ["Office", "Living room"]));
-#endif
+        Look("print", () => PrintWindow.ForTest(view, ["Office", "Living room"]));
         Look("question", () => Question.ForTest(window, "Save the changes?", "Garden guide.pdf was changed. Without saving, that is lost.", "Cancel", "Don't save", "Save"));
         Look("news", () => new OddSnap.UI.WhatsNewWindow([new("New", IsHeading: true), new("Pages can be arranged by dragging them.", "Pages:"), new("Signing with a photo of your signature.", "Sign:"), new("Fixed", IsHeading: true), new("Files with odd names open again.")]));
         Look("shortcuts", ShortcutsDialog.ForTest);

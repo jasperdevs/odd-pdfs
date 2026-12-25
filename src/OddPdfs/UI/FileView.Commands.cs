@@ -431,6 +431,23 @@ internal static class FilePicking
     /// <summary>For tests, which choose by themselves.</summary>
     internal static Func<string, string?, string[]>? ChooseInstead { get; set; }
 
+    /// <summary>Whether a window of the system is open and somebody chooses in it.</summary>
+    public static bool IsOpen { get; private set; }
+
+    /// <summary>Shows a window of the system, and knows of it as long as it is there.</summary>
+    public static T While<T>(Func<T> shows)
+    {
+        IsOpen = true;
+        try
+        {
+            return shows();
+        }
+        finally
+        {
+            IsOpen = false;
+        }
+    }
+
     public static string[] Open(Window? owner, string title, bool many, bool pictures = true, bool documents = true)
     {
         if (ChooseInstead is not null)
@@ -444,7 +461,7 @@ internal static class FilePicking
             kinds.Add($"{Ui.T("Pictures")}|{Dropping.PictureFilter}");
         kinds.Add($"{Ui.T("All files")}|*.*");
         var dialog = new Microsoft.Win32.OpenFileDialog { Title = Ui.T(title), Multiselect = many, Filter = string.Join('|', kinds) };
-        return dialog.ShowDialog(owner) == true ? dialog.FileNames : [];
+        return While(() => dialog.ShowDialog(owner)) == true ? dialog.FileNames : [];
     }
 
     public static string? Save(Window? owner, string name, string ending = ".pdf")
@@ -458,7 +475,7 @@ internal static class FilePicking
         };
         if (Path.GetDirectoryName(name) is { Length: > 0 } folder && Directory.Exists(folder))
             dialog.InitialDirectory = folder;
-        return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
+        return While(() => dialog.ShowDialog(owner)) == true ? dialog.FileName : null;
     }
 
     public static string? Folder(Window? owner, string title, string? start = null)
@@ -468,7 +485,7 @@ internal static class FilePicking
         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = Ui.T(title) };
         if (start is not null && Directory.Exists(start))
             dialog.InitialDirectory = start;
-        return dialog.ShowDialog(owner) == true ? dialog.FolderName : null;
+        return While(() => dialog.ShowDialog(owner)) == true ? dialog.FolderName : null;
     }
 }
 

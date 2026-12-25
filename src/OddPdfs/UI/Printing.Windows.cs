@@ -19,7 +19,10 @@ internal static class Printing
         public nint Handle => handle;
     }
 
-    public static void Open(FileView view)
+    public const bool HasOwnWindow = true;
+
+    /// <summary>The window of Windows, for what only the printer knows, such as its trays.</summary>
+    public static void OpenOwn(FileView view)
     {
         if (!view.File.May(Rights.Print) || view.File.Window is not { } window)
             return;
@@ -29,7 +32,7 @@ internal static class Printing
         dialog.PrinterSettings.MaximumPage = dialog.PrinterSettings.ToPage = count;
         try
         {
-            if (dialog.ShowDialog(new Owner(new WindowInteropHelper(window).Handle)) != System.Windows.Forms.DialogResult.OK)
+            if (FilePicking.While(() => dialog.ShowDialog(new Owner(new WindowInteropHelper(window).Handle))) != System.Windows.Forms.DialogResult.OK)
                 return;
         }
         catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception)
@@ -46,7 +49,13 @@ internal static class Printing
             PrintRange.CurrentPage => [current],
             _ => [.. Enumerable.Range(0, count)],
         };
-        _ = PrintAsync(view, settings, pages);
+        _ = PrintWindow.RunAsync(view, (document, name, progress, stop) => document.AsItIs(pdf =>
+        {
+            using var paper = Prepare(pdf, name, settings, pages, progress, stop);
+            paper.Print();
+            stop.ThrowIfCancellationRequested();
+            return (object)true;
+        }));
     }
 
     /// <summary>The one that is usually used comes first.</summary>
@@ -54,6 +63,24 @@ internal static class Printing
     {
         string usual = new PrinterSettings().PrinterName;
         return [.. PrinterSettings.InstalledPrinters.Cast<string>().OrderBy(name => name != usual)];
+    }
+
+    /// <summary>The paper that it usually takes, upright and in points. Null when it doesn't say.</summary>
+    internal static (double Width, double Height)? PaperOf(string? printer)
+    {
+        try
+        {
+            var settings = new PrinterSettings();
+            if (printer is not null)
+                settings.PrinterName = printer;
+            var paper = settings.DefaultPageSettings.PaperSize;
+            return paper is { Width: > 0, Height: > 0 } ? (paper.Width * 0.72, paper.Height * 0.72) : null;
+        }
+        catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception or ArgumentException)
+        {
+            AppDiagnostics.LogWarning("print.paper", ex.Message);
+            return null;
+        }
     }
 
     /// <summary>For a command: without any window, also not that of the printer.</summary>
@@ -70,7 +97,7 @@ internal static class Printing
             (settings.PrintToFile, settings.PrintFileName) = (true, file);
         try
         {
-            using var paper = Prepare(document.View, title, settings, job.Pages, progress, stop);
+            using var paper = Prepare(document.View, title, settings, job.Pages, progress, stop, job.Size);
             paper.Print();
         }
         catch (Exception ex) when (ex is InvalidPrinterException or System.ComponentModel.Win32Exception)
@@ -81,30 +108,8 @@ internal static class Printing
         stop.ThrowIfCancellationRequested();
     }
 
-    private static async Task PrintAsync(FileView view, PrinterSettings settings, int[] pages)
-    {
-        try
-        {
-            var file = view.File.Document;
-            string name = view.File.Title;
-            if (await view.Busy(Ui.T("Printing..."), (progress, stop) => file.AsItIs(pdf =>
-            {
-                using var document = Prepare(pdf, name, settings, pages, progress, stop);
-                document.Print();
-                stop.ThrowIfCancellationRequested();
-                return (object)true;
-            }), canStop: true) is not null)
-                view.Say(Ui.T("Sent to the printer"));
-        }
-        catch (Exception ex)
-        {
-            AppDiagnostics.LogError("print", ex);
-            Question.Tell(view.File.Window, "Printing did not work", ex.Message);
-        }
-    }
-
     /// <summary>Every page as large as the paper allows, but never larger than it is.</summary>
-    internal static PrintDocument Prepare(PdfView view, string name, PrinterSettings settings, IReadOnlyList<int> pages, IProgress<double>? progress, CancellationToken stop)
+    internal static PrintDocument Prepare(PdfView view, string name, PrinterSettings settings, IReadOnlyList<int> pages, IProgress<double>? progress, CancellationToken stop, string? size = null)
     {
         var document = new PrintDocument { DocumentName = name, PrinterSettings = settings, PrintController = new StandardPrintController() };
         int at = 0;
@@ -131,7 +136,7 @@ internal static class Printing
             // What the printer can't reach.
             var free = RectangleF.FromLTRB(e.PageSettings.HardMarginX, e.PageSettings.HardMarginY, paper.Width - e.PageSettings.HardMarginX, paper.Height - e.PageSettings.HardMarginY);
             double w = width / 72 * 100, h = height / 72 * 100;
-            double shrink = w <= paper.Width + 1 && h <= paper.Height + 1 ? 1 : Math.Min(free.Width / w, free.Height / h);
+            double shrink = PrintWindow.ScaleOn((w, h), (paper.Width, paper.Height), (free.Width, free.Height), size);
             double dpi = Math.Clamp(Math.Max(graphics.DpiX, graphics.DpiY), 150, 300);
             var picture = view.DrawPage(pages[at], Math.Min(dpi / 72 * shrink, Math.Sqrt(80e6 / Math.Max(1, width * height))), forPrinting: true);
             using var bitmap = new Bitmap(picture.Width, picture.Height, PixelFormat.Format32bppRgb);

@@ -269,6 +269,9 @@ public sealed class CommandTests : IDisposable
         Assert.Equal("1  First  1|2  Second  2|3  Third  3", await Now("4.pdf"));
         await _desk.Works("delete-chapters", In("4.pdf"), "1", "3", "-o", In("5.pdf"));
         Assert.Equal("1  Second  2", await Now("5.pdf"));
+        // One without headings says so, and one that has chapters keeps them.
+        Assert.NotEqual(0, (await _desk.Do(["find-chapters", In("5.pdf"), "-o", In("x.pdf")])).Code);
+        Assert.NotEqual(0, (await _desk.Do(["find-chapters", _desk.Pages("plain.pdf", "one"), "-o", In("x.pdf")])).Code);
         Assert.NotEqual(0, (await _desk.Do(["change-chapter", In("4.pdf"), "7", "--title", "x", "-o", In("x.pdf")])).Code);
     }
 
@@ -512,9 +515,9 @@ public sealed class CommandTests : IDisposable
         Assert.Equal(["Office", "Microsoft Print to PDF"], (await _desk.Works("printers")).Lines);
         await _desk.Works("print", a, "--dry-run");
         Assert.Empty(_desk.App!.Printed);
-        await _desk.Works("print", a, "--pages", "2-", "--copies", "2", "--sides", "both");
+        await _desk.Works("print", a, "--pages", "2-", "--copies", "2", "--sides", "both", "--size", "real");
         var (title, job) = _desk.App.Printed.Single();
-        Assert.Equal(("a.pdf", 2, "both"), (title, job.Copies, job.Sides));
+        Assert.Equal(("a.pdf", 2, "both", "real"), (title, job.Copies, job.Sides, job.Size));
         Assert.Equal([1, 2], job.Pages);
         // This one would open a window to ask for a name.
         Assert.Equal(2, (await _desk.Do(["print", a, "--printer", "Microsoft Print to PDF"])).Code);
@@ -649,6 +652,7 @@ public sealed class CommandTests : IDisposable
     public void What_a_dialog_copies_is_a_real_command()
     {
         Assert.Equal("oddpdfs split a.pdf --pages 1-3,5 -o a", Copied.Split("a.pdf", 2, "", "1-3, 5").Replace("'", ""));
+        Assert.Equal("oddpdfs print a.pdf --pages 1-3 --copies 2 --size real", Copied.Print("a.pdf", null, "1-3", 2, null, "real").Replace("'", ""));
         Assert.Equal("oddpdfs merge a.pdf b.pdf -o merged.pdf", Copied.Merge(["a.pdf", "b.pdf"]));
         Assert.Equal("oddpdfs pictures a.pdf --kind jpeg --dpi 96 -o a", Copied.Pictures("a.pdf", true, 96, ""));
         Assert.Contains("smaller a.pdf --how strong", Copied.Smaller("a.pdf", "strong"));

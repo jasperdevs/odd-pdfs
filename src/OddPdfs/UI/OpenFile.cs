@@ -210,12 +210,37 @@ internal sealed class OpenFile : IDisposable
         }
     }
 
+    /// <summary>The last size that was tried, and the line before it.</summary>
+    private (object State, int Page, TextLine Line, (int Start, int Length)? Range, bool IsParagraph)? _sized;
+
     /// <summary>Gives a line of a page another look or another place, and says what someone should know about it.</summary>
     /// <returns>Where the line is then, or null when it stays as it was.</returns>
     public RectD? StyleText(int page, TextLine line, TextStyle style, string? text, bool isParagraph, (int Start, int Length)? range)
     {
         if (!MayStart(Rights.Change))
             return null;
+        // Somebody who tries sizes chooses each from how the text was. Otherwise the room that a large one made would stay.
+        bool isBack = false;
+        if (_sized is { } was && was.State == Document.State && IsOnlySize(style) && text is null && was.Page == page && was.IsParagraph == isParagraph && was.Range == range && Words(was.Line, range) == Words(line, range))
+        {
+            Document.Undo();
+            isBack = true;
+            line = was.Line;
+            var shape = Document.View.GetShape(page);
+            var (from, length) = range ?? (0, line.Text.Length);
+            if (!isParagraph && Enumerable.Range(from, length).All(i => line.PartOf(i, 1, shape) is not { } letter || Math.Abs(letter.Size - style.Size!.Value) < 0.01))
+                return line.Area;
+        }
+
+        _sized = null;
+        static bool IsOnlySize(TextStyle style) => style is { Size: not null, Color: null, IsBold: null, IsItalic: null, Kind: null, Right: 0, Down: 0 };
+        static string Words(TextLine line, (int Start, int Length)? range) => range is { } some ? line.Text[..Math.Min(line.Text.Length, some.Start + some.Length)] : line.Text;
+        void AsItWas()
+        {
+            if (isBack)
+                Document.Redo();
+        }
+
         try
         {
             _pages = Document.PageList;
@@ -226,15 +251,19 @@ internal sealed class OpenFile : IDisposable
                 Say(Ui.T("The text runs into something else now. Ctrl+Z brings the old text back."));
             else if (done.UsesOtherFont && style is { Kind: null, IsBold: null, IsItalic: null })
                 Say(Ui.T("This font has no such letters in the file. A similar font shows them."));
+            if (IsOnlySize(style) && text is null)
+                _sized = (Document.State, page, line, range, isParagraph);
             return done.Area;
         }
         catch (TextProblemException ex)
         {
+            AsItWas();
             Question.Tell(Window, "The text stays as it was", Explain(ex.Problem, ex.Letter));
             return null;
         }
         catch (Exception ex) when (ex is PdfFormatException or IOException or InvalidOperationException or ArgumentException or ArithmeticException or OutOfMemoryException)
         {
+            AsItWas();
             AppDiagnostics.LogError("style-text", ex);
             Question.Tell(Window, "That did not work", Ui.Explain(ex));
             return null;

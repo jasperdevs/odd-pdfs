@@ -254,6 +254,17 @@ internal sealed partial class Reader
     }
 
     /// <summary>Marks what is selected, or marks it to be blacked out.</summary>
+    /// <summary>What is selected becomes a link.</summary>
+    public void LinkSelection()
+    {
+        // On the page where it begins. A link leads from one place.
+        if (SelectedPages().FirstOrDefault(-1) is not (>= 0 and var page))
+            return;
+        var (start, length) = SelectedOn(page);
+        if (length > 0 && _file.Renderer.TextOf(page).LinesOf(start, length) is { Count: > 0 } lines)
+            LinkWanted?.Invoke(page, [.. lines.Select(line => line.Grow(1))], null);
+    }
+
     public void MarkSelection(NoteKind? kind)
     {
         if (!HasSelection)
@@ -342,11 +353,15 @@ internal sealed partial class Reader
         return _file.Edit(name, (edit, pages) => isDone = change(edit, pages[note.Page], shape), Rights.Annotate, onlyNotes: true) ? isDone : null;
     }
 
+    /// <summary>A note is about to be gone.</summary>
+    public event Action<Note>? NoteDeleted;
+
     public void DeleteNote()
     {
         if (_note is not { } note)
             return;
         SelectNote(null);
+        NoteDeleted?.Invoke(note);
         _file.Edit("Delete note", (edit, pages) => Notes.Delete(edit, pages[note.Page], note.Reference), Rights.Annotate, onlyNotes: true);
     }
 
@@ -887,7 +902,7 @@ internal sealed partial class Reader
             if (area.Width < 4 || area.Height < 4)
                 return;
             if (_tool == Tool.Link)
-                LinkWanted?.Invoke(page, area, null);
+                LinkWanted?.Invoke(page, [area], null);
             else if (_tool == Tool.Snap)
                 SnapWanted?.Invoke(page, area);
             else if (area is { Width: >= 10, Height: >= 10 })
