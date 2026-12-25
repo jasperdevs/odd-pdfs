@@ -45,12 +45,12 @@ def ray(x0, y0, x1, y1, from_width, to_width):
     return Polygon([(x + MIDDLE, y + MIDDLE) for x, y in points])
 
 
-def burst(wide=256, high=336, corner=(204, 223), side=216, top=229, widths=(124, 38, 112, 46, 100, 44)):
+def burst(wide=256, high=330, corner=(200, 219), side=216, top=229, widths=(120, 45, 112, 45, 104, 45)):
     parts = [box(MIDDLE - wide / 2, MIDDLE - high / 2, MIDDLE + wide / 2, MIDDLE + high / 2)]
     parts += [ray(x * 58, y * 96, x * corner[0], y * corner[1], *widths[:2]) for x in (-1, 1) for y in (-1, 1)]
     parts += [ray(x * 90, 0, x * side, 0, *widths[2:4]) for x in (-1, 1)]
     parts += [ray(0, y * 120, 0, y * top, *widths[4:]) for y in (-1, 1)]
-    return round_ends(round_inside(unary_union(parts), 25), 11)
+    return round_ends(round_inside(unary_union(parts), 18), 12.2)
 
 
 def page(left, top, right, bottom, fold, gap=0):
@@ -59,14 +59,14 @@ def page(left, top, right, bottom, fold, gap=0):
         return round_ends(Polygon([(left, top), (right - fold, top), (right, top + fold), (right, bottom), (left, bottom)]), 10)
     x, y = right - fold - gap, top + fold + gap
     sheet = round_inside(round_ends(Polygon([(left, top), (x, top), (x, y), (right, y), (right, bottom), (left, bottom)]), 13), 9)
-    corner = round_ends(Polygon([(right - fold, top - 6), (right + 6, top + fold), (right - fold, top + fold)]), 8)
+    corner = round_ends(Polygon([(right - fold, top - 6), (right + 6, top + fold), (right - fold, top + fold)]), 9.5)
     return unary_union([sheet, corner])
 
 
-LOGO = burst().difference(page(172, 135, 340, 377, 64, 30))
+LOGO = burst().difference(page(172, 140, 340, 372, 70, 40))
 # Below 40 pixels the folded corner has no room for its gap, so there it is only cut off. At 16 and 20 pixels the edges
 # of the page also lie between two pixels, and the shape is a little fuller.
-SMALL = burst().difference(page(178, 137, 334, 375, 62))
+SMALL = burst().difference(page(178, 141, 334, 371, 62))
 
 
 def tiny(size):
