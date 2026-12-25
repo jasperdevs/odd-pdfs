@@ -8,3 +8,4 @@
 - **Search in scans.** The text in scanned pages is read on your computer.
 - **Pictures.** Pictures become a PDF, and pages become pictures.
 - **Password.** Lock a file, or take the password off when you know it.
+- **In the terminal too.** Type `oddpdfs` for all of this in a script.

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import Commands from "../components/Commands";
 import Comparison from "../components/Comparison";
 import FeatureBrowser from "../components/FeatureBrowser";
 import Get from "../components/Get";
@@ -119,6 +120,12 @@ export default function Home() {
             </div>
           ))}
         </dl>
+      </section>
+
+      <section className="wrap section">
+        <h2>{t("cli.t")}</h2>
+        <p className="lead">{t("cli.d")}</p>
+        <Commands />
       </section>
 
       <PageLine />
