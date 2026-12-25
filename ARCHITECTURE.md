@@ -55,6 +55,12 @@ Two halves that know the same file.
 
 Drawing over something or taking letters out of a page leaves traces: other letters move, a font lists what is missing, a picture is only cut. So a page with a black-out is drawn as a picture of 300 dpi with the black in it, and only that goes into the file. Words that don't touch the black are written behind it, so they can still be searched. Notes, form entries, attachments of the page, metadata, thumbnails and older versions inside of the file go as well. The same happens everywhere else in the file: `Secrets` finds the text in bookmarks, form fields, and descriptions, also with other hyphens, spaces, or accents. `Unused` takes the pictures of that page out of lists that pages share. Then the pages, stamps, and fields that are left are read once more, and the app says where a part of the text still stands. Undo ends at saving. `EditingTests` and `ReviewTests` look for the words in every form in the raw bytes and unpacked streams of the result.
 
+### Marks, sheets, and comparing
+
+- **`PageMarks`** puts page numbers, headers, footers, and watermarks on pages. Each is a stream of its own in the page with `OddMark` in its dictionary. So exactly that can be replaced or taken away later. A program that writes all streams of a page into one takes the sign away.
+- **`Sheets`** puts pages on other pages, as forms with their notes and fields in them. `Compare.Show` uses the same.
+- **`Compare`** reads the text of both files as one long text without headers and footers (`ComparedText`), and finds what is the same (`WordDiff`). Which pages belong together follows from that. Then `ComparedLooks` draws the pages small, and looks for each part where the text around it went.
+
 ### Text
 
 `TextRepair` puts right what PDFium gets wrong in files from browsers: letters drawn in several pieces, and words from right to left. The place of each letter matters for black-out, so a test does that with words of every alphabet.
