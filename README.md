@@ -236,6 +236,7 @@ What it does not do:
 - **Change the text that is there.** You can write on a page, but not rewrite what is already on it.
 - **Sign with a certificate.** It puts your signature on the page. It does not make the kind that a computer can check.
 - **Run scripts in forms.** Fields that fill in or add up by themselves stay as they are.
+- **Talk to screen readers on Mac and Linux.** On Windows every button has a name that they can read. On the other two they find nothing yet.
 
 ## Command line
 

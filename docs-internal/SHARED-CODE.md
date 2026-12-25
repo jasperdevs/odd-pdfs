@@ -42,3 +42,7 @@ logo.
 ## Worth giving back
 
 - `Look` and `WindowParts` could be a project of their own for the family. That is for OddSnap to decide.
+- The Toolkit tells the system nothing about its controls: `AutomationProperties` are only stored. So screen readers work
+  with OddPDFs on Windows, where every control has a name (`Everything_that_can_be_used_has_a_name`), and find an empty
+  window on Mac and Linux. That needs peers for Avalonia's automation in the Toolkit, for every app of the family.
+- On Windows a check box in our dialogs has no gap of its own to its text, on the others it has 8 (`Dialog.Check`).
