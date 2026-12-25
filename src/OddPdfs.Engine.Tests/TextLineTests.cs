@@ -206,7 +206,7 @@ public class TextLineTests
     {
         using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (Words) Tj /F1 7 Tf 5 Ts (1) Tj /F1 12 Tf 0 Ts ( and more) Tj ET"));
         double before = document.View.GetText(0).Areas[5].Left;
-        Change(document, "Words and more", "Many words and more");
+        Change(document, "Words1 and more", "Many words1 and more");
         Assert.True(document.View.GetText(0).Areas.Zip(document.TextOf(0)).First(letter => letter.Second == '1').First.Left > before + 15);
     }
 
@@ -240,6 +240,18 @@ public class TextLineTests
         Assert.Equal(lines, Lines(saved));
         document.Undo();
         Assert.StartsWith("Our library", Lines(document)[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheLinesOfACellStay()
+    {
+        // The cell is hardly wider than its number, so its lower line could be an underline.
+        using var document = Samples.Open(Page("BT /F1 12 Tf 42 250 Td (940.00) Tj 80 0 Td (Rent) Tj ET 40 247 41 0.8 re f 81 247 60 0.8 re f 40 265 101 0.8 re f 40 247 0.8 18 re f 81 247 0.8 18 re f"));
+        Assert.Empty(document.GetTextLines(0)[0].Rules);
+        double Ink() => document.InkIn(0, new RectD(38, 52.2, 145, 55));
+        double before = Ink();
+        Change(document, "940.00", "1,940.00");
+        Assert.Equal(before, Ink(), 0.01);
     }
 
     [Fact]
@@ -358,6 +370,38 @@ public class TextLineTests
         Assert.Equal("Our big old library and its garden is open on every day of the week, also on holidays. You can borrow ten books for a month and give them back at any of the four houses.", string.Join(' ', Lines(document)));
     }
 
+    private const string Raising = "BT /F1 12 Tf 14 TL 40 250 Td (The garden is open on the 1) Tj /F1 8 Tf 4 Ts (st) Tj /F1 12 Tf 0 Ts ( and the 2) Tj /F1 8 Tf 4 Ts (nd) Tj /F1 12 Tf 0 Ts ( ) Tj T* (of May, and it has 90 m) Tj /F1 8 Tf 4 Ts (2) Tj /F1 12 Tf 0 Ts ( of roses) Tj T* (and trees for everybody in our town, and) Tj T* (for its guests.) Tj ET";
+
+    private static double[] Raised(PdfDocument document) => [.. document.GetTextLines(0).SelectMany(line => line.Cells).Where(cell => cell.Show is not null && !cell.IsBase).Select(cell => Math.Round(cell.Show!.Size))];
+
+    [Fact]
+    public void RaisedLettersGoOnInTheNextLineToo()
+    {
+        using var document = Samples.Open(Page(Raising));
+        Assert.Equal(["The garden is open on the 1st and the 2nd", "of May, and it has 90 m2 of roses", "and trees for everybody in our town, and", "for its guests."], Lines(document));
+        Change(document, "The garden is open on the 1st and the 2nd", "The old rose garden is open on the 1st and the 2nd");
+        Assert.Equal("The old rose garden is open on the 1st and the 2nd of May, and it has 90 m2 of roses and trees for everybody in our town, and for its guests.", string.Join(' ', Lines(document)));
+        Assert.Contains("2nd", Lines(document)[1], StringComparison.Ordinal);
+        Assert.Equal([8, 8, 8, 8, 8], Raised(document));
+        // As every other program reads it.
+        Assert.Contains("2nd of May", document.View.GetText(0).Text.ReplaceLineEndings(" "), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("The garden is open on the 1st and the 3rd", 5)]
+    [InlineData("The plot is open on the 21st and the 2nd", 5)]
+    [InlineData("The garden is open on the 1st and 2nd", 5)]
+    [InlineData("The garden is open on the 1st", 3)]
+    [InlineData("The garden is open", 1)]
+    [InlineData("The garden is not open on Sunday", 1)]
+    public void RaisedLettersStayAsTheyAre(string text, int raised)
+    {
+        using var document = Samples.Open(Page(Raising));
+        Change(document, "The garden is open on the 1st and the 2nd", text);
+        Assert.Equal([text, "of May, and it has 90 m2 of roses", "and trees for everybody in our town, and", "for its guests."], Lines(document));
+        Assert.Equal(raised, Raised(document).Length);
+    }
+
     [Fact]
     public void ColumnsThatStandCloseTogetherAreTwo()
     {
@@ -405,6 +449,39 @@ public class TextLineTests
         Assert.Equal([from, "Below"], Lines(document));
         Change(document, from, to);
         Assert.Equal([to, "Below"], Lines(document));
+    }
+
+    [Fact]
+    public void WordsThatCanNotBeSeenAreSaid()
+    {
+        // As a spreadsheet writes its cells.
+        using var document = Samples.Open(Page("q 38 240 60 20 re W n BT /F1 12 Tf 40 250 Td (Rent) Tj ET Q BT /F1 12 Tf 40 200 Td (Below) Tj ET"));
+        Assert.False(Change(document, "Rent", "Rents").IsCut);
+        Assert.True(Change(document, "Rents", "Rents of all months").IsCut);
+        Assert.True(Change(document, "Below", new string('W', 40)).IsCut);
+    }
+
+    [Fact]
+    public void ReplacingEverywhereMovesWhatIsBelow()
+    {
+        string text = "BT /F1 12 Tf 14 TL 40 250 Td (Our library is open in the month of May, also in) Tj T* (the evening. It is closed on all other days of May.) Tj 0 -24 Td (The garden is open until May.) Tj ET";
+        using var document = Samples.Open(Page(text));
+        var (count, left, tooLong) = document.ReplaceText("Replace", "May", "September and also October", [0]);
+        Assert.Equal((3, 0, 0), (count, left.Count, tooLong.Count));
+        Assert.Equal("Our library is open in the month of September and also October, also in the evening. It is closed on all other days of September and also October. The garden is open until September and also October.", string.Join(' ', Lines(document)));
+        Assert.All(document.GetTextLines(0), line => Assert.True(line.Area.Right < 390));
+        document.Undo();
+        Assert.Equal(3, Lines(document).Length);
+    }
+
+    [Fact]
+    public void ReplacingLeavesAPlaceWithoutRoom()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (Our May) Tj 0 -14 Td (An1) Tj 100 0 Td (An2) Tj ET BT /F1 12 Tf 40 6 Td (" + string.Join(' ', Enumerable.Repeat("The May", 7)) + ") Tj ET"));
+        var (count, left, _) = document.ReplaceText("Replace", "May", "month of September", [0]);
+        Assert.Equal(1, count);
+        Assert.Equal([(0, TextProblem.NoRoom)], left);
+        Assert.Contains("Our month of September", Lines(document));
     }
 
     [Fact]

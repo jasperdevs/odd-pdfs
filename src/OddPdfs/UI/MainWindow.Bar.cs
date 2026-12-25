@@ -37,6 +37,17 @@ internal sealed partial class MainWindow
         [Tool.Select] = Key.V, [Tool.Hand] = Key.H, [Tool.Highlight] = Key.M, [Tool.Underline] = Key.U, [Tool.StrikeOut] = Key.S, [Tool.Pen] = Key.D, [Tool.Text] = Key.T, [Tool.Note] = Key.N, [Tool.Rectangle] = Key.R, [Tool.Arrow] = Key.A, [Tool.BlackOut] = Key.B
     };
 
+    private static string IconOf(Tool tool) => tool switch
+    {
+        Tool.Edit => Icons.EditText,
+        Tool.Highlight or Tool.Underline or Tool.StrikeOut => Icons.Highlight,
+        Tool.Text => Icons.Text,
+        Tool.Note => Icons.Note,
+        Tool.BlackOut => Icons.BlackOut,
+        Tool.Link or Tool.Field or Tool.Place => Icons.Add,
+        _ => Shapes.FirstOrDefault(shape => shape.Tool == tool).Icon ?? Icons.Pen
+    };
+
     private static Tool? ToolOf(Key key) => ToolKeys.Where(pair => pair.Value == key).Select(pair => (Tool?)pair.Key).FirstOrDefault();
     private static string? KeyOf(Tool tool) => tool == Tool.Edit ? "Ctrl+E" : ToolKeys.TryGetValue(tool, out var key) ? key.ToString() : null;
 
@@ -195,7 +206,8 @@ internal sealed partial class MainWindow
             button.IsOn = !view.IsOrganizing && (tool == view.Reader.Tool || tool == Tool.Highlight && view.Reader.Tool is Tool.Underline or Tool.StrikeOut && tool == Tool.Highlight);
         _shapes.IsOn = !view.IsOrganizing && view.Reader.Tool is Tool.Rectangle or Tool.Oval or Tool.Line or Tool.Arrow;
         _add.IsOn = !view.IsOrganizing && view.Reader.Tool is Tool.Link or Tool.Field or Tool.Place;
-        _toolMenu.IsOn = view.Reader.Tool is not (Tool.Select or Tool.Hand);
+        _toolMenu.IsOn = !view.IsOrganizing && view.Reader.Tool is not (Tool.Select or Tool.Hand);
+        _toolMenu.IconOutline = _toolMenu.IsOn ? IconOf(view.Reader.Tool) : Icons.Pen;
         _percent.Label = Math.Round(view.Reader.Percent).ToString(System.Globalization.CultureInfo.CurrentCulture) + "%";
         ShowPage();
 

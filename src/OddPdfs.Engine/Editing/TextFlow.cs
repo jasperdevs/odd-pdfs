@@ -20,6 +20,7 @@ internal static class TextFlow
     public static TextChange Change(PdfFile.Edit edit, PdfRef page, PageShape shape, TextLine line, string text, Func<RectD, bool> isEmpty, List<Changed> changed, bool canMove = false)
     {
         text = string.Join(' ', text.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)).Normalize();
+        text = Raised.Keep([.. line.Cells.Select(cell => cell.Text)], text);
         var (steps, below, move) = line.Problem == TextProblem.None
             ? Plan(TextLines.List(edit, page, shape), shape, line, text, isEmpty, canMove ? (above, column, by) => TextRoom.Find(TextLines.List(edit, page, shape), TextLines.Read(edit.Get, edit.ChangeDict(page)).Drawings, shape, above, column, by) : null)
             : ([(line, text, 0)], [], null);
@@ -35,23 +36,23 @@ internal static class TextFlow
         {
             // Words that go to the next line go first. So what is left keeps its look and its spaces.
             var now = at;
-            int kept = TextLines.SameAtEnd(at, wanted + at.Text[^Math.Min(cut, at.Text.Length)..]) - cut;
-            if (cut > 0 && kept > 0 && at.Text[..^cut].TrimEnd() is { Length: > 0 } rest && rest != wanted)
+            int kept = TextLines.SameAtEnd(at, wanted + at.Inner[^Math.Min(cut, at.Inner.Length)..]) - cut;
+            if (cut > 0 && kept > 0 && at.Inner[..^cut].TrimEnd() is { Length: > 0 } rest && rest != wanted)
             {
                 TextLines.Change(edit, page, shape, at, rest);
-                now = TextLines.List(edit, page, shape).First(other => other.Text == rest && Math.Abs(other.Baseline - at.Baseline) < 0.01 && Math.Abs(other.Start - at.Start) < 0.01);
+                now = TextLines.List(edit, page, shape).First(other => other.Inner == rest && Math.Abs(other.Baseline - at.Baseline) < 0.01 && Math.Abs(other.Start - at.Start) < 0.01);
             }
 
             var one = TextLines.Change(edit, page, shape, now, wanted);
             done.Add(one);
-            made.Add(new Changed(at.Baseline, at.Start, at.Area.Union(one.Area).Grow(at.Size * 0.4 + 1), one.Area, wanted));
+            made.Add(new Changed(at.Baseline, at.Start, at.Area.Union(one.Area).Grow(at.Size * 0.4 + 1), one.Area, Raised.Plain(wanted)));
         }
 
         foreach (var (like, across, wanted, start) in below)
         {
             var one = TextLines.Add(edit, page, shape, like, across, wanted, start);
             done.Add(one);
-            made.Add(new Changed(across, start, one.Area.Grow(like.Size * 0.4 + 1), one.Area, wanted));
+            made.Add(new Changed(across, start, one.Area.Grow(like.Size * 0.4 + 1), one.Area, Raised.Plain(wanted)));
         }
 
         foreach (var one in made)
@@ -63,14 +64,17 @@ internal static class TextFlow
                 changed[before] = one with { Around = one.Around.Union(changed[before].Around) };
         }
 
-        return new TextChange(done[0].Area, done.Exists(one => one.UsesOtherFont), done.Exists(one => one.IsTooLong));
+        return new TextChange(done[0].Area, done.Exists(one => one.UsesOtherFont), done.Exists(one => one.IsTooLong))
+        {
+            IsCut = done.Exists(one => one.Area.Left < -1 || one.Area.Top < -1 || one.Area.Right > shape.Width + 1 || one.Area.Bottom > shape.Height + 1)
+        };
     }
 
     private static (List<(TextLine Line, string Text, int Cut)> Steps, List<(TextLine Like, double Across, string Text, double Start)> Below, TextRoom.Move? Move) Plan(IReadOnlyList<TextLine> lines, PageShape shape, TextLine line, string text, Func<RectD, bool> isEmpty, Func<TextLine, (double, double), double, TextRoom.Move?>? moves)
     {
         var steps = new List<(TextLine, string, int)>();
         var below = new List<(TextLine, double, string, double)>();
-        line = lines.FirstOrDefault(other => other.Text == line.Text && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Start - line.Start) < 0.01) ?? line;
+        line = lines.FirstOrDefault(other => other.Inner == line.Inner && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Start - line.Start) < 0.01) ?? line;
         var (now, want) = (line, text);
         TextRoom.Move? move = null;
         // A number of a table, or a title in the middle. There is nothing that its words could go on in.
@@ -122,11 +126,11 @@ internal static class TextFlow
             // How many letters of the line as it is now leave it.
             int leaving = Math.Min(want.Length - cut, TextLines.SameAtEnd(now, want));
             next = Next(now);
-            if (next is not null && column.Contains(next) && GoesOn(now, next) && !StartsItem(next.Text) && TextLines.WidthOf(now, " " + next.Text.Split(' ')[0]) is { } word && (now.End + word > limit || now.Text.Length > 12 && now.Text[^1] is '-' or '\u2010' or '\u00AD' && char.IsLower(now.Text[^2]) && char.IsLower(next.Text[0])) && TextLines.IsSameLook(now, leaving, next))
+            if (next is not null && column.Contains(next) && GoesOn(now, next) && !StartsItem(next.Inner) && TextLines.WidthOf(now, " " + next.Inner.Split(' ')[0]) is { } word && (now.End + word > limit || now.Inner.Length > 12 && now.Inner[^1] is '-' or '\u2010' or '\u00AD' && char.IsLower(now.Inner[^2]) && char.IsLower(next.Inner[0])) && TextLines.IsSameLook(now, leaving, next))
             {
                 steps.Add((now, want[..cut], leaving));
                 string rest = want[cut..].TrimStart();
-                want = IsCut(rest) || cutsWords && IsCut(rest.Replace('-', '\u00AD')) && char.IsLower(next.Text[0]) ? rest[..^1] + next.Text : rest + (rest.Length > 1 && rest[^1] == '-' && rest[^2] != ' ' ? "" : " ") + next.Text;
+                want = IsCut(rest) || cutsWords && IsCut(rest.Replace('-', '\u00AD')) && char.IsLower(next.Inner[0]) ? rest[..^1] + next.Inner : rest + (rest.Length > 1 && rest[^1] == '-' && rest[^2] != ' ' ? "" : " ") + next.Inner;
                 now = next;
                 continue;
             }
@@ -139,7 +143,7 @@ internal static class TextFlow
             var own = Paragraph(now);
             double step = own.Count > 1 ? Enumerable.Range(1, own.Count - 1).Min(i => Gap(own[i - 1], own[i])) : leading;
             // In a list, the words stand below the words, and not below the dot.
-            double begin = StartsItem(now.Text) ? now.Cells.SkipWhile(cell => !string.IsNullOrWhiteSpace(cell.Text)).FirstOrDefault(cell => !string.IsNullOrWhiteSpace(cell.Text))?.Start ?? now.Start : now.Start;
+            double begin = StartsItem(now.Inner) ? now.Cells.SkipWhile(cell => !string.IsNullOrWhiteSpace(cell.Text)).FirstOrDefault(cell => !string.IsNullOrWhiteSpace(cell.Text))?.Start ?? now.Start : now.Start;
             while (left.Length > 0)
             {
                 across += down * step;
@@ -209,6 +213,47 @@ internal static class TextFlow
                 found.Add(after);
             for (var one = from; alike.Where(other => Next(other) == one).MinBy(other => Gap(other, one)) is { } before && GoesOn(before, one) && Math.Abs(before.Start - start) < 4 * line.Size; one = before)
                 found.Insert(0, before);
+            return found;
+        }
+    }
+
+    /// <summary>
+    /// The lines that belong together: as large and as far apart as each other, below each other, and each but the last one
+    /// so full that the next word had no room.
+    /// </summary>
+    internal static List<TextLine> ParagraphOf(IReadOnlyList<TextLine> lines, TextLine line)
+    {
+        line = lines.FirstOrDefault(other => other.Inner == line.Inner && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Start - line.Start) < 0.01) ?? line;
+        double down = line.IsMirrored ? 1 : -1, size = line.Size;
+        var alike = lines.Where(other => other.Problem == TextProblem.None && other.IsMirrored == line.IsMirrored && Math.Abs(other.Angle - line.Angle) < 0.6 && Math.Abs(other.Size - size) < 0.06 * size).ToList();
+        double Gap(TextLine from, TextLine to) => (to.Baseline - from.Baseline) * down;
+        TextLine? Next(TextLine from) => alike.Where(other => Gap(from, other) > 0.8 * size && Gap(from, other) < 1.9 * size && other.Start < from.End && other.End > from.Start).MinBy(other => Gap(from, other));
+        double side = TextLines.SideOf(lines, line);
+        // First what stands below each other at the same distance, and then what goes on from line to line.
+        var block = Together((from, to, gap) => Math.Abs(Gap(from, to) - gap) <= 0.08 * size && Math.Abs(from.Start - to.Start) <= (side == 0 ? 4 * size : double.MaxValue));
+        double edge = block.Max(other => other.End);
+        return Together((from, to, _) => block.Contains(from) && block.Contains(to) && (side != 0
+            // Lines in the middle, or at the right, are a title or an address. How long they are says nothing.
+            ? TextLines.SideOf(lines, to) == side && TextLines.SideOf(lines, from) == side && Gap(from, to) < 1.6 * size
+            : !StartsItem(to.Inner) && (from.Text[^1] is '-' or '\u2010' or '\u00AD' || TextLines.WidthOf(from, " " + to.Inner.Split(' ')[0]) is { } word && from.End + word > edge - 0.5 * size)));
+
+        List<TextLine> Together(Func<TextLine, TextLine, double, bool> belongs)
+        {
+            var found = new List<TextLine> { line };
+            double gap = double.NaN;
+            bool Belongs(TextLine from, TextLine to) => belongs(from, to, double.IsNaN(gap) ? Gap(from, to) : gap);
+            while (Next(found[^1]) is { } after && Belongs(found[^1], after))
+            {
+                gap = double.IsNaN(gap) ? Gap(found[^1], after) : gap;
+                found.Add(after);
+            }
+
+            while (alike.Where(other => Next(other) == found[0]).MinBy(other => Gap(other, found[0])) is { } before && Belongs(before, found[0]))
+            {
+                gap = double.IsNaN(gap) ? Gap(before, found[0]) : gap;
+                found.Insert(0, before);
+            }
+
             return found;
         }
     }

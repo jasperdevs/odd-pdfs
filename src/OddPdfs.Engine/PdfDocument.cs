@@ -624,10 +624,69 @@ public sealed class PdfDocument : IDisposable
         }, check: (before, after) =>
         {
             foreach (var (page, on) in changed)
-                if (!TextCheck.IsFine(before, after, page, on))
+            {
+                if (!TextCheck.IsFine(before, after, page, on, out bool isCut))
                     throw new TextProblemException(TextProblem.Unsafe);
+                foreach (var (i, change) in changes.Index())
+                    if (isCut && change.Page == page)
+                        done[i] = done[i] with { IsCut = true };
+            }
         });
         return done;
+    }
+
+    /// <summary>The lines of the paragraph that a line belongs to, from the top to the bottom.</summary>
+    public IReadOnlyList<TextLine> GetParagraph(int page, TextLine line) => TextFlow.ParagraphOf(GetTextLines(page), line);
+
+    /// <summary>
+    /// Gives a line, a part of it, or its whole paragraph another look or another place, and other words at the same time.
+    /// When anything else on the page looks different then, nothing is changed.
+    /// </summary>
+    /// <param name="text">What the line says then, or null when it stays.</param>
+    /// <param name="range">Which letters of the line, and otherwise all of them.</param>
+    /// <exception cref="TextProblemException" />
+    public TextChange StyleText(string name, int page, TextLine line, TextStyle style, string? text = null, bool isParagraph = false, (int Start, int Length)? range = null)
+    {
+        var changed = new List<TextFlow.Changed>();
+        try
+        {
+            return Style(canMove: true);
+        }
+        catch (TextProblemException ex) when (ex.Problem == TextProblem.Unsafe && changed.Exists(one => one.Moved is not null))
+        {
+            changed.Clear();
+            return Style(canMove: false);
+        }
+
+        TextChange Style(bool canMove)
+        {
+            var (pages, view) = (PageList, View);
+            var shape = view.GetShape(page);
+            TextChange? done = null;
+            bool isCut = false;
+            Change(name, edit =>
+            {
+                var (now, other, isTooLong) = (line, false, false);
+                if (text is not null && text != line.Text)
+                {
+                    var words = new List<TextFlow.Changed>();
+                    var made = isParagraph ? TextFlow.Change(edit, pages[page], shape, line, text, area => TextCheck.IsEmpty(view, page, area), words) : TextLines.Change(edit, pages[page], shape, line, text);
+                    (other, isTooLong) = (made.UsesOtherFont, isParagraph && made.IsTooLong);
+                    now = TextLines.List(edit, pages[page], shape).Where(one => Math.Abs(one.Baseline - line.Baseline) < 0.01 && one.Area.Grow(1).Touches(made.Area)).MinBy(one => Math.Abs(one.Area.Left - made.Area.Left)) ?? throw new TextProblemException(TextProblem.Unsafe);
+                    // What the words were before has to be looked at too.
+                    changed.AddRange(words.Append(new TextFlow.Changed(double.NaN, 0, line.Area.Union(made.Area).Grow(0.4 * line.Size + 1), made.Area, "")).Select(one => one with { Across = double.NaN, Text = "" }));
+                }
+
+                var lines = isParagraph ? TextFlow.ParagraphOf(TextLines.List(edit, pages[page], shape), now) : [now];
+                done = TextLines.Restyle(edit, pages[page], shape, lines, style, isParagraph ? null : range, canMove, changed);
+                done = done with { UsesOtherFont = done.UsesOtherFont || other, IsTooLong = done.IsTooLong || isTooLong };
+            }, check: (before, after) =>
+            {
+                if (!TextCheck.IsFine(before, after, page, changed, out isCut))
+                    throw new TextProblemException(TextProblem.Unsafe);
+            });
+            return done! with { IsCut = done!.IsCut || isCut };
+        }
     }
 
     /// <summary>
@@ -656,11 +715,45 @@ public sealed class PdfDocument : IDisposable
                     progress?.Report((double)i / wanted.Count);
                     int page = wanted[i];
                     var shape = view.GetShape(page);
-                    var changed = new List<TextFlow.Changed>();
-                    int found = 0, seen = 0;
-                    bool isTooLong = false;
-                    var sofar = file.Current;
+                    int seen = 0;
                     var lines = TextLines.List(file, list[page], shape);
+                    // What was looked at and is right, and what was changed since then.
+                    var (settled, looked) = (file.Current, view);
+                    var (changed, found, isTooLong) = (new List<TextFlow.Changed>(), 0, false);
+                    bool Settle()
+                    {
+                        if (changed.Count == 0)
+                            return true;
+                        var after = Look(_turn);
+                        bool isFine = TextCheck.IsFine(looked, after, page, changed, out bool isCut);
+                        if (isFine)
+                        {
+                            if (looked != view)
+                                looked.Dispose();
+                            (settled, looked) = (file.Current, after);
+                            count += found;
+                            if ((isTooLong || isCut) && !tooLong.Contains(page))
+                                tooLong.Add(page);
+                        }
+                        else
+                        {
+                            after.Dispose();
+                            file.GoTo(settled);
+                        }
+
+                        (changed, found, isTooLong) = ([], 0, false);
+                        return isFine;
+                    }
+
+                    TextChange Change(TextLine line, string text, int places, bool canMove)
+                    {
+                        var edit = file.Begin();
+                        var done = TextFlow.Change(edit, list[page], shape, line, text, area => TextCheck.IsEmpty(looked, page, area), changed, canMove);
+                        edit.Commit();
+                        (found, isTooLong) = (found + places, isTooLong | done.IsTooLong);
+                        return done;
+                    }
+
                     // From the bottom to the top, because words that have no room move down.
                     foreach (var line in lines.Reverse())
                     {
@@ -673,20 +766,40 @@ public sealed class PdfDocument : IDisposable
                             text = text[..start] + with + text[(start + length)..];
                         if (text == line.Text)
                             continue;
-                        var good = file.Current;
+                        var good = (file.Current, Changed: (List<TextFlow.Changed>)[.. changed], found, isTooLong);
+                        void Back()
+                        {
+                            file.GoTo(good.Current);
+                            (changed, found, isTooLong) = ([.. good.Changed], good.found, good.isTooLong);
+                        }
+
                         try
                         {
                             if (line.Problem != TextProblem.None)
                                 throw new TextProblemException(line.Problem);
-                            var edit = file.Begin();
-                            var done = TextFlow.Change(edit, list[page], shape, line, text, area => TextCheck.IsEmpty(view, page, area), changed);
-                            edit.Commit();
-                            isTooLong |= done.IsTooLong;
-                            found += places.Count;
+                            if (!Change(line, text, places.Count, canMove: false).IsTooLong)
+                                continue;
+                            // What is below makes room. That is a step of its own, which is looked at by itself.
+                            Back();
+                            if (!Settle())
+                                left.Add((page, TextProblem.Unsafe));
+                            good = (file.Current, [], 0, false);
+                            try
+                            {
+                                if (!Change(line, text, places.Count, canMove: true).IsTooLong && Settle())
+                                    continue;
+                            }
+                            catch (TextProblemException)
+                            {
+                            }
+
+                            Back();
+                            if (Change(line, text, places.Count, canMove: false).IsCut)
+                                throw new TextProblemException(TextProblem.NoRoom);
                         }
                         catch (TextProblemException ex)
                         {
-                            file.GoTo(good);
+                            Back();
                             left.Add((page, ex.Problem));
                         }
                     }
@@ -694,19 +807,10 @@ public sealed class PdfDocument : IDisposable
                     // Whoever searches finds more than the lines have. Nobody should think that all of them were changed.
                     if (view.GetText(page).Find(find, wholeWords, exact).Count > seen)
                         left.Add((page, lines.Any(line => line.Problem == TextProblem.UnknownLetters) ? TextProblem.UnknownLetters : TextProblem.Apart));
-                    if (changed.Count == 0)
-                        continue;
-                    using (var after = Look(_turn))
-                        if (!TextCheck.IsFine(view, after, page, changed))
-                        {
-                            file.GoTo(sofar);
-                            left.Add((page, TextProblem.Unsafe));
-                            continue;
-                        }
-
-                    count += found;
-                    if (isTooLong)
-                        tooLong.Add(page);
+                    if (!Settle())
+                        left.Add((page, TextProblem.Unsafe));
+                    if (looked != view)
+                        looked.Dispose();
                 }
 
                 if (count == 0)

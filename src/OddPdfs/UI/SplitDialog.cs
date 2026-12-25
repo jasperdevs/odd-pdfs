@@ -31,7 +31,7 @@ internal sealed class SplitDialog : Dialog
     private readonly List<OutlineItem> _chapters;
     private bool _isWorking;
 
-    private SplitDialog(FileView view) : base(view.File.Window, "Split")
+    private SplitDialog(FileView view) : base(view.File.Window, "Split", 500)
     {
         _view = view;
         _chapters = SplitParts.ChaptersOf(view.File.Document.View);

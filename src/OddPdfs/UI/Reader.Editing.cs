@@ -90,16 +90,20 @@ internal sealed partial class Reader
             return;
         double size = Math.Max(4, line.Size);
         var look = _file.Document.View.LookOf(page, line.Area);
-        Open(new Typing(new System.Windows.Controls.TextBox { TextWrapping = TextWrapping.Wrap }, page, new RectD(line.Area.Left - 2, line.Area.Top - 1, line.Area.Right + 6, line.Area.Bottom + 1), null, null, line), typed ?? line.Text, size, Of(look.Color));
+        Open(new Typing(new System.Windows.Controls.TextBox { TextWrapping = TextWrapping.Wrap }, page, new RectD(line.Area.Left - 2, line.Area.Top - 1, line.Area.Right + 6, line.Area.Bottom + 1), null, null, line), typed ?? line.Text, size, Of(look.Color), FamilyOf(line, look), look.IsItalic, look.IsBold);
         // It looks as it will be on the page.
         var box = _typing!.Box;
         box.Background = Paint(Of(look.Paper));
         box.CaretBrush = Paint(Of(look.Color));
-        box.FontWeight = look.IsBold ? FontWeights.Bold : FontWeights.Normal;
-        if (look.IsFixed || look.HasSerifs)
-            box.FontFamily = new System.Windows.Media.FontFamily(look.IsFixed ? "Courier New, Liberation Mono, Courier" : "Times New Roman, Liberation Serif, Times");
         static Color Of(uint color) => Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color);
         AutomationProperties.SetName(box, Ui.T("Text of this line"));
+    }
+
+    /// <summary>The font of the file when this computer has it, and otherwise one that looks like it.</summary>
+    private static string FamilyOf(TextLine line, OddPdfs.Engine.Viewing.LetterLook look)
+    {
+        string alike = look.IsFixed ? "Courier New, Liberation Mono, Courier" : look.HasSerifs ? "Times New Roman, Liberation Serif, Times" : "Helvetica, Arial, Liberation Sans, Segoe UI", own = line.Family;
+        return own.Length > 0 && own.All(c => char.IsAsciiLetterOrDigit(c) || c == ' ') ? own + ", " + alike : alike;
     }
 
     // What is chosen to be moved: a picture of a page, or a field of a form

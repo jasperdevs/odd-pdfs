@@ -476,6 +476,112 @@ public sealed partial class UseTests
     }));
 
     [Fact]
+    public void A_letter_takes_a_tool_after_a_question_too() => Use(() => With(Copy(), (window, view) =>
+    {
+        ClickPage(view, 0, 200, 200);
+        var dialog = NoteDialog.ForTest(window, null);
+        dialog.Show();
+        Wait(100);
+        Press(dialog, PhysicalKey.Escape);
+        Wait(100);
+        Assert.False(dialog.IsVisible);
+        Press(window, PhysicalKey.M);
+        Assert.Equal(Tool.Highlight, view.Reader.Tool);
+    }));
+
+    [Fact]
+    public void A_double_click_takes_the_word_under_the_mouse() => Use(() => With(Copy(), (window, view) =>
+    {
+        Go(view, 1);
+        view.Reader.Tool = Tool.Edit;
+        Until(() => view.Reader.KnowsLinesOf(1), "the lines");
+        var line = view.File.Document.GetTextLines(1).First(line => line.Problem == TextProblem.None && line.Text.Length > 40);
+        var text = view.File.Document.View.GetText(1);
+        int first = Enumerable.Range(0, text.Text.Length).First(i => !text.Areas[i].IsEmpty && line.Area.Contains(text.Areas[i].Middle));
+        foreach (int word in (int[])[1, 4])
+        {
+            string wanted = line.Text.Split(' ')[word];
+            int at = string.Join(' ', line.Text.Split(' ').Take(word)).Length + 1 + wanted.Length / 2;
+            var middle = text.Areas[first + at].Middle;
+            Wait(700);
+            ClickPage(view, 1, middle.X, middle.Y);
+            var box = Inside<System.Windows.Controls.TextBox>(view.Reader).Single();
+            Assert.InRange(box.CaretIndex, at, at + 1);
+            Click((FrameworkElement)view.Reader.KeyTarget, view.Reader.OnScreen(1, middle.X, middle.Y));
+            Assert.Equal(wanted, box.SelectedText);
+            Assert.Equal(1, box.LineCount);
+            if (word == 4)
+                Save(window, "use-word-chosen");
+            Press(window, PhysicalKey.Escape);
+            Wait(100);
+        }
+    }));
+
+    [Fact]
+    public void A_wide_page_does_not_push_the_others_aside() => Use(() => With(Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 5).Select(i => "Page " + i)])), (window, view) =>
+    {
+        double Off() => (view.Reader.OnScreen(0, 0, 0).X + view.Reader.OnScreen(0, view.File.Document.View.GetShape(0).Width, 0).X) / 2 - view.Reader.ActualWidth / 2;
+        view.File.Edit("Turn", (edit, pages) =>
+        {
+            foreach (var page in pages)
+                Pages.Rotate(edit, page, 90);
+        });
+        view.Reader.Zoom = Reader.FitWidth;
+        Wait(100);
+        double before = Off();
+        view.Organize(!view.IsOrganizing);
+        Wait(200);
+        view.File.Edit("Turn", (edit, pages) => Pages.Rotate(edit, pages[1], 90));
+        Wait(100);
+        view.Organize(!view.IsOrganizing);
+        Wait(200);
+        Assert.InRange(Off() - before, -12, 12);
+        Assert.Equal(0, view.Reader.CurrentPage);
+        view.Reader.Zoom = 200;
+        view.Reader.Reveal(0, new RectD(0, 0, 5, 5));
+        view.Reader.Zoom = Reader.FitWidth;
+        Assert.InRange(Off() - before, -12, 12);
+    }));
+
+    [Fact]
+    public void A_narrow_window_shows_the_tool_that_is_in_use() => Use(() => With(Copy(), (window, view) =>
+    {
+        window.Width = 820;
+        Wait(300);
+        var menu = Inside<ToolButton>(window).First(button => button.Name == "Tools" && button.IsVisible);
+        string? before = menu.IconOutline;
+        view.Reader.Tool = Tool.Arrow;
+        Wait(50);
+        Assert.True(menu.IsOn);
+        Assert.Equal(Icons.Arrow, menu.IconOutline);
+        view.Reader.Tool = Tool.Select;
+        Wait(50);
+        Assert.Equal(before, menu.IconOutline);
+    }));
+
+    [Fact]
+    public void The_place_stays_when_a_tool_is_open_at_the_end() => Use(() =>
+    {
+        string path = Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 9).Select(i => "Page " + i)]));
+        double[] places = [0, 0, 0];
+        for (int i = 0; i < places.Length; i++)
+        {
+            var window = OpenWindow(path);
+            var view = window.Current!;
+            if (i == 0)
+                view.Reader.GoTo(4, 0.5);
+            Wait(200);
+            var (page, down) = view.Reader.Place;
+            places[i] = page + down;
+            view.Reader.Tool = Tool.BlackOut;
+            Wait(200);
+            CloseWithoutSaving(window);
+        }
+
+        Assert.InRange(places[2] - places[0], -0.02, 0.02);
+    });
+
+    [Fact]
     public void The_whole_page_is_shown_from_its_top() => Use(() =>
     {
         var window = OpenWindow(Write("Long.pdf", Samples.Pages([.. Enumerable.Range(1, 9).Select(i => "Page " + i)])));

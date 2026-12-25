@@ -301,7 +301,7 @@ internal sealed class ToolOptions : Border
         for (int i = 0; i < colors.Length; i++)
         {
             string color = colors[i];
-            var dot = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Theme.Brush(Ui.ToColor(color)), BorderThickness = new Thickness(1), BorderBrush = Theme.Brush(Color.FromArgb(60, 128, 128, 128)) };
+            var dot = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Theme.Brush(Ui.ToColor(color)), BorderThickness = new Thickness(1), BorderBrush = Theme.Brush(Color.FromArgb((byte)(color == PenColors[0] ? 170 : 60), 140, 140, 140)) };
             row.Children.Add(new Swatch(dot, T(names[i]), color.Equals(chosen, StringComparison.OrdinalIgnoreCase), () =>
             {
                 choose(color);

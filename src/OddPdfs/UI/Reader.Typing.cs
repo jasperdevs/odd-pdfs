@@ -51,7 +51,7 @@ internal sealed partial class Reader
         return new Rect(area.X, area.Y, Math.Min(most, Math.Max(area.Width, typing.Box.DesiredSize.Width)), Math.Max(area.Height, typing.Box.DesiredSize.Height));
     }
 
-    private void Open(Typing typing, string text, double size, Color color)
+    private void Open(Typing typing, string text, double size, Color color, string? family = null, bool isItalic = false, bool isBold = false)
     {
         EndTyping();
         // The box comes between the pointer and the page, which hears that the pointer is gone.
@@ -59,7 +59,11 @@ internal sealed partial class Reader
         var box = typing.Box;
         box.Text = text;
         box.FontSize = Math.Max(1, size * _scale);
-        box.FontFamily = new FontFamily(typing.Look is null ? "Helvetica, Arial, Liberation Sans, Segoe UI" : Letters.FamilyOf(typing.Look.Look.Kind));
+        box.FontFamily = new FontFamily(typing.Look is null ? family ?? "Helvetica, Arial, Liberation Sans, Segoe UI" : Letters.FamilyOf(typing.Look.Look.Kind));
+#if WINDOWS
+        box.FontStyle = isItalic ? FontStyles.Italic : FontStyles.Normal;
+#endif
+        box.FontWeight = isBold ? FontWeights.Bold : FontWeights.Normal;
         box.Padding = new Thickness(Math.Max(0, 2 * _scale - 1), typing.Look is null ? 0 : Math.Max(0, 2 * _scale - 1), Math.Max(0, 2 * _scale - 1), 0);
         box.MinWidth = box.MinHeight = 0;
         box.BorderThickness = new Thickness(1);
@@ -80,12 +84,49 @@ internal sealed partial class Reader
                 EndTyping();
         };
         _panel.UpdateLayout();
+        if (typing.Line is { } wide)
+        {
+            // As wide as on the page, so that no word goes to the next line only because another font shows it.
+            box.TextWrapping = TextWrapping.NoWrap;
+            box.MaxWidth = double.PositiveInfinity;
+            box.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            double around = box.Padding.Left + box.Padding.Right + 2, now = box.DesiredSize.Width - around;
+            if (now > 1)
+                box.FontSize *= Math.Clamp(wide.Area.Width * _scale / now, 0.75, 1.15);
+            box.TextWrapping = TextWrapping.Wrap;
+            _panel.InvalidateMeasure();
+            _panel.UpdateLayout();
+        }
+
         box.Focus();
         box.CaretIndex = box.Text.Length;
-        if (typing.Field is not null)
-            box.SelectAll();
-        else if (typing.Line is not null && pointer is { } p)
-            box.CaretIndex = Math.Clamp((int)Math.Round((p.X - ToView(typing.Area, PlaceInView(typing.Page), _scale).X) / Math.Max(1, typing.Area.Width * _scale) * text.Length), 0, text.Length);
+        if (typing.Field is { } field)
+        {
+            // Whoever comes with the Tab key writes something new, and whoever clicks into the words wants to change them.
+            if (pointer is { } click && !field.IsMultiline && text.Length > 0 && On(typing.Page, click) is var on && field.Area.Contains(on) && Letters.Measure(text, null, size) is var width && width < field.Area.Width)
+                box.CaretIndex = Enumerable.Range(0, text.Length + 1).MinBy(i => Math.Abs(Letters.Measure(text[..i], null, size) + 2 - (on.X - field.Area.Left)));
+            else
+                box.SelectAll();
+        }
+        else if (typing.Line is { } line && pointer is { } p)
+        {
+            // The letter that is under the mouse on the page. The box has other places for them when its font is another one.
+            var (letter, isAfter) = line.LetterAt(On(typing.Page, p), _file.Document.View.GetShape(typing.Page));
+            box.CaretIndex = Math.Min(text.Length, letter + (isAfter ? 1 : 0));
+            box.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (e.ClickCount != 2 || box.Text != text || letter >= text.Length || char.IsWhiteSpace(text[letter]) || (e.GetPosition(_surface) - p).Length > 6)
+                    return;
+                bool isWord = char.IsLetterOrDigit(text[letter]);
+                int start = letter, end = letter;
+                while (start > 0 && !char.IsWhiteSpace(text[start - 1]) && char.IsLetterOrDigit(text[start - 1]) == isWord)
+                    start--;
+                while (end < text.Length && !char.IsWhiteSpace(text[end]) && char.IsLetterOrDigit(text[end]) == isWord)
+                    end++;
+                box.Select(start, end - start);
+                e.Handled = true;
+            };
+        }
     }
 
     /// <summary>The look of the text that is typed right now, or null when there is none. Changing it goes on with typing.</summary>

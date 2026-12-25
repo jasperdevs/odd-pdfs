@@ -31,7 +31,7 @@ internal sealed class ScanDialog : Dialog
     private List<int>? _scans;
     private bool _isWorking;
 
-    private ScanDialog(FileView view) : base(view.File.Window, "Make searchable")
+    private ScanDialog(FileView view) : base(view.File.Window, "Make searchable", 500)
     {
         _view = view;
         Body.Children.Add(Ui.Text(T("The text in the pictures is read on this computer and put behind them. The pages look the same as before.")));

@@ -496,6 +496,8 @@ internal sealed partial class MainWindow : Window
     {
         if (view.File.Document.Path is not { } path)
             return;
+        // The line with the choices of a tool moves the pages down, and the next time it isn't there.
+        view.Reader.Tool = Tool.Select;
         var (page, down) = view.Reader.Place;
         SettingsStore.Remember(path, page, down, view.Reader.Zoom);
     }
@@ -731,7 +733,7 @@ internal sealed partial class MainWindow : Window
     };
 
     /// <summary>A letter alone is a shortcut only while nothing can be typed.</summary>
-    private static bool IsReadingPages(FileView view) => view.Reader.KeyTarget.IsKeyboardFocused && !view.IsOrganizing;
+    private static bool IsReadingPages(FileView view) => (view.Reader.KeyTarget.IsKeyboardFocused || Keyboard.FocusedElement is null or System.Windows.Window) && !view.IsOrganizing;
 
     private readonly List<string> _closed = [];
 

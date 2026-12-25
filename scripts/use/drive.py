@@ -459,6 +459,10 @@ def look_around(name):
     for entry in ("Settings", "Make smaller...", "About this file"):
         hit("More")
         time.sleep(0.5)
+        if entry == "Make smaller...":
+            # At these sizes the window is low, and its menu shorter.
+            hit("Whole file")
+            time.sleep(0.5)
         film(f"{name}-{entry.strip('.').lower().replace(' ', '-')}", lambda: hit(entry), 2)
         press(ESC)
         time.sleep(0.5)

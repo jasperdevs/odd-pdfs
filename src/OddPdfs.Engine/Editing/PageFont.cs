@@ -43,11 +43,13 @@ internal sealed class PageFont
     }
 
     /// <summary>One of the fonts that every reader has, for letters that the font of the file is missing.</summary>
-    public static PageFont Standard(PageFont like)
+    public static PageFont Standard(PageFont like) => Standard(like.IsFixed, like.IsSerif, like.IsBold, like.IsItalic);
+
+    public static PageFont Standard(bool isFixed, bool isSerif, bool isBold, bool isItalic)
     {
-        string name = like.IsFixed ? "Courier" + (like.IsBold, like.IsItalic) switch { (true, true) => "-BoldOblique", (true, _) => "-Bold", (_, true) => "-Oblique", _ => "" }
-            : like.IsSerif ? "Times" + (like.IsBold, like.IsItalic) switch { (true, true) => "-BoldItalic", (true, _) => "-Bold", (_, true) => "-Italic", _ => "-Roman" }
-            : "Helvetica" + (like.IsBold, like.IsItalic) switch { (true, true) => "-BoldOblique", (true, _) => "-Bold", (_, true) => "-Oblique", _ => "" };
+        string name = isFixed ? "Courier" + (isBold, isItalic) switch { (true, true) => "-BoldOblique", (true, _) => "-Bold", (_, true) => "-Oblique", _ => "" }
+            : isSerif ? "Times" + (isBold, isItalic) switch { (true, true) => "-BoldItalic", (true, _) => "-Bold", (_, true) => "-Italic", _ => "-Roman" }
+            : "Helvetica" + (isBold, isItalic) switch { (true, true) => "-BoldOblique", (true, _) => "-Bold", (_, true) => "-Oblique", _ => "" };
         return Read(value => value, new PdfDict { ["Type"] = new PdfName("Font"), ["Subtype"] = new PdfName("Type1"), ["BaseFont"] = new PdfName(name), ["Encoding"] = new PdfName("WinAnsiEncoding") });
     }
 

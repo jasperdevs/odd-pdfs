@@ -189,7 +189,9 @@ internal sealed class OpenFile : IDisposable
         {
             _pages = Document.PageList;
             var done = Document.ChangeText(Ui.T("Change text"), changes);
-            if (done.Any(change => change.IsTooLong))
+            if (done.Any(change => change.IsCut))
+                Say(Ui.T("Some of the new words can't be seen, because there is no room for them. Ctrl+Z brings the old text back."));
+            else if (done.Any(change => change.IsTooLong))
                 Say(Ui.T("The new text is longer than the room it has. The other lines stay where they are."));
             else if (done.Any(change => change.UsesOtherFont))
                 Say(Ui.T("Some letters are not in the font of this file. A similar font shows them."));
@@ -219,6 +221,7 @@ internal sealed class OpenFile : IDisposable
         TextProblem.Script => Ui.T("Lines in this script can't be changed yet."),
         TextProblem.Shared => Ui.T("This text is on several pages at once, so it can't be changed here."),
         TextProblem.Special => Ui.T("This line is drawn in a special way, so it can't be changed."),
+        TextProblem.NoRoom => Ui.T("The page has no room for the longer text, so it stays as it was."),
         TextProblem.Apart => Ui.T("This place goes over two lines. Change each of them with the tool for changing text."),
         TextProblem.MissingLetter when letter.Length == 0 => Ui.T("No font here has all letters of the new text."),
         TextProblem.MissingLetter => Ui.T("No font here has the letter {0}.", letter),

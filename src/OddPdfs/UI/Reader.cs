@@ -103,7 +103,13 @@ internal sealed partial class Reader : Grid
         file.FieldsRead += _readFields = () => { ChooseMade(); Redraw(); };
         file.Renderer.Drawn += PageDrawn;
         _autoScroll.Tick += (_, _) => ScrollWhileDragging();
-        IsVisibleChanged += (_, _) => { if (IsVisible) Ask(); };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible)
+                return;
+            ComeBack();
+            Ask();
+        };
     }
 
     /// <summary>The file goes on without this one.</summary>
@@ -308,6 +314,18 @@ internal sealed partial class Reader : Grid
         _zoom = zoom > 0 ? Math.Clamp(zoom, SmallestZoom, LargestZoom) : zoom;
         _fitted = _current;
         Rescale(ScaleFor(_zoom), anchor);
+        if (zoom <= 0)
+            Center(_fitted);
+    }
+
+    /// <summary>A page that has room in the window is in its middle, also when another one is much wider.</summary>
+    private void Center(int page)
+    {
+        var place = PlaceOf(Math.Clamp(page, 0, _sizes.Length - 1));
+        if (place.Width > _scroller.ViewportWidth + 2)
+            return;
+        _scroller.ScrollToHorizontalOffset(Math.Max(0, place.X + (place.Width - _scroller.ViewportWidth) / 2));
+        UpdateLayout();
     }
 
     /// <summary>Larger or smaller by one step, as the buttons and the keys do.</summary>
@@ -343,6 +361,7 @@ internal sealed partial class Reader : Grid
     {
         if (_sizes.Length == 0 || _scroller.ViewportWidth <= 0)
             return;
+        _room = new Size(_scroller.ViewportWidth, _scroller.ViewportHeight);
         double scale = ScaleFor(_zoom);
         if (_wantedPlace is { } wanted)
         {
@@ -358,9 +377,26 @@ internal sealed partial class Reader : Grid
 
         if (Math.Abs(scale - _scale) > 1e-6 || _isShow)
             Rescale(scale, AnchorAt(new Point(_scroller.ViewportWidth / 2, 0)));
+        else
+        {
+            // Whether there is something to scroll depends on the room, too.
+            _panel.InvalidateMeasure();
+            UpdateLayout();
+        }
+
+        Center(_zoom <= 0 ? _fitted : _current);
     }
 
     private (int Page, double Down)? _wantedPlace;
+
+    /// <summary>Goes to where someone was, when the pages changed while something else was in front.</summary>
+    private void ComeBack()
+    {
+        if (_wantedPlace is null || !IsVisible || _scroller.ViewportWidth <= 0)
+            return;
+        (System.Windows.Window.GetWindow(this) as UIElement ?? this).UpdateLayout();
+        Resized();
+    }
 
     /// <summary>Shows a page as soon as there is a window to show it in.</summary>
     /// <param name="down">How far down the page, from 0 to 1.</param>
@@ -515,7 +551,10 @@ internal sealed partial class Reader : Grid
                 return;
             _isActive = value;
             if (value)
+            {
+                ComeBack();
                 Ask();
+            }
             else
                 _file.Renderer.Rest();
         }
@@ -617,7 +656,12 @@ internal sealed partial class Reader : Grid
         if (anchor != default && (moved is not null || !sizes.AsSpan().SequenceEqual(_sizes)))
         {
             int page = moved is null ? anchor.Page : Array.IndexOf(moved, anchor.Page);
-            Rescale(ScaleFor(_zoom), anchor with { Page = page >= 0 ? page : Math.Min(anchor.Page, _sizes.Length - 1) });
+            page = page >= 0 ? page : Math.Min(anchor.Page, _sizes.Length - 1);
+            if (IsVisible)
+                Rescale(ScaleFor(_zoom), anchor with { Page = page });
+            else
+                // It can't be scrolled while nobody sees it.
+                _wantedPlace ??= (page, Math.Clamp(anchor.Y / Math.Max(1, _sizes[page].Height), 0, 1));
         }
         else
         {

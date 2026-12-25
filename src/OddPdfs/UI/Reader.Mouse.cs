@@ -449,7 +449,7 @@ internal sealed partial class Reader
                 {
                     if (CanMove(note))
                         Begin(Drag.MoveNote);
-                    _opensNote = true;
+                    _opensNote = clicks == 1;
                 }
                 else if (CanMove(note))
                     Begin(Drag.MoveNote);

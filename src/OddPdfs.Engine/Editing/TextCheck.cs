@@ -10,7 +10,11 @@ internal static class TextCheck
     public static bool IsEmpty(PdfView view, int page, RectD area)
     {
         double scale = PdfView.MostScale(view.GetShape(page), 1, 4e6);
-        var drawn = view.DrawPage(page, scale);
+        return IsEmpty(view.DrawPage(page, scale), scale, area);
+    }
+
+    private static bool IsEmpty(PageImage drawn, double scale, RectD area)
+    {
         int left = Math.Clamp((int)(area.Left * scale), 0, drawn.Width - 1), right = Math.Clamp((int)(area.Right * scale), left, drawn.Width - 1);
         int top = Math.Clamp((int)(area.Top * scale), 0, drawn.Height - 1), bottom = Math.Clamp((int)(area.Bottom * scale), top, drawn.Height - 1);
         var pixels = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(drawn.Pixels.AsSpan());
@@ -22,8 +26,10 @@ internal static class TextCheck
     }
 
     /// <param name="changes">What was changed on the page.</param>
-    public static bool IsFine(PdfView before, PdfView after, int page, IReadOnlyList<TextFlow.Changed> changes)
+    /// <param name="isCut">Whether the end of a new text can't be seen, for example because the file only shows a part of a cell.</param>
+    public static bool IsFine(PdfView before, PdfView after, int page, IReadOnlyList<TextFlow.Changed> changes, out bool isCut)
     {
+        isCut = false;
         double scale = PdfView.MostScale(before.GetShape(page), 1, 4e6);
         var (old, now) = (before.DrawPage(page, scale), after.DrawPage(page, scale));
         if ((old.Width, old.Height) != (now.Width, now.Height))
@@ -59,6 +65,8 @@ internal static class TextCheck
             Func<int, double>[] orders = [i => i, i => text.Areas[i].Left, i => -text.Areas[i].Left, i => text.Areas[i].Top, i => -text.Areas[i].Top];
             if (!orders.Any(order => HasInOrder(Fold(string.Concat(letters.OrderBy(order).Select(i => text.Text[i]))), all)))
                 return false;
+            var last = letters.Where(i => !text.Areas[i].IsEmpty).Select(i => text.Areas[i]).OrderByDescending(letter => letter.Right).FirstOrDefault();
+            isCut |= area.Width > area.Height && last.Width > 0.5 && IsEmpty(now, scale, last.Grow(0.5));
         }
 
         return true;
