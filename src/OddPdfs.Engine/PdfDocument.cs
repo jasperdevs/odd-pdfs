@@ -416,7 +416,8 @@ public sealed class PdfDocument : IDisposable
     /// <param name="name">For the undo button.</param>
     /// <param name="onlyNotes">It adds notes or fills in a form, which a digital signature allows.</param>
     /// <param name="isFinal">Once it is saved, there is no way back, not even with undo.</param>
-    public void Change(string name, Action<PdfFile.Edit> change, bool onlyNotes = false, bool isFinal = false)
+    /// <param name="check">Compares the file before and after. When it throws, everything stays as it was.</param>
+    public void Change(string name, Action<PdfFile.Edit> change, bool onlyNotes = false, bool isFinal = false, Action<PdfView, PdfView>? check = null)
     {
         lock (_gate)
         {
@@ -428,7 +429,7 @@ public sealed class PdfDocument : IDisposable
             edit.Commit();
             try
             {
-                Show();
+                Show(check);
             }
             catch
             {
@@ -452,9 +453,19 @@ public sealed class PdfDocument : IDisposable
     }
 
     /// <summary>Makes the view that of the file as it is now.</summary>
-    private void Show()
+    private void Show(Action<PdfView, PdfView>? check = null)
     {
         var view = new PdfView(_file!.IsChanged ? new JoinedSource(_source, PdfWriter.WriteChanges(_file)) : _source, _password, _file);
+        try
+        {
+            check?.Invoke(View, view);
+        }
+        catch
+        {
+            view.Dispose();
+            throw;
+        }
+
         View.Dispose();
         View = view;
     }
@@ -510,6 +521,33 @@ public sealed class PdfDocument : IDisposable
         }
 
         Changed?.Invoke();
+    }
+
+    /// <summary>The lines of a page that are a part of it, for changing them.</summary>
+    public IReadOnlyList<TextLine> GetTextLines(int page) => TextLines.List(File, PageList[page], View.GetShape(page));
+
+    /// <summary>
+    /// Writes something else in a line of a page. Afterwards the page is compared with how it was: when anything else on it
+    /// looks different, nothing is changed.
+    /// </summary>
+    /// <exception cref="TextProblemException" />
+    public TextChange ChangeText(string name, int page, TextLine line, string text) => ChangeText(name, [(page, line, text)])[0];
+
+    public IReadOnlyList<TextChange> ChangeText(string name, IReadOnlyList<(int Page, TextLine Line, string Text)> changes)
+    {
+        var done = new List<TextChange>();
+        var (pages, view) = (PageList, View);
+        Change(name, edit =>
+        {
+            foreach (var (page, line, text) in changes)
+                done.Add(TextLines.Change(edit, pages[page], view.GetShape(page), line, text));
+        }, check: (before, after) =>
+        {
+            foreach (var on in changes.Select((change, i) => (change.Page, change.Line, change.Text, done[i].Area)).GroupBy(change => change.Page))
+                if (!TextCheck.IsFine(before, after, on.Key, [.. on.Select(change => (change.Line.Area.Union(change.Area).Grow(change.Line.Size * 0.4 + 1), change.Area, change.Text))]))
+                    throw new TextProblemException(TextProblem.Unsafe);
+        });
+        return done;
     }
 
     /// <summary>Blacks out these areas for good.</summary>

@@ -36,6 +36,28 @@ public sealed unsafe class PdfView : IDisposable
     /// <summary>Loads the library that draws, so that the first file does not wait for it.</summary>
     public static void Warm() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Pdfium).TypeHandle);
 
+    private static nint _fontHolder;
+    private static readonly Dictionary<(string Name, char Letter), double> _standardWidths = [];
+
+    /// <summary>How wide a letter is in a font that every reader has, for a size of 1.</summary>
+    internal static double StandardWidth(string name, char letter)
+    {
+        using (Pdfium.Enter())
+        {
+            if (_standardWidths.TryGetValue((name, letter), out double known))
+                return known;
+            if (_fontHolder == 0)
+                _fontHolder = Pdfium.FPDF_CreateNewDocument();
+            nint font = Pdfium.FPDFText_LoadStandardFont(_fontHolder, name);
+            float width = 0;
+            if (font == 0 || Pdfium.FPDFFont_GetGlyphWidth(font, letter, 1000, &width) == 0)
+                width = 0;
+            if (font != 0)
+                Pdfium.FPDFFont_Close(font);
+            return _standardWidths[(name, letter)] = width / 1000;
+        }
+    }
+
     public int PageCount { get; }
     public bool IsLocked { get; }
     public Rights Rights { get; }

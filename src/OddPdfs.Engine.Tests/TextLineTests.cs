@@ -1,0 +1,157 @@
+using OddPdfs.Engine.Editing;
+
+namespace OddPdfs.Engine.Tests;
+
+/// <summary>Changing the text that is a part of a page.</summary>
+public class TextLineTests
+{
+    private const string Fonts = "/Resources<</Font<</F1 3 0 R/F2 6 0 R>>>>";
+
+    private static byte[] Page(string content, string about = "", params string[] more) => Samples.Pdf(
+    [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Count 1/Kids[4 0 R]>>",
+        "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>",
+        $"<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 300]{(about.Contains("/Resources", StringComparison.Ordinal) ? "" : Fonts)}{about}/Contents 5 0 R>>",
+        Samples.Stream(content),
+        "<</Type/Font/Subtype/Type1/BaseFont/Times-Roman/Encoding/WinAnsiEncoding>>",
+        .. more
+    ]);
+
+    private static string[] Lines(PdfDocument document) => [.. document.GetTextLines(0).Select(line => line.Text)];
+
+    private static TextChange Change(PdfDocument document, string from, string to) =>
+        document.ChangeText("Change", 0, document.GetTextLines(0).Single(line => line.Text == from), to);
+
+    [Fact]
+    public void FindsTheLines()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (The first line) Tj 0 -20 Td [(The sec)20(ond)-250(line)] TJ 200 0 Td (Beside it) Tj /F2 12 Tf 1 0 0 1 40 200 Tm 14 TL (Third) Tj (Fourth) ' ET"));
+        Assert.Equal(["The first line", "The second line", "Beside it", "Third", "Fourth"], Lines(document));
+        var first = document.GetTextLines(0)[0];
+        Assert.Equal(TextProblem.None, first.Problem);
+        Assert.InRange(first.Area.Left, 39.5, 40.5);
+        Assert.InRange(first.Area.Bottom, 50, 54);
+        Assert.InRange(first.Room, 270, 300);
+    }
+
+    [Theory]
+    [InlineData("The rent is 940 euros", "The rent is 1,120 euros")]
+    [InlineData("The rent is 940 euros", "Rent: 940 euros")]
+    [InlineData("The rent is 940 euros", "The rent is 940 euros a month")]
+    [InlineData("The rent is 940 euros", "The rent")]
+    [InlineData("The rent is 940 euros", "Something else altogether")]
+    [InlineData("The rent is 940 euros", "X The rent is 940 euros")]
+    public void ChangesOnlyThatLine(string from, string to)
+    {
+        using var document = Samples.Open(Page($"BT /F1 12 Tf 40 250 Td (Above) Tj 0 -20 Td ({from}) Tj 0 -20 Td (Below) Tj ET 1 0 0 rg 40 100 50 50 re f"));
+        var change = Change(document, from, to);
+        Assert.False(change.UsesOtherFont);
+        Assert.False(change.IsTooLong);
+        using var saved = Samples.Open(document.Bytes());
+        Assert.Equal(["Above", to, "Below"], Lines(saved));
+        Assert.Equal((255, 0, 0), saved.ColorAt(0, 60, 180));
+        document.Undo();
+        Assert.Equal(["Above", from, "Below"], Lines(document));
+    }
+
+    [Fact]
+    public void WhatFollowsMovesAlongAndWhatIsBesideItStays()
+    {
+        // Pieces in several commands, a jump to another column in the same one, and text after it that has no place of its own.
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (One ) Tj /F2 12 Tf (two) Tj /F1 12 Tf [( three)-9000(Column)] TJ ( end) Tj 0 -20 Td (Next) Tj ET"));
+        Assert.Equal(["One two three", "Column end", "Next"], Lines(document));
+        double column = document.GetTextLines(0)[1].Area.Left, three = document.View.GetText(0).Areas[8].Left;
+        Change(document, "One two three", "One twenty three");
+        Assert.Equal(["One twenty three", "Column end", "Next"], Lines(document));
+        Assert.Equal(column, document.GetTextLines(0)[1].Area.Left, 0.05);
+        Assert.True(document.View.GetText(0).Areas[11].Left > three + 10);
+    }
+
+    [Fact]
+    public void AWordCanGoAndAWholeLineToo()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (One two) Tj (Gone) ' 0 -30 Td (Last) Tj ET"));
+        document.ChangeText("Change", 0, document.GetTextLines(0)[^1], "");
+        Assert.DoesNotContain("Last", Lines(document));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(270)]
+    public void WorksOnTurnedPages(int degrees)
+    {
+        using var document = Samples.Open(Samples.Turned(degrees));
+        var line = Assert.Single(document.GetTextLines(0));
+        Assert.Equal("Turned", line.Text);
+        Assert.True(document.View.GetText(0).Areas.Where(area => !area.IsEmpty).All(area => line.Area.Grow(3).Contains(area.Middle)));
+        document.ChangeText("Change", 0, line, "Turned over");
+        Assert.Equal("Turned over", document.TextOf(0).Trim());
+    }
+
+    [Fact]
+    public void LettersThatTheFontIsMissingComeFromAnother()
+    {
+        // This font says that it has only these letters.
+        const string font = "<</Type/Font/Subtype/TrueType/BaseFont/ABCDEF+Arial/FirstChar 32/LastChar 122/Encoding/WinAnsiEncoding/FontDescriptor 8 0 R/ToUnicode 9 0 R/Widths[{0}]>>";
+        string widths = string.Join(' ', Enumerable.Range(32, 91).Select(code => "abc ".Contains((char)code) ? "556" : "0"));
+        using var document = Samples.Open(Page("BT /F3 12 Tf 40 250 Td (abc cab) Tj ET", "/Resources<</Font<</F3 7 0 R>>>>", string.Format(System.Globalization.CultureInfo.InvariantCulture, font, widths),
+            "<</Type/FontDescriptor/FontName/ABCDEF+Arial/Flags 32/Ascent 905/Descent -212/ItalicAngle 0/StemV 80/CapHeight 700/FontBBox[0 -200 1000 900]>>",
+            Samples.Stream("1 begincodespacerange <00> <FF> endcodespacerange 2 beginbfchar <20> <0020> <61> <0061> endbfchar 1 beginbfrange <62> <63> <0062> endbfrange")));
+        Assert.False(Change(document, "abc cab", "abc cba").UsesOtherFont);
+        Assert.True(Change(document, "abc cba", "abc xyz cba").UsesOtherFont);
+        Assert.Equal(["abc xyz cba"], Lines(document));
+        var problem = Assert.Throws<TextProblemException>(() => Change(document, "abc xyz cba", "abc \u0416 cba"));
+        Assert.Equal((TextProblem.MissingLetter, "\u0416"), (problem.Problem, problem.Letter));
+        Assert.Equal(["abc xyz cba"], Lines(document));
+    }
+
+    [Fact]
+    public void SaysWhyALineStays()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 3 Tr 40 250 Td (Behind a scan) Tj 0 Tr 0 -20 Td (Twice) Tj ET BT /F1 12 Tf 40.3 230 Td (Twice) Tj ET q /Look Do Q q 1 0 0 1 0 -40 cm /Look Do Q /Span <</ActualText (Other)>> BDC BT /F1 12 Tf 40 80 Td (Words) Tj ET EMC",
+            "/Resources<</Font<</F1 3 0 R>>/XObject<</Look 7 0 R>>>>", Samples.Stream("BT /F1 12 Tf 40 200 Td (In two places) Tj ET", "/Type/XObject/Subtype/Form/BBox[0 0 400 300]/Resources<</Font<</F1 3 0 R>>>>")));
+        var problems = document.GetTextLines(0).Select(line => line.Problem).ToList();
+        Assert.Equal([TextProblem.Hidden, TextProblem.Special, TextProblem.Shared, TextProblem.Shared, TextProblem.Special], problems);
+        Assert.Throws<TextProblemException>(() => document.ChangeText("Change", 0, document.GetTextLines(0)[0], "New"));
+        Assert.False(document.CanUndo);
+    }
+
+    [Fact]
+    public void TextInAFormThatIsShownOnceCanBeChanged()
+    {
+        using var document = Samples.Open(Page("q 1 0 0 1 10 10 cm /Look Do Q", "/Resources<</XObject<</Look 7 0 R>>>>", Samples.Stream("BT /F1 12 Tf 40 200 Td (In a form) Tj ET", "/Type/XObject/Subtype/Form/BBox[0 0 400 300]/Resources<</Font<</F1 3 0 R>>>>")));
+        Change(document, "In a form", "In another form");
+        using var saved = Samples.Open(document.Bytes());
+        Assert.Equal(["In another form"], Lines(saved));
+    }
+
+    [Fact]
+    public void ASmallNumberGoesAlong()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (Words) Tj /F1 7 Tf 5 Ts (1) Tj /F1 12 Tf 0 Ts ( and more) Tj ET"));
+        double before = document.View.GetText(0).Areas[5].Left;
+        Change(document, "Words and more", "Many words and more");
+        Assert.True(document.View.GetText(0).Areas.Zip(document.TextOf(0)).First(letter => letter.Second == '1').First.Left > before + 15);
+    }
+
+    [Fact]
+    public void SaysWhenALineIsTooLong()
+    {
+        using var document = Samples.Open(Page("BT /F1 12 Tf 40 250 Td (Short) Tj 100 0 Td (Beside) Tj ET"));
+        Assert.True(Change(document, "Short", "Not short at all any more").IsTooLong);
+    }
+
+    [Fact]
+    public void ALongFileWithOddCommandsStaysWhole()
+    {
+        using var document = Samples.Open(Page("q 0.5 0 0 0.5 0 0 cm BT /F1 24 Tf 2 Tc 3 Tw 90 Tz 30 TL 80 500 Td (Spaced out words) Tj 5 1 (and quoted) \" T* (then more) Tj ET Q BI /W 1 /H 1 /BPC 8 /CS /G ID x EI BT /F1 12 Tf 40 50 Td (After a picture) Tj ET"));
+        Assert.Contains("After a picture", Lines(document));
+        Change(document, "Spaced out words", "Spaced out new words");
+        Change(document, "After a picture", "After the picture");
+        Assert.Contains("Spaced out new words", Lines(document));
+        Assert.Contains("After the picture", Lines(document));
+    }
+}

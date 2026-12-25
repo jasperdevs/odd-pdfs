@@ -117,6 +117,11 @@ internal static unsafe partial class Pdfium
     [LibraryImport(Library)] public static partial void FPDF_FFLDraw(nint form, nint bitmap, nint page, int x, int y, int width, int height, int rotate, int flags);
     [LibraryImport(Library)] public static partial void FPDF_SetFormFieldHighlightAlpha(nint form, byte alpha);
 
+    [LibraryImport(Library)] public static partial nint FPDF_CreateNewDocument();
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] public static partial nint FPDFText_LoadStandardFont(nint document, string name);
+    [LibraryImport(Library)] public static partial int FPDFFont_GetGlyphWidth(nint font, uint letter, float size, float* width);
+    [LibraryImport(Library)] public static partial void FPDFFont_Close(nint font);
+
     [LibraryImport(Library)] public static partial nint FPDFText_LoadPage(nint page);
     [LibraryImport(Library)] public static partial void FPDFText_ClosePage(nint text);
     [LibraryImport(Library)] public static partial int FPDFText_CountChars(nint text);

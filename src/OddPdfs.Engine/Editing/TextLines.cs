@@ -1,0 +1,687 @@
+using System.Text;
+using OddPdfs.Engine.Format;
+using OddPdfs.Engine.Viewing;
+
+namespace OddPdfs.Engine.Editing;
+
+/// <summary>Why a line can't be changed.</summary>
+public enum TextProblem
+{
+    None,
+    /// <summary>It is the text behind a scanned page, and the page itself is a picture.</summary>
+    Hidden,
+    /// <summary>The file does not say what its letters mean.</summary>
+    UnknownLetters,
+    /// <summary>It runs from right to left, or its letters join each other.</summary>
+    Script,
+    /// <summary>It belongs to a part that the file shows in several places.</summary>
+    Shared,
+    /// <summary>It is drawn in a special way: twice, or with other words behind it for screen readers.</summary>
+    Special,
+    /// <summary>A new letter is in no font that could be used.</summary>
+    MissingLetter,
+    /// <summary>The page would look different in other places too.</summary>
+    Unsafe
+}
+
+/// <summary>The line stays as it was.</summary>
+public sealed class TextProblemException(TextProblem problem, string letter = "") : Exception(problem.ToString())
+{
+    public TextProblem Problem { get; } = problem;
+    public string Letter { get; } = letter;
+}
+
+/// <summary>A line of text that is a part of the page.</summary>
+/// <param name="Area">On the page as it is shown.</param>
+/// <param name="Room">How far it could go to the right, or to where it runs, before something else is there.</param>
+public sealed record TextLine(string Text, RectD Area, double Size, double Angle, double Room, TextProblem Problem)
+{
+    internal IReadOnlyList<TextLines.Cell> Cells { get; init; } = [];
+    internal double Baseline { get; init; }
+}
+
+/// <param name="UsesOtherFont">Some letters are not in the font of the file, so one that looks like it shows them.</param>
+/// <param name="IsTooLong">It runs into something else, or over the edge of the page.</param>
+public sealed record TextChange(RectD Area, bool UsesOtherFont, bool IsTooLong);
+
+/// <summary>
+/// Finds the lines that are written on a page, and changes one of them. Only the letters that are really different are
+/// written again. Everything else on the page stays as it is in the file, byte by byte.
+/// </summary>
+public static class TextLines
+{
+    internal sealed record Glyph(int Code, string? Text, double X, double Advance);
+
+    /// <summary>One command that shows text.</summary>
+    internal sealed class Show
+    {
+        public required long Start, End;
+        public required string Word;
+        public required PageFont? Font;
+        public required string FontName;
+        public required double Size, Letter, Space, Stretch, Rise;
+        public required double[] Place;
+        public required bool Continues, IsHidden, IsSpecial;
+        public required Part Part;
+        public readonly List<Glyph> Glyphs = [];
+        public double Length;
+        public double Scale => Math.Sqrt(Place[0] * Place[0] + Place[1] * Place[1]);
+        public double Height => Size * Math.Sqrt(Place[2] * Place[2] + Place[3] * Place[3]);
+        public (double X, double Y) Direction => (Place[0] / Scale, Place[1] / Scale);
+        public PointD At(double x, double y) => new(x * Place[0] + y * Place[2] + Place[4], x * Place[1] + y * Place[3] + Place[5]);
+    }
+
+    /// <summary>The page itself, or a form on it: a drawing of its own that the page shows.</summary>
+    internal sealed class Part
+    {
+        public required byte[] Data;
+        public required PdfDict? Resources;
+        public string? Name;
+        public PdfStream? Stream;
+        public bool IsShared;
+    }
+
+    /// <summary>A letter of a line, or a gap between words that is only empty paper.</summary>
+    internal sealed record Cell(Show? Show, int Index, string Text, double Start, double End);
+
+    // Reading
+
+    internal static byte[] Content(Func<object?, object?> get, PdfDict page)
+    {
+        var parts = get(page.Get("Contents")) switch { PdfArray many => many, PdfStream one => PdfArray.Of(one), _ => [] };
+        var content = new MemoryStream();
+        foreach (var part in parts)
+            if (get(part) is PdfStream stream)
+            {
+                content.Write(Filters.Decode(stream, get).Data);
+                content.WriteByte((byte)'\n');
+            }
+
+        return content.ToArray();
+    }
+
+    private static List<Show> Read(Func<object?, object?> get, PdfDict page)
+    {
+        var shows = new List<Show>();
+        var fonts = new Dictionary<PdfDict, PageFont>(ReferenceEqualityComparer.Instance);
+        PdfDict? Dict(object? value) => get(value) switch { PdfDict plain => plain, PdfStream stream => stream.Dict, _ => null };
+        var top = new Part { Data = Content(get, page), Resources = Dict(Pages.Inherit(get, page, "Resources")) };
+        var seen = new Dictionary<string, List<Part>>(StringComparer.Ordinal);
+        Look(top, new State(), 0);
+        foreach (var several in seen.Values.Where(parts => parts.Count > 1))
+            foreach (var part in several)
+                part.IsShared = true;
+        return shows;
+
+        void Look(Part part, State now, int depth)
+        {
+            var lexer = new Lexer(part.Data);
+            var values = new List<object?>();
+            var before = new Stack<State>();
+            var marks = new Stack<bool>();
+            double[] matrix = [1, 0, 0, 1, 0, 0], line = matrix;
+            bool continues = false;
+            long start = 0;
+            while (true)
+            {
+                lexer.SkipSpace();
+                if (values.Count == 0)
+                    start = lexer.Position;
+                object? item;
+                try
+                {
+                    item = lexer.Read(false);
+                }
+                catch (PdfFormatException)
+                {
+                    return;
+                }
+
+                if (ReferenceEquals(item, Lexer.EndOfFile))
+                    return;
+                if (item is not Lexer.Keyword { Text: var word })
+                {
+                    values.Add(item);
+                    continue;
+                }
+
+                double N(int fromEnd) => values.Count >= fromEnd ? PdfValues.Number(values[^fromEnd]) : 0;
+                double[] Six() => [N(6), N(5), N(4), N(3), N(2), N(1)];
+                void Next(double x, double y)
+                {
+                    matrix = line = Multiply([1, 0, 0, 1, x, y], line);
+                    continues = false;
+                }
+
+                switch (word)
+                {
+                    case "q":
+                        before.Push(now);
+                        break;
+                    case "Q" when before.Count > 0:
+                        now = before.Pop();
+                        break;
+                    case "cm" when values.Count >= 6:
+                        now = now with { Matrix = Multiply(Six(), now.Matrix) };
+                        break;
+                    case "BT":
+                        matrix = line = [1, 0, 0, 1, 0, 0];
+                        continues = false;
+                        break;
+                    case "Tf" when values is [.., PdfName font, _]:
+                        now = now with { Font = font.Value, Size = N(1), Direct = null };
+                        break;
+                    case "gs" when values is [.., PdfName look]:
+                        if (get(Dict(Dict(part.Resources?.Get("ExtGState"))?.Get(look.Value))?.Get("Font")) is PdfArray { Count: 2 } set)
+                            now = now with { Direct = Dict(set[0]), Font = "", Size = PdfValues.Number(get(set[1])) };
+                        break;
+                    case "Tc":
+                        now = now with { Letter = N(1) };
+                        break;
+                    case "Tw":
+                        now = now with { Space = N(1) };
+                        break;
+                    case "Tz":
+                        now = now with { Stretch = N(1) / 100 };
+                        break;
+                    case "TL":
+                        now = now with { Leading = N(1) };
+                        break;
+                    case "Ts":
+                        now = now with { Rise = N(1) };
+                        break;
+                    case "Tr":
+                        now = now with { Mode = (int)N(1) };
+                        break;
+                    case "Td":
+                        Next(N(2), N(1));
+                        break;
+                    case "TD":
+                        now = now with { Leading = -N(1) };
+                        Next(N(2), N(1));
+                        break;
+                    case "Tm" when values.Count >= 6:
+                        matrix = line = Six();
+                        continues = false;
+                        break;
+                    case "T*":
+                        Next(0, -now.Leading);
+                        break;
+                    case "Tj" or "TJ" or "'" or "\"" when values.Count > 0:
+                        if (word == "\"" && values.Count >= 3)
+                            now = now with { Space = N(3), Letter = N(2) };
+                        if (word is "'" or "\"")
+                            Next(0, -now.Leading);
+                        Write(values[^1], word);
+                        break;
+                    case "BMC":
+                        marks.Push(false);
+                        break;
+                    case "BDC":
+                        marks.Push((values.LastOrDefault() switch { PdfName name => Dict(Dict(part.Resources?.Get("Properties"))?.Get(name.Value)), var other => other as PdfDict })?.ContainsKey("ActualText") == true);
+                        break;
+                    case "EMC" when marks.Count > 0:
+                        marks.Pop();
+                        break;
+                    case "ID":
+                        PageContent.SkipInlinePicture(lexer);
+                        break;
+                    case "Do" when depth < 8 && values is [.., PdfName name] && get(Dict(part.Resources?.Get("XObject"))?.Get(name.Value)) is PdfStream { Dict: var about } form && about.IsName("Subtype", "Form"):
+                        var inner = new Part { Data = Filters.Decode(form, get).Data, Resources = Dict(about.Get("Resources")) ?? part.Resources, Name = name.Value, Stream = form, IsShared = depth > 0 };
+                        if (depth == 0)
+                        {
+                            if (!seen.TryGetValue(name.Value, out var same))
+                                seen[name.Value] = same = [];
+                            same.Add(inner);
+                        }
+
+                        Look(inner, get(about.Get("Matrix")) is PdfArray { Count: 6 } own ? now with { Matrix = Multiply([.. own.Select(value => PdfValues.Number(get(value)))], now.Matrix) } : now, depth + 1);
+                        break;
+                }
+
+                values.Clear();
+
+                void Write(object? what, string how)
+                {
+                    var dict = now.Direct ?? Dict(Dict(part.Resources?.Get("Font"))?.Get(now.Font));
+                    PageFont? font = null;
+                    if (dict is not null && !fonts.TryGetValue(dict, out font))
+                        fonts[dict] = font = PageFont.Read(get, dict);
+                    var show = new Show
+                    {
+                        Start = start, End = lexer.Position, Word = how, Font = font, FontName = now.Font, Size = now.Size, Letter = now.Letter, Space = now.Space, Stretch = now.Stretch, Rise = now.Rise,
+                        Place = Multiply(matrix, now.Matrix), Continues = continues, IsHidden = now.Mode is 3 or 7, IsSpecial = marks.Contains(true) || now.Direct is not null, Part = part
+                    };
+                    double x = 0;
+                    foreach (var piece in what as PdfArray ?? PdfArray.Of(what))
+                        if (piece is PdfString text && font is not null)
+                            foreach (int code in font.CodesIn(text.Bytes))
+                            {
+                                font.Uses(code);
+                                double advance = Advance(font, code, now.Size, now.Letter, now.Space, now.Stretch);
+                                show.Glyphs.Add(new Glyph(code, font.Meaning(code), x, advance));
+                                x += advance;
+                            }
+                        else if (PdfValues.TryNumber(piece, out double back))
+                            x -= back / 1000 * now.Size * now.Stretch;
+                    show.Length = x;
+                    if (shows.Count < 200_000)
+                        shows.Add(show);
+                    matrix = Multiply([1, 0, 0, 1, x, 0], matrix);
+                    continues = true;
+                }
+            }
+        }
+    }
+
+    private static double Advance(PageFont font, int code, double size, double letter, double space, double stretch) =>
+        (font.Width(code) * size + letter + (code == 32 && font.Bytes == 1 ? space : 0)) * stretch;
+
+    private sealed record State
+    {
+        public double[] Matrix { get; init; } = [1, 0, 0, 1, 0, 0];
+        public string Font { get; init; } = "";
+        public PdfDict? Direct { get; init; }
+        public double Size { get; init; }
+        public double Letter { get; init; }
+        public double Space { get; init; }
+        public double Stretch { get; init; } = 1;
+        public double Leading { get; init; }
+        public double Rise { get; init; }
+        public int Mode { get; init; }
+    }
+
+    private static double[] Multiply(double[] a, double[] b) => PageContent.Multiply(a, b);
+
+    /// <summary>A letter with its place along the line it stands on, and how high that line is.</summary>
+    private readonly record struct Placed(Show Show, int Index, double Along, double End, double Across, double Size, int Angle);
+
+    private static List<Placed> Place(List<Show> shows)
+    {
+        var placed = new List<Placed>();
+        foreach (var show in shows)
+        {
+            if (show.Size == 0 || show.Scale < 1e-6 || show.Height < 0.5)
+                continue;
+            var (ux, uy) = show.Direction;
+            int angle = (int)Math.Round(Math.Atan2(uy, ux) * 180 / Math.PI);
+            for (int i = 0; i < show.Glyphs.Count; i++)
+            {
+                var glyph = show.Glyphs[i];
+                var at = show.At(glyph.X, show.Rise);
+                double along = at.X * ux + at.Y * uy;
+                placed.Add(new Placed(show, i, along, along + glyph.Advance * show.Scale, at.Y * ux - at.X * uy, Math.Abs(show.Height), angle));
+            }
+        }
+
+        return placed;
+    }
+
+    /// <summary>The lines of a page as they can be changed, from the top to the bottom.</summary>
+    /// <exception cref="PdfFormatException" />
+    public static IReadOnlyList<TextLine> List(PdfFile file, PdfRef page, PageShape shape) => List(value => file.Resolve(value), file.Dict(page) ?? new PdfDict(), shape, out _);
+
+    private static List<TextLine> List(Func<object?, object?> get, PdfDict page, PageShape shape, out List<Placed> all)
+    {
+        all = Place(Read(get, page));
+        var lines = new List<TextLine>();
+        foreach (var direction in all.GroupBy(letter => letter.Angle))
+        {
+            // Letters that stand on the same line, then those that are near each other.
+            var rows = new List<List<Placed>>();
+            foreach (var letter in direction.OrderBy(letter => letter.Across))
+                if (rows.Count > 0 && Math.Abs(rows[^1][0].Across - letter.Across) < 0.12 * Math.Min(rows[^1][0].Size, letter.Size) + 0.05)
+                    rows[^1].Add(letter);
+                else
+                    rows.Add([letter]);
+            foreach (var row in rows)
+            {
+                row.Sort((a, b) => a.Along.CompareTo(b.Along));
+                for (int first = 0, i = 1; i <= row.Count; i++)
+                {
+                    if (i < row.Count && row[i].Along - row[i - 1].End < 1.2 * Math.Max(row[i].Size, row[i - 1].Size))
+                        continue;
+                    if (Make(row[first..i], i < row.Count ? row[i].Along : double.PositiveInfinity, shape, direction) is { } line)
+                        lines.Add(line);
+                    first = i;
+                }
+            }
+        }
+
+        return [.. lines.OrderBy(line => Math.Round(line.Area.Top)).ThenBy(line => line.Area.Left)];
+    }
+
+    private static TextLine? Make(List<Placed> letters, double next, PageShape shape, IEnumerable<Placed> others)
+    {
+        var cells = new List<Cell>();
+        var problem = TextProblem.None;
+        int twice = 0;
+        double size = letters.Max(letter => letter.Size), across = letters[0].Across;
+        var riders = others.Where(other => IsRider(other, across, size)).ToList();
+        for (int i = 0; i < letters.Count; i++)
+        {
+            var letter = letters[i];
+            var glyph = letter.Show.Glyphs[letter.Index];
+            if (cells.Count > 0)
+            {
+                double gap = letter.Along - cells[^1].End - riders.Where(rider => rider.Along >= cells[^1].End - size * 0.1 && rider.End <= letter.Along + size * 0.1).Sum(rider => rider.End - rider.Along);
+                if (gap > 0.18 * size && !string.IsNullOrWhiteSpace(cells[^1].Text) && !string.IsNullOrWhiteSpace(glyph.Text))
+                    cells.Add(new Cell(null, 0, " ", cells[^1].End, letter.Along));
+                else if (letter.Along < cells[^1].Start + 0.3 * (cells[^1].End - cells[^1].Start) && glyph.Text == cells[^1].Text && !string.IsNullOrWhiteSpace(glyph.Text))
+                    twice++;
+            }
+
+            if (glyph.Text is null)
+                problem = TextProblem.UnknownLetters;
+            cells.Add(new Cell(letter.Show, letter.Index, glyph.Text ?? "\uFFFD", letter.Along, letter.End));
+        }
+
+        // Empty paper at the ends is nothing that somebody would look for.
+        while (cells.Count > 0 && string.IsNullOrWhiteSpace(cells[^1].Text))
+            cells.RemoveAt(cells.Count - 1);
+        while (cells.Count > 0 && string.IsNullOrWhiteSpace(cells[0].Text))
+            cells.RemoveAt(0);
+        if (cells.Count == 0)
+            return null;
+        string text = string.Concat(cells.Select(cell => cell.Text));
+        var shows = cells.Where(cell => cell.Show is not null).Select(cell => cell.Show!).Distinct().ToList();
+        if (shows.All(show => show.IsHidden))
+            problem = TextProblem.Hidden;
+        else if (shows.Exists(show => show.Font is null or { IsKnown: false }))
+            problem = TextProblem.UnknownLetters;
+        else if (problem == TextProblem.None && text.EnumerateRunes().Any(rune => IsJoined(rune.Value)))
+            problem = TextProblem.Script;
+        else if (problem == TextProblem.None && (twice * 5 > cells.Count || shows.Exists(show => show.IsSpecial || show.IsHidden || show.Size < 0 || show.Stretch <= 0) || shows.Select(show => show.Part).Distinct().Count() > 1))
+            problem = TextProblem.Special;
+        else if (problem == TextProblem.None && shows[0].Part.IsShared)
+            problem = TextProblem.Shared;
+        var one = cells.First(cell => cell.Show is not null).Show!;
+        var area = Area(one, cells[0].Start, cells[^1].End, across, size, shape);
+        var (ux, uy) = one.Direction;
+        // Where the page ends, in the direction of the line.
+        double edge = new[] { new PointD(0, 0), new PointD(shape.Width, 0), new PointD(0, shape.Height), new PointD(shape.Width, shape.Height) }.Select(shape.ToFile).Max(corner => corner.X * ux + corner.Y * uy);
+        var turned = shape.ToView(new PointD(ux, uy));
+        var origin = shape.ToView(new PointD(0, 0));
+        return new TextLine(text, area, size, Math.Atan2(turned.Y - origin.Y, turned.X - origin.X) * 180 / Math.PI, Math.Min(next, edge) - cells[^1].End, problem) { Cells = cells, Baseline = across };
+    }
+
+    private static RectD Area(Show show, double from, double to, double across, double size, PageShape shape)
+    {
+        var (ux, uy) = show.Direction;
+        double up = size * (show.Font?.Top ?? 0.8), down = size * (show.Font?.Bottom ?? -0.2);
+        // Which side is up depends on whether the letters are mirrored.
+        if (show.Place[0] * show.Place[3] - show.Place[1] * show.Place[2] < 0)
+            (up, down) = (-down, -up);
+        PointD At(double along, double above) => shape.ToView(new PointD(along * ux - (across + above) * uy, along * uy + (across + above) * ux));
+        PointD[] corners = [At(from, up), At(to, up), At(from, down), At(to, down)];
+        return new RectD(corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y));
+    }
+
+    /// <summary>A small letter above or below the line that goes along with it, such as the number of a footnote.</summary>
+    private static bool IsRider(Placed letter, double across, double size) =>
+        letter.Size < size * 0.86 && Math.Abs(letter.Across - across) is var away && away < size * 0.65 && away >= 0.12 * letter.Size + 0.05;
+
+    private static bool IsJoined(int rune) => rune is >= 0x0590 and < 0x10A0 or >= 0x1780 and < 0x1800 or >= 0xFB1D and < 0xFE00 or >= 0xFE70 and < 0xFEFF;
+
+    // Changing
+
+    /// <summary>Writes something else in this line. What comes after it in the line moves along.</summary>
+    /// <exception cref="TextProblemException" />
+    public static TextChange Change(PdfFile.Edit edit, PdfRef page, PageShape shape, TextLine line, string text)
+    {
+        if (line.Problem != TextProblem.None)
+            throw new TextProblemException(line.Problem);
+        text = string.Join(' ', text.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)).Normalize(NormalizationForm.FormC);
+        if (text.EnumerateRunes().Any(rune => IsJoined(rune.Value)))
+            throw new TextProblemException(TextProblem.Script);
+        // Read again, because the edit may have changed the page already.
+        var dict = edit.ChangeDict(page);
+        var now = List(edit.Get, dict, shape, out var all).Find(other => other.Text == line.Text && Math.Abs(other.Baseline - line.Baseline) < 0.01 && Math.Abs(other.Cells[0].Start - line.Cells[0].Start) < 0.01)
+            ?? throw new TextProblemException(TextProblem.Unsafe);
+        var cells = now.Cells;
+        int first = 0, last = cells.Count, from = 0, to = text.Length;
+        while (first < last && string.CompareOrdinal(text, from, cells[first].Text, 0, cells[first].Text.Length) == 0 && from + cells[first].Text.Length <= to)
+            from += cells[first++].Text.Length;
+        while (last > first && to - cells[last - 1].Text.Length >= from && string.CompareOrdinal(text, to - cells[last - 1].Text.Length, cells[last - 1].Text, 0, cells[last - 1].Text.Length) == 0)
+            to -= cells[--last].Text.Length;
+        if (first == last && from == to)
+            return new TextChange(now.Area, false, false);
+        string added = text[from..to];
+
+        // The new letters look like those that they replace, or like the ones before them.
+        Cell? host = cells.Skip(first).Take(last - first).FirstOrDefault(cell => cell.Show is not null) ?? cells.Take(first).LastOrDefault(cell => cell.Show is not null) ?? cells.Skip(last).FirstOrDefault(cell => cell.Show is not null);
+        var show = host!.Show!;
+        bool isBefore = !cells.Take(last).Any(cell => ReferenceEquals(cell.Show, show));
+        double start = first < last ? cells[first].Start : first > 0 ? cells[first - 1].End : cells[0].Start;
+        double end = last < cells.Count ? first < last ? cells[last].Start : start : cells[last - 1].End;
+        var made = Compose(show, added);
+        double shift = made.Sum(piece => piece.Width) * show.Scale - (end - start);
+
+        var gone = cells.Skip(first).Take(last - first).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
+        var moved = cells.Skip(last).Where(cell => cell.Show is not null).Select(cell => (cell.Show!, cell.Index)).ToHashSet();
+        double tail = cells[^1].End;
+        foreach (var other in all)
+            if (other.Angle == all.First(one => ReferenceEquals(one.Show, show)).Angle && IsRider(other, now.Baseline, now.Size) && other.Along >= start - now.Size * 0.1 && other.Along <= tail + now.Size)
+                (other.Along >= end - now.Size * 0.1 ? moved : gone).Add((other.Show, other.Index));
+
+        var part = show.Part;
+        if (all.Exists(letter => moved.Contains((letter.Show, letter.Index)) && !ReferenceEquals(letter.Show.Part, part)))
+            throw new TextProblemException(TextProblem.Special);
+        var fonts = new PdfDict();
+        var pieces = new List<(long Start, long End, byte[] Text)>();
+        double carry = 0;
+        foreach (var one in all.Select(letter => letter.Show).Distinct().Where(one => ReferenceEquals(one.Part, part)).OrderBy(one => one.Start))
+        {
+            if (!one.Continues)
+                carry = 0;
+            bool isHost = ReferenceEquals(one, show);
+            if (Math.Abs(carry) < 1e-9 && !isHost && !Enumerable.Range(0, one.Glyphs.Count).Any(i => gone.Contains((one, i)) || moved.Contains((one, i)) && Math.Abs(shift) > 1e-9))
+                continue;
+            double insertAt = isHost ? (start - Along(one, 0)) / one.Scale : double.NaN;
+            pieces.Add((one.Start, one.End, Rewrite(one, gone, moved, shift / one.Scale, isHost ? made : [], insertAt, isBefore, ref carry, fonts)));
+        }
+
+        var content = new MemoryStream();
+        long at = 0;
+        foreach (var (begin, stop, bytes) in pieces)
+        {
+            content.Write(part.Data, (int)at, (int)(begin - at));
+            content.Write(bytes);
+            at = stop;
+        }
+
+        content.Write(part.Data, (int)at, part.Data.Length - (int)at);
+        Put(edit, dict, part, content.ToArray(), fonts);
+        double newEnd = tail + shift;
+        return new TextChange(Area(show, cells[0].Start, Math.Max(cells[0].Start + 0.1, newEnd), now.Baseline, now.Size, shape), fonts.Count > 0, shift > 0.5 && shift > now.Room);
+    }
+
+    private static double Along(Show show, double x)
+    {
+        var (ux, uy) = show.Direction;
+        var at = show.At(x, show.Rise);
+        return at.X * ux + at.Y * uy;
+    }
+
+    private static void Put(PdfFile.Edit edit, PdfDict page, Part part, byte[] content, PdfDict fonts)
+    {
+        // The resources may be shared with other pages, so this page gets its own.
+        PdfDict Own(PdfDict owner, object? now)
+        {
+            var own = (PdfDict?)PdfValues.Clone(edit.Dict(now)) ?? new PdfDict();
+            if (fonts.Count > 0)
+            {
+                var list = (PdfDict?)PdfValues.Clone(edit.Dict(own.Get("Font"))) ?? new PdfDict();
+                foreach (var (name, font) in fonts)
+                    list[name] = font;
+                own["Font"] = list;
+            }
+
+            owner["Resources"] = own;
+            return own;
+        }
+
+        if (part.Name is null)
+        {
+            page["Contents"] = edit.Add(PdfStream.Packed(content));
+            if (fonts.Count > 0)
+                Own(page, Pages.Inherit(edit.Get, page, "Resources"));
+            return;
+        }
+
+        var about = (PdfDict)PdfValues.Clone(part.Stream!.Dict)!;
+        foreach (var key in (string[])["Filter", "DecodeParms", "Length", "F", "FFilter", "FDecodeParms", "DL"])
+            about.Remove(key);
+        if (fonts.Count > 0)
+            Own(about, part.Resources);
+        var made = edit.Add(PdfStream.Packed(content, about));
+        var resources = (PdfDict?)PdfValues.Clone(edit.Dict(Pages.Inherit(edit.Get, page, "Resources"))) ?? new PdfDict();
+        var forms = (PdfDict?)PdfValues.Clone(edit.Dict(resources.Get("XObject"))) ?? new PdfDict();
+        forms[part.Name] = made;
+        resources["XObject"] = forms;
+        page["Resources"] = resources;
+    }
+
+    /// <summary>Letters in one font, or a gap when there are none.</summary>
+    private sealed record Piece(PageFont? Other, byte[] Codes, double Width);
+
+    private static List<Piece> Compose(Show show, string text)
+    {
+        var font = show.Font!;
+        PageFont? other = null;
+        var pieces = new List<Piece>();
+        foreach (var rune in text.EnumerateRunes())
+        {
+            string letter = rune.ToString();
+            int? code = font.CodeOf(letter) ?? letter switch
+            {
+                "'" => font.CodeOf("\u2019"), "\u2019" => font.CodeOf("'"),
+                "\"" => font.CodeOf("\u201D"), "\u201C" or "\u201D" => font.CodeOf("\""),
+                "\u00A0" => font.CodeOf(" "), "\u2010" or "\u2011" => font.CodeOf("-"),
+                _ => null
+            };
+            if (code is { } own)
+            {
+                Add(null, font, own);
+                continue;
+            }
+
+            if (Rune.IsWhiteSpace(rune))
+            {
+                pieces.Add(new Piece(null, [], (0.26 * show.Size + show.Letter) * show.Stretch));
+                continue;
+            }
+
+            other ??= PageFont.Standard(font);
+            if (other.CodeOf(letter) is not { } borrowed)
+                throw new TextProblemException(TextProblem.MissingLetter, letter);
+            Add(other, other, borrowed);
+        }
+
+        return pieces;
+
+        void Add(PageFont? special, PageFont from, int code)
+        {
+            double width = Advance(from, code, show.Size, show.Letter, show.Space, show.Stretch);
+            if (pieces.Count > 0 && pieces[^1].Codes.Length > 0 && ReferenceEquals(pieces[^1].Other, special))
+                pieces[^1] = new Piece(special, [.. pieces[^1].Codes, .. from.BytesOf(code)], pieces[^1].Width + width);
+            else
+                pieces.Add(new Piece(special, from.BytesOf(code), width));
+        }
+    }
+
+    /// <summary>The same command with other letters, or with letters in other places.</summary>
+    /// <param name="carry">How far the pen is from where it was before, after the command that came before and after this one.</param>
+    private static byte[] Rewrite(Show show, HashSet<(Show, int)> gone, HashSet<(Show, int)> moved, double shift, List<Piece> added, double insertAt, bool isBefore, ref double carry, PdfDict fonts)
+    {
+        var output = new MemoryStream();
+        void Say(string text) => output.Write(Encoding.Latin1.GetBytes(text));
+        if (show.Word == "\"")
+            Say($"{PdfWriter.Format(show.Space)} Tw {PdfWriter.Format(show.Letter)} Tc ");
+        if (show.Word is "'" or "\"")
+            Say("T* ");
+        double pen = carry / show.Scale;
+        bool isOpen = false, isInserted = added.Count == 0;
+        var codes = new List<byte>();
+        void Flush()
+        {
+            if (codes.Count == 0)
+                return;
+            Say($"<{Convert.ToHexString([.. codes])}>");
+            codes.Clear();
+        }
+
+        void MoveTo(double x)
+        {
+            if (Math.Abs(x - pen) < 0.0005 * Math.Abs(show.Size * show.Stretch))
+                return;
+            Flush();
+            if (!isOpen)
+                Say("[");
+            isOpen = true;
+            Say(PdfWriter.Format(Math.Round(-(x - pen) * 1000 / (show.Size * show.Stretch), 3)) + " ");
+            pen = x;
+        }
+
+        void Letter(byte[] code, double width)
+        {
+            if (!isOpen)
+                Say("[");
+            isOpen = true;
+            codes.AddRange(code);
+            pen += width;
+        }
+
+        void Close()
+        {
+            Flush();
+            if (isOpen)
+                Say("] TJ ");
+            isOpen = false;
+        }
+
+        void Insert()
+        {
+            isInserted = true;
+            MoveTo(insertAt);
+            foreach (var piece in added)
+                if (piece.Codes.Length == 0)
+                    MoveTo(pen + piece.Width);
+                else if (piece.Other is null)
+                    Letter(piece.Codes, piece.Width);
+                else
+                {
+                    Close();
+                    string name = "Odd" + piece.Other.Name.Replace("-", "", StringComparison.Ordinal);
+                    fonts[name] = piece.Other.ToDict();
+                    Say($"/{name} {PdfWriter.Format(show.Size)} Tf <{Convert.ToHexString(piece.Codes)}> Tj {new PdfNameText(show.FontName)} {PdfWriter.Format(show.Size)} Tf ");
+                    pen += piece.Width;
+                }
+        }
+
+        if (isBefore && !isInserted)
+            Insert();
+        for (int i = 0; i < show.Glyphs.Count; i++)
+        {
+            var glyph = show.Glyphs[i];
+            if (!isInserted && (gone.Contains((show, i)) || moved.Contains((show, i))))
+                Insert();
+            if (gone.Contains((show, i)))
+                continue;
+            MoveTo(glyph.X + (moved.Contains((show, i)) ? shift : 0));
+            Letter(show.Font!.BytesOf(glyph.Code), glyph.Advance);
+        }
+
+        if (!isInserted)
+            Insert();
+        Close();
+        carry = (pen - show.Length) * show.Scale;
+        return output.ToArray();
+    }
+
+    /// <summary>A name as it is written in the content of a page.</summary>
+    private readonly record struct PdfNameText(string Name)
+    {
+        public override string ToString() => "/" + string.Concat(Name.Select(c => c is > ' ' and <= '~' and not '#' && !Lexer.IsDelimiter(c) ? c.ToString() : $"#{(int)c:X2}"));
+    }
+}
