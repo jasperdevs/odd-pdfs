@@ -35,6 +35,11 @@
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
 
+  <!-- 25 MB more of machine code for the few calls that are made there isn't worth it. -->
+  <ItemGroup>
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
+  </ItemGroup>
+
   <!-- From OddSnap, as they are. -->
   <ItemGroup>
     <SharedCode Include="$(Shared)Presentation\*.cs" />

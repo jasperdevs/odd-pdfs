@@ -1,0 +1,157 @@
+name: Packages
+
+# What people download, made and tried out on each system: installed, started, updated and removed.
+on:
+  workflow_call:
+    secrets:
+      WINDOWS_SIGN_PFX_BASE64: { required: false }
+      WINDOWS_SIGN_PFX_PASSWORD: { required: false }
+      MAC_CERTIFICATE: { required: false }
+      MAC_CERTIFICATE_PASSWORD: { required: false }
+      MAC_NOTARY_APPLE_ID: { required: false }
+      MAC_NOTARY_TEAM_ID: { required: false }
+      MAC_NOTARY_PASSWORD: { required: false }
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # A package that says it is newer, to update to. It never leaves these machines.
+  NEWER: 99.0.0
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, rid: win-x64, name: Windows x64 }
+          - { os: windows-11-arm, rid: win-arm64, name: Windows Arm }
+          - { os: ubuntu-22.04, rid: linux-x64, name: Linux x64 }
+          - { os: ubuntu-22.04-arm, rid: linux-arm64, name: Linux Arm }
+          - { os: macos-15, rid: osx-arm64, name: Mac Apple silicon }
+          - { os: macos-15-intel, rid: osx-x64, name: Mac Intel }
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.name }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Get Velopack
+        run: dotnet tool install -g vpk --version 0.0.1298
+
+      # Without certificates everything here still works, and the packages are not signed.
+      - name: Prepare signing for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CERTIFICATE: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+        run: |
+          if (-not $env:CERTIFICATE) { Write-Host '::notice::No certificate for Windows here, so this package is not signed.'; exit 0 }
+          $file = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          try {
+            [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:CERTIFICATE))
+            $signer = @(Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force) | Where-Object HasPrivateKey)
+            if ($signer.Count -ne 1) { throw 'Expected one certificate to sign with.' }
+            "WINDOWS_SIGN_THUMBPRINT=$($signer[0].Thumbprint)" | Add-Content $env:GITHUB_ENV
+          } finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+
+      - name: Prepare signing for Mac
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.MAC_NOTARY_APPLE_ID }}
+          TEAM_ID: ${{ secrets.MAC_NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.MAC_NOTARY_PASSWORD }}
+        run: |
+          if [ -z "$CERTIFICATE" ]; then echo "::notice::No Mac certificate here, so this package is not signed."; exit 0; fi
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(uuidgen)
+          printf %s "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          name=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          xcrun notarytool store-credentials oddpdfs --keychain "$keychain" --apple-id "$APPLE_ID" --team-id "$TEAM_ID" --password "$NOTARY_PASSWORD"
+          { echo "MAC_SIGN_APP=$name"; echo "MAC_NOTARY_PROFILE=oddpdfs"; echo "MAC_KEYCHAIN=$keychain"; } >> "$GITHUB_ENV"
+
+      # With the last release next to it, Velopack also makes a small package of what changed since.
+      - name: Get the last release to compare with
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -1)
+          last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          if [ -z "$last" ] || [ "$last" = "v$version" ]; then echo "There is no earlier release to compare with."; exit 0; fi
+          gh release download "$last" --repo "$GITHUB_REPOSITORY" --pattern "OddPDFs-Update-*-${{ matrix.rid }}-full.nupkg" --dir dist || echo "::warning::The package of $last could not be downloaded, so this one has no small update."
+
+      - name: Make the package for Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/windows/pack.ps1 ${{ matrix.rid }} dist
+          ./scripts/windows/pack.ps1 ${{ matrix.rid }} newer -Version $env:NEWER
+      - name: Make the package
+        if: runner.os != 'Windows'
+        run: |
+          scripts/desktop/pack.sh ${{ matrix.rid }} dist
+          VERSION=$NEWER scripts/desktop/pack.sh ${{ matrix.rid }} newer
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.rid }}
+          path: |
+            dist/App-*
+            dist/OddPDFs-Update-*
+            dist/releases.*.json
+          if-no-files-found: error
+
+      - name: Try it on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/windows/try.ps1 -Setup (Resolve-Path dist/App-OddPDFs-Setup-*.exe) -Newer (Resolve-Path newer) -Version $env:NEWER -Pictures pictures
+
+      - name: Try it on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb openbox imagemagick dbus-x11 x11-xserver-utils fonts-cantarell fonts-noto-core > /dev/null
+          # Where nobody can write there would be nothing to update.
+          mkdir -p "$HOME/Apps" && cp dist/App-OddPDFs-Linux-*.AppImage "$HOME/Apps/" && chmod +x "$HOME"/Apps/*.AppImage
+          # Unpacked, because there is no FUSE here. Every start uses the same folder, so none may delete it at its end.
+          export APPIMAGE_EXTRACT_AND_RUN=1 NO_CLEANUP=1
+          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- bash -c 'openbox & xsetroot -solid "#4a6fa5"; scripts/desktop/try.sh "$HOME"/Apps/App-OddPDFs-Linux-*.AppImage newer "$NEWER" pictures'
+
+      - name: Try it on macOS
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach dist/App-OddPDFs-Mac-*.dmg -nobrowse -mountpoint image
+          cp -R image/OddPDFs.app /Applications/
+          hdiutil detach image
+          codesign --verify --deep --strict --verbose=2 /Applications/OddPDFs.app
+          scripts/desktop/try.sh /Applications/OddPDFs.app/Contents/MacOS/OddPDFs newer "$NEWER" pictures
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tried-${{ matrix.rid }}
+          path: pictures
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,72 @@
+# Installs the packaged OddPDFs, uses it, updates it and removes it again. For the machines of GitHub, which have
+# nobody's files.
+#
+#   scripts/windows/try.ps1 -Setup <setup.exe> -Newer <folder with a newer version> -Version <its version> -Pictures <folder>
+param(
+    [Parameter(Mandatory)] [string] $Setup,
+    [Parameter(Mandatory)] [string] $Newer,
+    [Parameter(Mandatory)] [string] $Version,
+    [Parameter(Mandatory)] [string] $Pictures
+)
+
+$ErrorActionPreference = 'Stop'
+$data = Join-Path $env:APPDATA 'OddPDFs'
+$app = Join-Path $env:LOCALAPPDATA 'JasperDevs.OddPDFs'
+$program = Join-Path $app 'current\OddPDFs.exe'
+$check = Join-Path $data 'logs\check.txt'
+$guide = (Resolve-Path 'samples/Garden guide.pdf').Path
+if ((Test-Path $data) -or (Test-Path $app)) { throw "OddPDFs is already in use here: $data, $app" }
+New-Item -ItemType Directory -Force $Pictures | Out-Null
+# A .NET that the machine has for building must not be the one that is found: nobody has these.
+Get-ChildItem Env:DOTNET_ROOT* | Remove-Item
+
+function Stop-App {
+    Get-Process OddPDFs -ErrorAction Ignore | Stop-Process -Force
+    while (Get-Process OddPDFs -ErrorAction Ignore) { Start-Sleep -Milliseconds 100 }
+}
+
+function Invoke-App([string[]] $arguments, [int] $expected = 0) {
+    $quoted = $arguments | ForEach-Object { if ($_ -match ' ') { "`"$_`"" } else { $_ } }
+    $run = Start-Process $program -ArgumentList $quoted -PassThru
+    if (-not $run.WaitForExit(90000)) { ./scripts/screen.ps1 (Join-Path $Pictures 'stuck.png'); throw "It did not end: $arguments" }
+    if (Test-Path $check) { Get-Content $check | Write-Host }
+    if ($run.ExitCode -ne $expected) {
+        Get-ChildItem (Join-Path $data 'logs') -ErrorAction Ignore | Get-Content -Tail 40 | Write-Host
+        Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction Ignore | Select-Object -First 3 | ForEach-Object { Write-Host $_.Message }
+        throw "It ended with $($run.ExitCode): $arguments"
+    }
+}
+
+$run = Start-Process $Setup -ArgumentList '--silent' -Wait -PassThru
+if ($run.ExitCode -ne 0 -or -not (Test-Path $program)) { throw "Setup ended with $($run.ExitCode)." }
+Start-Sleep 12
+./scripts/screen.ps1 (Join-Path $Pictures '1-first-start.png')
+Stop-App
+$with = Get-Item 'HKCU:\Software\Classes\.pdf\OpenWithProgids' -ErrorAction Ignore
+if (-not $with -or $with.Property -notcontains 'OddPDFs.pdf') { throw 'It is not in "Open with".' }
+$shortcut = Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Recurse -Filter 'OddPDFs.lnk'
+if (-not $shortcut) { throw 'It is not in the Start menu.' }
+
+foreach ($n in 1..3) { Write-Host "Start $n"; Invoke-App '--check', $guide }
+if (-not (Select-String 'can_update True' $check -Quiet)) { throw 'It does not know that it can update itself.' }
+
+# As the button in Settings: look for it, load it, end, put it in place, start it.
+$server = Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1', '--directory', "`"$Newer`"" -PassThru -WindowStyle Hidden
+Start-Sleep 2
+Invoke-App '--check-update', '--update-source', 'http://127.0.0.1:8123', $guide
+if (-not (Select-String "update $([regex]::Escape($Version))" $check -Quiet)) { throw "It did not find $Version." }
+for ($i = 0; $i -lt 90 -and -not (Get-Process OddPDFs -ErrorAction Ignore); $i++) { Start-Sleep 1 }
+Start-Sleep 8
+./scripts/screen.ps1 (Join-Path $Pictures '2-after-the-update.png')
+if (-not (Get-Process OddPDFs -ErrorAction Ignore)) { throw 'It did not start again after the update.' }
+Stop-App
+Invoke-App @('--check-update', '--update-source', 'http://127.0.0.1:8123', $guide) 4
+Stop-Process $server
+
+$run = Start-Process (Join-Path $app 'Update.exe') -ArgumentList 'uninstall', '--silent' -Wait -PassThru
+Start-Sleep 3
+if (Test-Path $program) { throw 'The program is still there after removing it.' }
+if ((Get-Item 'HKCU:\Software\Classes\.pdf\OpenWithProgids' -ErrorAction Ignore).Property -contains 'OddPDFs.pdf') { throw 'It is still in "Open with".' }
+if (Get-ChildItem ([Environment]::GetFolderPath('Programs')) -Recurse -Filter 'OddPDFs.lnk') { throw 'It is still in the Start menu.' }
+if (-not (Test-Path $guide)) { throw 'A file is gone.' }
+"Installed, started, updated to $Version and removed."

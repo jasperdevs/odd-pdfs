@@ -5,4 +5,4 @@ $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
 $drawing = [System.Drawing.Graphics]::FromImage($picture)
 $drawing.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-$picture.Save((Join-Path (Get-Location) $To))
+$picture.Save([IO.Path]::GetFullPath($To, (Get-Location).Path))

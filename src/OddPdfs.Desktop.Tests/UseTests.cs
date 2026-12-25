@@ -393,4 +393,25 @@ public sealed class UseTests
             OneInstance.Stop();
         }
     }
+
+    [Fact]
+    public void The_entry_for_the_menu_starts_it_from_any_folder()
+    {
+        string data = Path.Combine(Folder, "menu");
+        OpenWith.WriteEntry(data, "/home/ada/My 100% apps/$Odd \"PDFs\".AppImage");
+        string entry = File.ReadAllText(Path.Combine(data, "applications", "com.jasperdevs.oddpdfs.desktop"));
+        Assert.Contains("Exec=\"/home/ada/My 100%% apps/\\\\$Odd \\\\\"PDFs\\\\\".AppImage\" %F\n", entry);
+        Assert.Contains("MimeType=application/pdf;\n", entry);
+        Assert.DoesNotContain('\r', entry);
+        Assert.True(new FileInfo(Path.Combine(data, "icons", "hicolor", "256x256", "apps", "com.jasperdevs.oddpdfs.png")).Length > 1000);
+    }
+
+    [Fact]
+    public void What_is_new_is_read_from_the_release()
+    {
+        var notes = ReleaseNotes.Parse("Text before\n\n## What's new\n\n### New\n- **Read.** Tabs and [search](https://x.y).\r\n- Plain `code`\n\n## Other downloads\n- not this\n");
+        Assert.Equal([new("New", IsHeading: true), new("Tabs and search.", "Read."), new("Plain code")], notes);
+        Assert.Empty(ReleaseNotes.Parse("## What's new\n### New\n"));
+        Assert.Empty(ReleaseNotes.Parse(""));
+    }
 }

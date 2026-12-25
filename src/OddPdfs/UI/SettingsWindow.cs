@@ -84,6 +84,27 @@ internal static class SettingRows
         return box;
     }
 
+    /// <summary>Opening PDFs here by a double-click. What the system answers takes the place of the explanation.</summary>
+    public static Border? OpenWithRow()
+    {
+        if (!OpenWith.IsPossible)
+            return null;
+        var button = WindowParts.Answer("Choose", () => { });
+        var card = Card(Icons.Document, "Open PDFs with OddPDFs", OpenWith.About, button);
+        button.Click += async (_, _) =>
+        {
+            button.IsEnabled = false;
+            string? answer = await Task.Run(OpenWith.Choose);
+            button.IsEnabled = true;
+            if (answer is not null && ((DockPanel)card.Child!).Children.OfType<StackPanel>().Last().Children is [.., TextBlock about])
+            {
+                AutomationProperties.SetLiveSetting(about, AutomationLiveSetting.Polite);
+                about.Text = Ui.T(answer);
+            }
+        };
+        return card;
+    }
+
     public static Border DarkPagesRow() => Card(Icons.Moon, "Dark pages", "Easier on the eyes at night. Pictures keep their colors, and the file stays as it is.",
         Choice((int)SettingsStore.Now.DarkPages, [Ui.T("Off"), Ui.T("When the app is dark"), Ui.T("Always")], index => SettingsStore.Now.DarkPages = (DarkPages)index));
 
@@ -209,6 +230,8 @@ internal sealed class SettingsWindow : Window
         }, 120)));
         Add(SettingRows.NameRow());
         Heading("Files");
+        if (SettingRows.OpenWithRow() is { } openWith)
+            Add(openWith);
         Add(SettingRows.Card(Icons.Documents, "Open the files from last time", "They are there again when the app starts.", SettingRows.Switch(now.ReopenFiles, on => now.ReopenFiles = on)));
         Add(SettingRows.Card(Icons.Folder, "Remember files", "For the list on the start page, and to go on at the page where you were. The list stays on this computer.", SettingRows.Switch(now.RememberFiles, on =>
         {
@@ -359,6 +382,8 @@ internal sealed class SetupWindow : Window
         about.Margin = new Thickness(0, 4, 0, 20);
         var body = new StackPanel { Margin = new Thickness(32, 16, 32, 0), Children = { logo, title, about, SettingRows.DarkPagesRow(), SettingRows.NameRow(),
             SettingRows.Card(Icons.Refresh, "Look for updates by itself", "Once a day, from GitHub. Nothing is installed without asking.", SettingRows.Switch(SettingsStore.Now.CheckForUpdates, on => SettingsStore.Now.CheckForUpdates = on)) } };
+        if (SettingRows.OpenWithRow() is { } openWith)
+            body.Children.Add(openWith);
         var done = WindowParts.Answer("Start", Close, does: true, cancels: true);
         done.IsDefault = true;
         var layout = new DockPanel { Children = { WindowParts.Footer(null, done).Docked(Dock.Bottom), body } };

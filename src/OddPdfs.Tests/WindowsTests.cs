@@ -78,6 +78,31 @@ public sealed class WindowsTests
     }
 
     [Fact]
+    public void Windows_gets_to_know_it_and_forgets_it_again()
+    {
+        // Under a key of its own, where Windows doesn't look.
+        string place = @"Software\OddPDFs tests\" + Guid.NewGuid().ToString("N");
+        using var root = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(place);
+        try
+        {
+            using (var other = root.CreateSubKey(@"Software\Classes\.pdf\OpenWithProgids"))
+                other.SetValue("Another.app", "");
+            OpenWith.Register(root, @"C:\Some where\OddPDFs.exe");
+            using (var open = root.OpenSubKey(@"Software\Classes\OddPDFs.pdf\shell\open\command"))
+                Assert.Equal("\"C:\\Some where\\OddPDFs.exe\" \"%1\"", open!.GetValue(""));
+            OpenWith.Remove(root);
+            using (var with = root.OpenSubKey(@"Software\Classes\.pdf\OpenWithProgids"))
+                Assert.Equal(["Another.app"], with!.GetValueNames());
+            using (var gone = root.OpenSubKey(@"Software\Classes\OddPDFs.pdf"))
+                Assert.Null(gone);
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(place, false);
+        }
+    }
+
+    [Fact]
     public void Letters_of_every_alphabet_have_an_outline() => AppThread.Run(() =>
     {
         foreach (string text in new[] { "Garden", "Привет", "שלום", "مرحبا", "日本語", "ไทย" })

@@ -22,7 +22,9 @@ public partial class App : Application
     [STAThread]
     public static void Main(string[] args)
     {
-        Velopack.VelopackApp.Build().Run();
+        var install = Velopack.VelopackApp.Build();
+        PrepareInstall(install);
+        install.Run();
         _arguments = TakeOptions(args);
         // Before anything is drawn: when the app runs already, this one only hands over its files.
         if (!OneInstance.Start([.. _arguments.Select(Full)], files => Current?.Dispatcher.BeginInvoke(() => (Current as App)?.OpenFiles(files))))
@@ -63,6 +65,9 @@ public partial class App : Application
                 case "--check":
                     ChecksItself = true;
                     break;
+                case "--check-update":
+                    ChecksItself = SelfCheck.TriesUpdate = true;
+                    break;
                 case var other when !other.StartsWith("--", StringComparison.Ordinal) || File.Exists(other):
                     files.Add(other);
                     break;
@@ -74,6 +79,8 @@ public partial class App : Application
 
     /// <summary>It opens what it is given, says how long that took, and ends. For the tests on real systems.</summary>
     internal static bool ChecksItself { get; private set; }
+
+    static partial void PrepareInstall(Velopack.VelopackApp app);
 
     /// <summary>Nothing on Windows. Linux and macOS start here what their windows need.</summary>
     static partial void PrepareSystem();

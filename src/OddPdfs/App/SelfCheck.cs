@@ -9,6 +9,9 @@ namespace OddPdfs;
 /// <summary>Opens the files it is given in the real window, writes down how that went, and ends. For the tests on real systems.</summary>
 internal static class SelfCheck
 {
+    /// <summary>Also takes a newer version from --update-source, puts it in place and starts it, as the button in Settings does.</summary>
+    internal static bool TriesUpdate { get; set; }
+
     public static async Task RunAsync(MainWindow window, IReadOnlyList<string> files)
     {
         using var process = Process.GetCurrentProcess();
@@ -31,6 +34,27 @@ internal static class SelfCheck
         {
             text = "failed " + ex;
             code = 3;
+        }
+
+        if (TriesUpdate && code == 0)
+        {
+            try
+            {
+                if (await Services.Updates.FindAsync() is { } update)
+                {
+                    await Services.Updates.LoadAsync(update, _ => { }, CancellationToken.None);
+                    text += $"update {update.TargetFullRelease.Version}\n";
+                    Services.Updates.InstallAfterExit(update);
+                }
+                else
+                {
+                    (text, code) = (text + "update none\n", 4);
+                }
+            }
+            catch (Exception ex)
+            {
+                (text, code) = (text + "update failed " + ex, 5);
+            }
         }
 
         Directory.CreateDirectory(AppStoragePaths.LogDirectory);
